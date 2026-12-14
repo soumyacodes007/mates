@@ -262,8 +262,8 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       emoji-picker-react:
-        specifier: 5.1.4
-        version: 5.1.4(react@19.3.1)
+        specifier: 5.1.5
+        version: 5.1.5(react@19.3.1)
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -2652,8 +2652,8 @@ packages:
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
-  emoji-picker-react@5.1.4:
-    resolution: {integrity: sha512-kWBAgDCFPcRJrINeRE7/o7VAVNc0Yeg1n7gMHSvJ54qffidCV8Jdmeb9iEHkx1CtClzhnutCax8bQFDTHAbyTg==}
+  emoji-picker-react@5.1.5:
+    resolution: {integrity: sha512-tO0ZT07Hhq0DiLIepJumZoGN9kyybX2SjXFtj6cCCkJUl+DBE/q0HyQBOZZIT6PL91WKU4sP71YzADc3ybb1LA==}
     engines: {node: '>=18'}
     peerDependencies:
       react: '>=16.8'
@@ -7176,7 +7176,7 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  emoji-picker-react@5.1.4(react@19.3.1):
+  emoji-picker-react@5.1.5(react@19.3.1):
     dependencies:
       react: 19.3.1
       shipstyles: 1.0.0
