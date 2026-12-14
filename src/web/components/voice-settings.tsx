@@ -8,6 +8,7 @@ import { api, apiResponse, errorMessage } from '../lib/api';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { savePreferences } from '../lib/preferences';
 import { SearchPicker } from './search-picker';
+import { SettingRow } from './setting-row';
 import { useSettingsDraft } from './settings-drafts';
 import { VoiceConnections } from './voice-connections';
 import {
@@ -317,8 +318,17 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
       : recorder.microphoneFailure;
   return (
     <section className="account-region voice-settings">
-      <div className="account-preference-row">
-        <span id={`${id}-microphone`}>Microphone</span>
+      <SettingRow
+        title="Microphone"
+        titleId={`${id}-microphone`}
+        hint={
+          microphoneHelp ? (
+            <span role={recorder.microphoneFailure ? 'alert' : undefined}>{microphoneHelp}</span>
+          ) : (
+            'The microphone Nod listens to when you dictate.'
+          )
+        }
+      >
         <div className="voice-microphone-control">
           {access ? (
             <SearchPicker
@@ -360,68 +370,73 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             </Button>
           )}
         </div>
-      </div>
-      {microphoneHelp && (
-        <p className="field-hint" role={recorder.microphoneFailure ? 'alert' : undefined}>
-          {microphoneHelp}
-        </p>
-      )}
+      </SettingRow>
       {data ? (
         <>
-          <div ref={voiceRow} className="account-preference-row">
-            <span id={`${id}-voice`}>Voice</span>
-            <div className="voice-settings-choice">
-              <VoicePicker
-                voices={voices}
-                value={data.speechVoice}
-                defaultVoice={data.defaultVoice}
-                open={pickerOpen}
-                disabled={saving || connectionBusy}
-                labelledBy={`${id}-voice`}
-                loading={previewing}
-                playing={playing}
-                error={error || catalogError || data.voicesError || ''}
-                local={data.local}
-                preparing={preparing}
-                preparationError={preparationError}
-                refreshing={catalogRefreshing}
-                providers={providerOptions}
-                onOpenChange={(open) => {
-                  stop();
-                  setPickerOpen(open);
-                }}
-                onChange={(speechVoice) => {
-                  if (speechVoice && !voices.some((voice) => voice.id === speechVoice)) return;
-                  void save({ speechVoice }).then((saved) => {
-                    if (saved && mounted.current) setPickerOpen(false);
-                  });
-                }}
-                onPreview={(voice) => void preview(voice)}
-                onStop={stop}
-                onPrepare={() => void prepare()}
-                onCancelPreparation={() => prepareRequest.current?.abort()}
-                onConnect={(provider) => {
-                  stop();
-                  setConnection(provider);
-                }}
-                onRefresh={() => void refreshVoices()}
-              />
-              <VoiceSample
-                voice={selectedVoice}
-                loading={Boolean(selectedVoice && previewing === selectedVoice.id)}
-                playing={Boolean(selectedVoice && playing === selectedVoice.id)}
-                disabled={saving || !selectedVoice || !data.synthesis}
-                onPlay={() => {
-                  if (selectedVoice) void preview(selectedVoice.id);
-                }}
-              />
+          <div ref={voiceRow} className="setting-row">
+            <div className="setting-row-main">
+              <div className="setting-row-text">
+                <span className="setting-row-title" id={`${id}-voice`}>
+                  Voice
+                </span>
+                <span className="setting-row-hint">
+                  {data.speechVoice && !selectedVoice ? (
+                    <span role="status">
+                      Your saved voice is unavailable. Check its connection or choose another voice.
+                    </span>
+                  ) : (
+                    'The voice Nod uses for spoken replies.'
+                  )}
+                </span>
+              </div>
+              <div className="voice-settings-choice">
+                <VoicePicker
+                  voices={voices}
+                  value={data.speechVoice}
+                  defaultVoice={data.defaultVoice}
+                  open={pickerOpen}
+                  disabled={saving || connectionBusy}
+                  labelledBy={`${id}-voice`}
+                  loading={previewing}
+                  playing={playing}
+                  error={error || catalogError || data.voicesError || ''}
+                  local={data.local}
+                  preparing={preparing}
+                  preparationError={preparationError}
+                  refreshing={catalogRefreshing}
+                  providers={providerOptions}
+                  onOpenChange={(open) => {
+                    stop();
+                    setPickerOpen(open);
+                  }}
+                  onChange={(speechVoice) => {
+                    if (speechVoice && !voices.some((voice) => voice.id === speechVoice)) return;
+                    void save({ speechVoice }).then((saved) => {
+                      if (saved && mounted.current) setPickerOpen(false);
+                    });
+                  }}
+                  onPreview={(voice) => void preview(voice)}
+                  onStop={stop}
+                  onPrepare={() => void prepare()}
+                  onCancelPreparation={() => prepareRequest.current?.abort()}
+                  onConnect={(provider) => {
+                    stop();
+                    setConnection(provider);
+                  }}
+                  onRefresh={() => void refreshVoices()}
+                />
+                <VoiceSample
+                  voice={selectedVoice}
+                  loading={Boolean(selectedVoice && previewing === selectedVoice.id)}
+                  playing={Boolean(selectedVoice && playing === selectedVoice.id)}
+                  disabled={saving || !selectedVoice || !data.synthesis}
+                  onPlay={() => {
+                    if (selectedVoice) void preview(selectedVoice.id);
+                  }}
+                />
+              </div>
             </div>
           </div>
-          {data.speechVoice && !selectedVoice && (
-            <p className="field-hint" role="status">
-              Your saved voice is unavailable. Check its connection or choose another voice.
-            </p>
-          )}
           {!pickerOpen && (preparing || data.local?.state === 'downloading') && (
             <p className="field-hint" role="status">
               {(data.local?.progress ?? 0) >= 100
@@ -439,8 +454,12 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
               )}
             </p>
           )}
-          <div className="account-preference-row voice-spoken-row">
-            <span id={`${id}-replies`}>Spoken replies</span>
+          <SettingRow
+            className="voice-spoken-row"
+            title="Spoken replies"
+            titleId={`${id}-replies`}
+            hint="Choose when Nod answers with audio."
+          >
             <div className="voice-reply-options" role="group" aria-labelledby={`${id}-replies`}>
               {(
                 [
@@ -463,7 +482,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
                 </button>
               ))}
             </div>
-          </div>
+          </SettingRow>
         </>
       ) : (
         !loadError && <p className="field-hint">Loading voices…</p>

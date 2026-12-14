@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp, Mic, Paperclip } from './icons';
-import { BrandMark } from './brand';
+import { ArrowUp, Mic, Plus } from './icons';
 import { Skeleton } from './ui';
 import { readUiPreference } from '../lib/ui-preferences';
 
@@ -64,8 +63,9 @@ export function ChatSkeleton({
             </div>
           ) : (
             <div className="welcome ghost-welcome">
-              <BrandMark />
-              <h2>What’s on your mind?</h2>
+              <img src="/bots/orbkin-46.png" alt="" width={46} height={46} />
+              <h2>Nod is ready.</h2>
+              <p>Ask, then watch it work.</p>
             </div>
           )}
         </div>
@@ -86,8 +86,8 @@ export function ChatSkeleton({
           <div className="composer-tools">
             <div className="composer-left" />
             <div className="composer-right">
-              <span className="button button-ghost button-icon">
-                <Paperclip size={16} />
+              <span className="button button-ghost button-icon composer-attach">
+                <Plus size={16} />
               </span>
               <span className="button button-ghost button-icon">
                 <Mic size={16} />

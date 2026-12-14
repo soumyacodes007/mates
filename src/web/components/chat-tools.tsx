@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { visit } from 'unist-util-visit';
-import type { Message, Task } from '../../shared/contracts';
+import type { Message, Schedule, Task } from '../../shared/contracts';
+import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage, requestAccountVersion } from '../lib/api';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { desktopSettingsAvailable } from '../lib/desktop';
@@ -18,9 +19,22 @@ import { useArtifactDrawer } from './artifact-context';
 import { ownedArtifactUrl, type ImagePreview } from './attachment-images';
 import { reuseFile } from './file-actions';
 import { Button, Dialog, DialogContent, DialogTitle, SearchField, Skeleton } from './ui';
-import { ArrowUpRight, Search } from './icons';
+import { Search } from './icons';
+import { LineIcon } from './line-icons';
+import { taskLabels } from '../../shared/task-status';
 
 const markdown = unified().use(remarkParse);
+
+type Filter = 'all' | 'messages' | 'agents' | 'channels' | 'files' | 'routines' | 'tasks';
+const filters: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'messages', label: 'Messages' },
+  { value: 'agents', label: 'Agents' },
+  { value: 'channels', label: 'Channels' },
+  { value: 'files', label: 'Files' },
+  { value: 'routines', label: 'Routines' },
+  { value: 'tasks', label: 'Tasks' },
+];
 
 function searchText(source: string) {
   const parts: string[] = [];
@@ -49,6 +63,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
   const dateFormat = useDateFormat();
   const input = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<'find' | 'commands'>('find');
+  const [filter, setFilter] = useState<Filter>('all');
   const [opened, setOpened] = useState(false);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState<{
@@ -76,6 +91,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
     pendingAction.current = null;
     setQuery('');
     setSelectedIndex(-1);
+    setFilter('all');
     setMode(mode);
     setOpened(true);
   }
@@ -101,8 +117,13 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
         open(event.key.toLowerCase() === 'f' ? 'find' : 'commands');
       }
     };
+    const search = () => open('find');
     window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('nod:open-search', search);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('nod:open-search', search);
+    };
   }, []);
   useEffect(() => {
     const version = ++active.current;
@@ -174,19 +195,82 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
   ]
     .filter((item) => item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     .slice(0, 30);
-  const entries =
-    mode === 'find'
+  const lowerQuery = trimmedQuery.toLocaleLowerCase();
+  const schedules = usePageData<Schedule[]>('/api/schedules').data;
+  const focusMessage = (messageId: string) =>
+    window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
+  const found = [
+    ...(trimmedQuery &&
+    (filter === 'all' || filter === 'agents') &&
+    ('nod'.includes(lowerQuery) || 'your personal assistant'.includes(lowerQuery))
+      ? [
+          {
+            id: 'agent-nod',
+            group: 'Agents',
+            item: { title: 'Nod', sub: 'Your personal assistant', bot: true },
+            action: () => navigate('/'),
+          },
+        ]
+      : []),
+    ...(trimmedQuery &&
+    (filter === 'all' || filter === 'channels') &&
+    'copenhagen trip'.includes(lowerQuery)
+      ? [
+          {
+            id: 'channel-preview',
+            group: 'Channels',
+            item: { title: 'Copenhagen trip', sub: 'Preview channel · 3 demo agents', bot: false },
+            action: () => navigate('/preview/channel'),
+          },
+        ]
+      : []),
+    ...(filter === 'all' || filter === 'messages'
       ? results.map((message) => ({
           id: message.id,
+          group: 'Messages',
           message,
-          action: () =>
-            window.dispatchEvent(
-              new CustomEvent('nod:focus-message', {
-                detail: { messageId: message.id },
-              }),
-            ),
+          action: () => focusMessage(message.id),
         }))
-      : commands;
+      : []),
+    ...(trimmedQuery && (filter === 'all' || filter === 'files')
+      ? files
+          .filter((file) => file.name.toLocaleLowerCase().includes(lowerQuery))
+          .slice(0, 8)
+          .map((file) => ({
+            id: `file-${file.id}`,
+            group: 'Files',
+            file,
+            action: () => drawer.open(file.id),
+          }))
+      : []),
+    ...(trimmedQuery && (filter === 'all' || filter === 'routines')
+      ? (schedules ?? [])
+          .filter((schedule) => schedule.title.toLocaleLowerCase().includes(lowerQuery))
+          .slice(0, 8)
+          .map((schedule) => ({
+            id: `routine-${schedule.id}`,
+            group: 'Routines',
+            item: {
+              title: schedule.title,
+              sub: schedule.enabled ? 'Routine' : 'Routine · Paused',
+              bot: false,
+            },
+            action: () => navigate('/tasks'),
+          }))
+      : []),
+    ...(trimmedQuery && (filter === 'all' || filter === 'tasks')
+      ? tasks
+          .filter((task) => task.title.toLocaleLowerCase().includes(lowerQuery))
+          .slice(0, 8)
+          .map((task) => ({
+            id: `task-${task.id}`,
+            group: 'Tasks',
+            task,
+            action: () => (task.messageId ? focusMessage(task.messageId) : navigate('/tasks')),
+          }))
+      : []),
+  ];
+  const entries = mode === 'find' ? found : commands;
   const selected = selectedIndex >= 0 && selectedIndex < entries.length ? selectedIndex : -1;
   const optionId = (index: number) => `${id}-option-${index}`;
   useEffect(() => {
@@ -276,7 +360,15 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
                 event.metaKey
               )
                 return;
-              if (event.key === 'Enter') {
+              if (event.key === 'Tab' && mode === 'find') {
+                event.preventDefault();
+                const index = filters.findIndex((item) => item.value === filter);
+                setFilter(
+                  filters[(index + (event.shiftKey ? filters.length - 1 : 1)) % filters.length]!
+                    .value,
+                );
+                setSelectedIndex(-1);
+              } else if (event.key === 'Enter') {
                 event.preventDefault();
                 choose(selected < 0 ? 0 : selected);
               } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -293,6 +385,26 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
               }
             }}
           />
+          {mode === 'find' && (
+            <div className="chat-search-filters" role="tablist" aria-label="Filter results">
+              {filters.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === item.value}
+                  tabIndex={-1}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setFilter(item.value);
+                    setSelectedIndex(-1);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div ref={list} className="chat-tool-results" aria-busy={loading}>
             <div
               id={`${id}-results`}
@@ -301,57 +413,105 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
             >
               {entries.map((entry, index) => {
                 const message = 'message' in entry ? entry.message : undefined;
+                const file = 'file' in entry ? entry.file : undefined;
+                const task = 'task' in entry ? entry.task : undefined;
+                const item = 'item' in entry ? entry.item : undefined;
+                const group = 'group' in entry ? entry.group : undefined;
+                const previous = entries[index - 1];
+                const heading =
+                  group && (!previous || !('group' in previous) || previous.group !== group);
                 let snippet = '';
                 if (message) {
                   const text = searchText(message.audioCaption ?? message.text);
-                  const match = text.toLocaleLowerCase().indexOf(trimmedQuery.toLocaleLowerCase());
-                  const start = Math.max(0, match - 60);
+                  const match = text.toLocaleLowerCase().indexOf(lowerQuery);
+                  const start = Math.max(0, match - 24);
                   snippet =
                     match < 0 && message.snippet
                       ? searchText(message.snippet)
                       : text
-                        ? `${start > 0 ? '…' : ''}${text.slice(start, start + 220)}${text.length > start + 220 ? '…' : ''}`
+                        ? `${start > 0 ? '…' : ''}${text.slice(start, start + 160)}`
                         : message.attachments.map((item) => item.name).join(', ') ||
                           'Audio message';
                 }
                 return (
-                  <button
-                    key={entry.id}
-                    id={optionId(index)}
-                    type="button"
-                    role="option"
-                    aria-selected={selected === index}
-                    tabIndex={-1}
-                    onPointerMove={(event) => {
-                      if (event.pointerType === 'mouse') {
-                        revealSelection.current = false;
-                        setSelectedIndex(index);
-                      }
-                    }}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => choose(index)}
-                  >
-                    {message ? (
-                      <>
-                        <span className="chat-search-meta">
-                          <strong>{message.role === 'user' ? 'You' : 'Nod'}</strong>
-                          <time dateTime={message.createdAt}>
-                            {formatDateTime(message.createdAt, dateFormat)}
-                          </time>
-                          <ArrowUpRight size={14} aria-hidden="true" />
-                        </span>
-                        <span className="chat-search-excerpt">
-                          {highlighted(snippet, trimmedQuery)}
-                        </span>
-                      </>
-                    ) : 'label' in entry ? (
-                      entry.label
-                    ) : null}
-                  </button>
+                  <Fragment key={entry.id}>
+                    {heading && (
+                      <div className="chat-search-group" role="presentation">
+                        {group}
+                      </div>
+                    )}
+                    <button
+                      id={optionId(index)}
+                      type="button"
+                      role="option"
+                      aria-selected={selected === index}
+                      tabIndex={-1}
+                      onPointerMove={(event) => {
+                        if (event.pointerType === 'mouse') {
+                          revealSelection.current = false;
+                          setSelectedIndex(index);
+                        }
+                      }}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => choose(index)}
+                    >
+                      {item ? (
+                        <>
+                          <span className="chat-search-mark" aria-hidden="true">
+                            {item.bot ? (
+                              <img src="/bots/orbkin-62.png" alt="" width={24} height={24} />
+                            ) : (
+                              <LineIcon name={group === 'Channels' ? 'hash' : 'repeat'} size={18} />
+                            )}
+                          </span>
+                          <span className="chat-search-text">
+                            <span className="chat-search-title">
+                              {highlighted(item.title, trimmedQuery)}
+                            </span>
+                            <span className="chat-search-sub">{item.sub}</span>
+                          </span>
+                        </>
+                      ) : message || file || task ? (
+                        <>
+                          <span className="chat-search-mark" aria-hidden="true">
+                            {message ? (
+                              <img src="/bots/orbkin-62.png" alt="" width={24} height={24} />
+                            ) : (
+                              <LineIcon name={file ? 'filetext' : 'check'} size={18} />
+                            )}
+                          </span>
+                          <span className="chat-search-text">
+                            <span className="chat-search-title">
+                              {highlighted(
+                                message ? snippet : (file?.name ?? task!.title),
+                                trimmedQuery,
+                              )}
+                            </span>
+                            <span className="chat-search-sub">
+                              {message ? (
+                                <>
+                                  {message.role === 'user' ? 'You' : 'Nod'} ·{' '}
+                                  <time dateTime={message.createdAt}>
+                                    {formatDateTime(message.createdAt, dateFormat)}
+                                  </time>
+                                </>
+                              ) : file ? (
+                                'File'
+                              ) : (
+                                taskLabels[task!.status]
+                              )}
+                            </span>
+                          </span>
+                        </>
+                      ) : 'label' in entry ? (
+                        entry.label
+                      ) : null}
+                    </button>
+                  </Fragment>
                 );
               })}
             </div>
-            {loading ? (
+            {loading && !entries.length ? (
               <div className="chat-search-loading" role="status" aria-label="Searching messages">
                 {[0, 1, 2].map((item) => (
                   <div className="chat-search-skeleton" key={item} aria-hidden="true">
@@ -378,7 +538,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
                   <p>No commands found.</p>
                 ) : trimmedQuery ? (
                   <>
-                    <strong>No matching messages</strong>
+                    <strong>No matches</strong>
                     <p>Try another word or phrase.</p>
                   </>
                 ) : (
@@ -388,22 +548,35 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
             ) : null}
           </div>
           <footer className="chat-search-help">
-            <span className="chat-search-count" role="status">
+            <span className="sr-only" role="status">
               {loading
                 ? 'Searching…'
                 : error
                   ? ''
                   : entries.length
-                    ? `${entries.length} ${mode === 'find' ? (entries.length === 1 ? 'message' : 'messages') : 'commands'}`
+                    ? `${entries.length} ${entries.length === 1 ? 'result' : 'results'}`
                     : ''}
             </span>
             <span className="chat-search-keys" aria-hidden="true">
-              <span>↑ ↓ Navigate</span>
-              <span>↵ Open</span>
+              <span>
+                <kbd>↑↓</kbd> Navigate
+              </span>
+              <span>
+                <kbd>↵</kbd> Open
+              </span>
+              {mode === 'find' && (
+                <span>
+                  <kbd>Tab</kbd> Filter
+                </span>
+              )}
+              <span>
+                <kbd>Esc</kbd> Close
+              </span>
             </span>
           </footer>
           <span id={`${id}-keys`} className="sr-only">
-            Use up and down arrows to choose a result, Enter to open, and Escape to close.
+            Use up and down arrows to choose a result, Enter to open, Tab to filter, and Escape to
+            close.
           </span>
         </DialogContent>
       </Dialog>

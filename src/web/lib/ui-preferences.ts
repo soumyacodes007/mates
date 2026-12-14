@@ -1,5 +1,6 @@
 type UiPreference =
-  | 'nod.sidebar'
+  | 'nod.agent-list'
+  | 'nod.agent-panel'
   | 'nod.chat-layout'
   | 'nod.artifact-width'
   | 'nod.trace-open'

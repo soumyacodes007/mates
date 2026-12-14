@@ -1,7 +1,8 @@
 import { PageTitle } from '../components/page-title';
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, ListFilter, MessageCircle, Plus, Users, X } from '../components/icons';
+import { AlertCircle, MessageCircle, X } from '../components/icons';
+import { LineIcon } from '../components/line-icons';
 import type { Configuration, Connection } from '../../shared/contracts';
 import { SetupNotice } from '../components/setup-notice';
 import { ServiceLogo } from '../components/service-logo';
@@ -568,7 +569,7 @@ export function Apps({
                       setManageService(key);
                     }}
                   >
-                    <Users size={16} aria-hidden="true" />
+                    <LineIcon name="users" size={16} />
                     <span className="app-account-count" aria-hidden="true">
                       {accounts.length > 99 ? '99+' : accounts.length}
                     </span>
@@ -608,7 +609,7 @@ export function Apps({
           size="sm"
           onClick={(event) => openManualMcp(event.currentTarget)}
         >
-          <Plus size={16} aria-hidden="true" />
+          <LineIcon name="plus" size={16} strokeWidth={2.2} />
           Connect MCP
         </Button>
       </header>
@@ -681,7 +682,7 @@ export function Apps({
             <SearchPicker
               multiple
               triggerLabel="Categories"
-              icon={<ListFilter size={16} aria-hidden="true" />}
+              icon={<LineIcon name="funnel" size={16} />}
               className="app-category-trigger"
               value={selectedCategories}
               options={categories.map((value) => ({ value, label: categoryLabel(value) }))}

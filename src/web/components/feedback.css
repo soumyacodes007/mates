@@ -157,19 +157,22 @@
 .feedback-toast {
   position: fixed;
   z-index: 60;
-  right: 24px;
-  bottom: 24px;
+  right: 16px;
+  bottom: 16px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  max-width: calc(100vw - 32px);
-  padding: 16px;
+  gap: 10px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--card-radius);
-  background: var(--surface-overlay);
+  border-radius: 14px;
+  background: var(--surface);
   color: var(--foreground);
-  box-shadow: var(--shadow-menu);
-  font-size: var(--text-control);
+  box-shadow: var(--shadow-toast);
+  font-size: 14px;
+}
+body:has(.chat-route:not([hidden])) .feedback-toast {
+  bottom: 96px;
 }
 .feedback-toast > svg {
   color: var(--success);

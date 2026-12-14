@@ -9,17 +9,7 @@ import {
 } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { JSONContent } from '@tiptap/core';
-import {
-  ArrowUp,
-  Paperclip,
-  X,
-  RotateCcw,
-  CornerUpLeft,
-  Square,
-  Mic,
-  LoaderCircle,
-  CircleAlert,
-} from './icons';
+import { X, RotateCcw, CornerUpLeft, Square, LoaderCircle, CircleAlert, Check } from './icons';
 import type { Artifact, Message } from '../../shared/contracts';
 import { fileBytes } from '../../shared/files';
 import { messageTextLimit, messageTooLongError } from '../../shared/message-limits';
@@ -48,6 +38,7 @@ import { ownedArtifactUrl as validArtifact } from '../lib/attachment-url';
 import { useArtifactDrawer } from './artifact-context';
 import { usePageData } from '../hooks/use-page-data';
 import { useVoiceRecorder } from '../hooks/use-voice-recorder';
+import { LineIcon } from './line-icons';
 import { MicrophonePicker, VoiceRecorder, VoiceSetup } from './voice-recorder';
 import { MessageQuote } from './message';
 
@@ -1111,20 +1102,20 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             />
           </div>
           <div className="composer-right">
-            {!hasRecording && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Attach files"
-                title="Attach files or paste an image"
-                shortcut={shortcutLabel('u', mac)}
-                aria-keyshortcuts={mac ? 'Meta+U' : 'Control+U'}
-                onClick={() => fileInput.current?.click()}
-              >
-                <Paperclip size={16} />
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="composer-attach"
+              aria-label="Attach files"
+              title="Attach files or paste an image"
+              shortcut={shortcutLabel('u', mac)}
+              aria-keyshortcuts={mac ? 'Meta+U' : 'Control+U'}
+              disabled={hasRecording}
+              onClick={() => fileInput.current?.click()}
+            >
+              <LineIcon name="plus" size={16} />
+            </Button>
             <MicrophonePicker
               recorder={recorder}
               disabled={!active || !ready || !recorder.supported || hasRecording}
@@ -1188,7 +1179,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 ) : recordingPending || (preparingSpeech && audioProgress === undefined) ? (
                   <LoaderCircle size={18} className="spin" />
                 ) : (
-                  <Mic size={18} />
+                  <LineIcon name="mic" size={16} />
                 )}
                 {preparingSpeech && audioProgress !== undefined && (
                   <svg className="record-button-progress" viewBox="0 0 32 32" aria-hidden="true">
@@ -1234,7 +1225,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               aria-label={sendLabel}
               disabled={sendDisabled}
             >
-              {sendingAudio ? <LoaderCircle size={18} className="spin" /> : <ArrowUp size={18} />}
+              {sendingAudio ? (
+                <LoaderCircle size={18} className="spin" />
+              ) : recorder.phase === 'recording' ? (
+                <Check size={16} />
+              ) : (
+                <LineIcon name="arrowup" size={16} />
+              )}
             </Button>
           </div>
         </div>

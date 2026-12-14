@@ -1,13 +1,18 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  Suspense,
+  lazy,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ArrowLeft } from './components/icons';
+import { LineIcon } from './components/line-icons';
+import { modelProviderNames } from '../shared/models';
 import { Chat } from './pages/chat';
-import { Usage } from './pages/usage';
-import { Vault } from './pages/vault';
-import { Apps } from './pages/apps';
-import { Channels } from './pages/channels';
 import { Credentials, Payment } from './pages/credentials';
-import { Scheduled } from './pages/tasks';
-import { PreparedWork } from './pages/prepared';
 import { useAppState } from './hooks/use-app-state';
 import { useChatUnread } from './hooks/use-chat-unread';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
@@ -19,17 +24,21 @@ import { ServerAccess } from './components/server-access';
 import { Sidebar } from './components/sidebar';
 import { DesktopToolbar } from './components/desktop-toolbar';
 import { DesktopUpdateToast } from './components/desktop-update-toast';
-import { SidebarToggle } from './components/sidebar-toggle';
+import { AgentList, type AgentPresence } from './components/agent-list';
+import {
+  PreviewHeader,
+  PreviewScreen,
+  PreviewToasts,
+  isPreviewPath,
+} from './components/preview-screens';
+import { AgentPanel, AgentPanelBar, AgentPanelToggle } from './components/agent-panel';
 import { FeedbackDialog } from './components/feedback';
 import { createFeedbackCapture } from './lib/feedback-capture';
 import { navigate, replaceNavigation, sidebarItems, subscribeNavigation } from './lib/navigation';
 import { appPagePath, preparedWorkId } from '../shared/app-links';
-import { BrowserWindow } from './pages/browser';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
 import type { AccountPreferences, AccountUpdate, SessionResponse } from '../shared/account';
 import type { useSession } from './hooks/use-session';
-import { Privacy } from './pages/privacy';
-import { Onboarding } from './pages/onboarding';
 import { SurveyCard } from './components/survey-card';
 import { AccountSettings, isSettingsPage, settingsSections } from './components/account-settings';
 import { capturePageview } from './lib/analytics';
@@ -48,6 +57,27 @@ import {
   subscribeDesktopStatus,
   desktopStatus,
 } from './lib/desktop';
+
+const Usage = lazy(() => import('./pages/usage').then((page) => ({ default: page.Usage })));
+const Vault = lazy(() => import('./pages/vault').then((page) => ({ default: page.Vault })));
+const Apps = lazy(() => import('./pages/apps').then((page) => ({ default: page.Apps })));
+const Channels = lazy(() =>
+  import('./pages/channels').then((page) => ({ default: page.Channels })),
+);
+const Scheduled = lazy(() => import('./pages/tasks').then((page) => ({ default: page.Scheduled })));
+const ScheduleCalendar = lazy(() =>
+  import('./pages/schedule-calendar').then((page) => ({ default: page.ScheduleCalendar })),
+);
+const PreparedWork = lazy(() =>
+  import('./pages/prepared').then((page) => ({ default: page.PreparedWork })),
+);
+const BrowserWindow = lazy(() =>
+  import('./pages/browser').then((page) => ({ default: page.BrowserWindow })),
+);
+const Privacy = lazy(() => import('./pages/privacy').then((page) => ({ default: page.Privacy })));
+const Onboarding = lazy(() =>
+  import('./pages/onboarding').then((page) => ({ default: page.Onboarding })),
+);
 
 function replayingOnboarding(path: string) {
   return (import.meta.env?.DEV === true || desktopSettingsAvailable()) && path === '/onboarding';
@@ -115,8 +145,11 @@ function Workspace({
   useBrowserNotifications(session.user!.id, state);
   useSavedDateFormat();
   useBrowserTimeZone();
-  const [collapsed, setCollapsed] = useState(() => readUiPreference('nod.sidebar') !== 'expanded');
+  const [agentsHidden, setAgentsHidden] = useState(
+    () => readUiPreference('nod.agent-list') === 'hidden',
+  );
   const [toolbarActions, setToolbarActions] = useState<HTMLDivElement | null>(null);
+  const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const [mobileActions, setMobileActions] = useState<HTMLDivElement | null>(null);
   const [mobileHeader, setMobileHeader] = useState(
     () => window.matchMedia?.('(max-width: 640px)').matches ?? false,
@@ -187,45 +220,128 @@ function Workspace({
     ]);
   }, []);
   useEffect(() => {
-    writeUiPreference('nod.sidebar', collapsed ? 'collapsed' : 'expanded');
-  }, [collapsed]);
+    writeUiPreference('nod.agent-list', agentsHidden ? 'hidden' : 'shown');
+  }, [agentsHidden]);
   function toggleSidebar() {
-    setCollapsed((value) => !value);
+    setAgentsHidden((value) => !value);
   }
+  const presence: AgentPresence | undefined = !connected
+    ? undefined
+    : state?.turns[0]?.status === 'waiting' ||
+        state?.tasks?.some((task) => task.status === 'needs_you')
+      ? 'waiting'
+      : state?.activity?.some((item) => !item.background)
+        ? 'working'
+        : undefined;
+  const lastMessage = state?.messages.at(-1);
+  const preview = (lastMessage?.displayText ?? lastMessage?.text ?? '')
+    .replace(/[#*_`>[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  const desktop = desktopSettingsAvailable();
+  const chatHeader = !desktop && !mobileHeader && path === '/';
+  const previewHeader = !desktop && !mobileHeader && isPreviewPath(path);
+  const providerName = state
+    ? (modelProviderNames[state.configuration.provider as keyof typeof modelProviderNames] ??
+      state.configuration.provider)
+    : '';
   return (
     <div
-      className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''} ${entering ? 'shell-entering' : ''} ${settingsPage(path) ? 'settings-open' : ''}`}
+      className={`app-shell sidebar-collapsed ${agentsHidden ? 'agents-hidden' : ''} ${entering ? 'shell-entering' : ''} ${settingsPage(path) ? 'settings-open' : ''}`}
     >
       <a href="#workspace" className="skip-link">
         Skip to content
       </a>
       {desktopSettingsAvailable() && <DesktopToolbar actionsRef={setToolbarActions} />}
-      {!settingsPage(path) && (
-        <Sidebar
-          path={path}
-          unreadCount={unread.count}
-          unreadPending={unread.pending}
-          presence={
-            !connected
-              ? undefined
-              : state?.turns[0]?.status === 'waiting' ||
-                  state?.tasks?.some((task) => task.status === 'needs_you')
-                ? 'waiting'
-                : state?.activity?.some((item) => !item.background)
-                  ? 'working'
-                  : undefined
-          }
-          onToggle={toggleSidebar}
-          onNavigate={navigate}
-          account={account}
-          actionsRef={setMobileActions}
-        />
-      )}
+      <Sidebar
+        path={path}
+        unreadCount={unread.count}
+        unreadPending={unread.pending}
+        presence={presence}
+        onToggle={toggleSidebar}
+        onNavigate={navigate}
+        account={account}
+        actionsRef={setMobileActions}
+        onHelp={onFeedback}
+      />
       <div className="workspace-frame">
-        {!settingsPage(path) && <SidebarToggle collapsed={collapsed} onToggle={toggleSidebar} />}
+        {(chatHeader || previewHeader) && (
+          <div className="app-topbar">
+            <div className="agent-list-bar">
+              {!agentsHidden && (
+                <div>
+                  <button
+                    type="button"
+                    className="topbar-button"
+                    aria-label="Back"
+                    onClick={() => window.history.back()}
+                  >
+                    <LineIcon name="back" size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="topbar-button"
+                    aria-label="Forward"
+                    onClick={() => window.history.forward()}
+                  >
+                    <LineIcon name="fwd" size={16} />
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                className="topbar-button"
+                aria-label={agentsHidden ? 'Show agents' : 'Hide agents'}
+                aria-expanded={!agentsHidden}
+                onClick={toggleSidebar}
+              >
+                <LineIcon name="panelL" size={16} />
+              </button>
+            </div>
+            {previewHeader ? (
+              <PreviewHeader path={path} />
+            ) : (
+              <>
+                <header className="chat-header">
+                  <span className="agent-tab">
+                    <img src="/bots/orbkin-18.png" alt="" width={18} height={18} />
+                    Nod
+                  </span>
+                  <div className="chat-header-end">
+                    <div className="chat-header-actions" ref={setHeaderActions} />
+                    {state && (
+                      <button
+                        type="button"
+                        className="topbar-model"
+                        onClick={(event) => account.onSettings('Models', event.currentTarget)}
+                      >
+                        <LineIcon name="spark" size={14} strokeWidth={1.8} fill="currentColor" />
+                        <span className="topbar-model-name">{state.configuration.model}</span>
+                        <span className="topbar-model-provider">· {providerName}</span>
+                        <LineIcon name="chev" size={14} />
+                      </button>
+                    )}
+                    <AgentPanelToggle />
+                  </div>
+                </header>
+                <AgentPanelBar />
+              </>
+            )}
+          </div>
+        )}
         <div className="workspace-body">
           <main id="workspace" className="main-workspace" tabIndex={-1}>
             <div className="chat-route" hidden={path !== '/'}>
+              {!agentsHidden && (
+                <AgentList
+                  onNewChat={() => navigate('/agents/new')}
+                  preview={preview}
+                  updatedAt={lastMessage?.createdAt}
+                  presence={presence}
+                  unread={unread.count}
+                />
+              )}
               {state ? (
                 <Chat
                   turnTraces={session.capabilities.turnTraces === true}
@@ -242,17 +358,19 @@ function Workspace({
                   initialFocusMessageId={pendingMessageFocus}
                   onReturnToMemory={onReturnToMemory}
                   toolbarActions={
-                    path === '/'
-                      ? !desktopSettingsAvailable() && mobileHeader
-                        ? mobileActions
-                        : toolbarActions
-                      : null
+                    path !== '/'
+                      ? null
+                      : desktop
+                        ? toolbarActions
+                        : mobileHeader
+                          ? mobileActions
+                          : headerActions
                   }
                   visible={path === '/'}
                   readCursor={unread.cursor}
                   readUnavailable={unread.unavailable}
                   onReadLatest={unread.markRead}
-                  onFeedback={onFeedback}
+                  onFeedback={mobileHeader ? onFeedback : undefined}
                   onDismissFeedbackDiscovery={onDismissFeedbackDiscovery}
                   requestedMessage={chatRequests[0]}
                   onRequestHandled={(id) =>
@@ -269,24 +387,53 @@ function Workspace({
               ) : (
                 <ChatSkeleton />
               )}
+              {chatHeader && (
+                <AgentPanel
+                  model={state ? `${state.configuration.model} · ${providerName}` : undefined}
+                  onSettings={account.onSettings}
+                  onNavigate={navigate}
+                />
+              )}
             </div>
-            {(path === '/usage' || path === '/vault') && (
-              <>
-                <Usage hidden={path !== '/usage'} />
-                <Vault hidden={path !== '/vault'} onAsk={askInChat} />
-              </>
-            )}
-            {path === '/apps' && (
-              <Apps key={session.user!.id} configuration={state?.configuration} onAsk={askInChat} />
-            )}
-            {path === '/channels' && <Channels />}
-            {path === '/tasks' && (
-              <Scheduled onAsk={askInChat} activity={connected ? state?.activity : undefined} />
-            )}
-            {preparedWorkId(path) && <PreparedWork key={path} id={preparedWorkId(path)!} />}
+            <Suspense fallback={null}>
+              {(path === '/usage' || path === '/vault') && (
+                <>
+                  <Usage hidden={path !== '/usage'} />
+                  <Vault hidden={path !== '/vault'} onAsk={askInChat} />
+                </>
+              )}
+              {path === '/apps' && (
+                <Apps
+                  key={session.user!.id}
+                  configuration={state?.configuration}
+                  onAsk={askInChat}
+                />
+              )}
+              {path === '/channels' && <Channels />}
+              {isPreviewPath(path) && <PreviewScreen path={path} />}
+              {path === '/' && new URLSearchParams(location.search).get('preview') === 'toasts' && (
+                <PreviewToasts />
+              )}
+              {path === '/tasks' && (
+                <Scheduled
+                  onAsk={askInChat}
+                  onNavigate={navigate}
+                  activity={connected ? state?.activity : undefined}
+                />
+              )}
+              {path === '/schedule' && (
+                <ScheduleCalendar
+                  onNavigate={navigate}
+                  traces={session.capabilities.turnTraces === true}
+                />
+              )}
+              {preparedWorkId(path) && <PreparedWork key={path} id={preparedWorkId(path)!} />}
+            </Suspense>
             {settings}
             {!settingsPage(path) &&
               !preparedWorkId(path) &&
+              path !== '/schedule' &&
+              !isPreviewPath(path) &&
               !sidebarItems.some((item) => item.path === path) && (
                 <div className="empty-state">
                   <h1>This page isn’t here.</h1>
@@ -540,7 +687,7 @@ function AuthenticatedApp({
   const allowed = path !== '/browser' || session.capabilities.developer;
   const match = /^\/(vault|credentials|payments)\/([^/]+)\/?$/.exec(path);
   return (
-    <>
+    <Suspense fallback={<SetupProgress title="Opening Nod…" />}>
       {!allowed ? (
         <main className="empty-state">
           <h1>This page isn’t here.</h1>
@@ -665,7 +812,7 @@ function AuthenticatedApp({
             : document.getElementById('feedback-launcher')
         }
       />
-    </>
+    </Suspense>
   );
 }
 function AccountApp({
@@ -696,6 +843,7 @@ function AccountApp({
           ? '/'
           : (secure && (path !== '/browser' || session.capabilities.developer)) ||
               settingsPage(path) ||
+              path === '/schedule' ||
               sidebarItems.some((item) => item.path === path) ||
               preparedWorkId(path)
             ? path
@@ -782,7 +930,9 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
       {updating ? (
         <SetupProgress title="Updating Nod…" description="Nod reopens when it’s done." />
       ) : /^\/privacy\/?$/.test(path) ? (
-        <Privacy />
+        <Suspense fallback={<SetupProgress title="Opening Nod…" />}>
+          <Privacy />
+        </Suspense>
       ) : (
         <AccountApp
           sessionState={sessionState}

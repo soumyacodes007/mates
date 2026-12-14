@@ -543,7 +543,8 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
             : () => skip(current)
         }
         skipLabel={current === 'done' ? 'Retry sharing' : 'Not now'}
-        onNext={ready}
+        onNext={ready ?? (current === 'roles' || current === 'jobs' ? () => undefined : undefined)}
+        nextDisabled={!ready}
         nextLabel={canContinue ? 'Continue without retrying' : 'Continue'}
         busy={saving}
       />

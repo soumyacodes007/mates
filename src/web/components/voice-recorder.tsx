@@ -497,7 +497,7 @@ export function VoiceRecorder({
             onClick={preparing ? onCancel : onDiscard}
             disabled={sending && !preparing}
           >
-            {preparing ? <X size={16} /> : <Trash2 size={16} />}
+            {preparing || phase === 'recording' ? <X size={16} /> : <Trash2 size={16} />}
           </Button>
         </div>
       </div>

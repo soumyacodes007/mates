@@ -54,6 +54,7 @@
   --input-hover: var(--gray-50);
   --switch-off: var(--gray-70);
   --switch-thumb: var(--white);
+  --switch-off-thumb: var(--white);
   --secondary: var(--surface-inset);
   --muted: var(--surface-subtle);
   --border: var(--gray-25);
@@ -111,9 +112,23 @@
   --text-body: 16px;
   --text-control: 14px;
   --text-title: 32px;
+  --shell-frame: var(--gray-15);
+  --nav-active: var(--gray-20);
+  --nav-muted: var(--gray-70);
+  --rail-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --rail-width: 52px;
+  --provider-spark: #d97757;
+  --composer-placeholder: var(--muted-foreground);
+  --waiting-badge: #c98a2b;
+  --waiting-badge-foreground: #1a1a1a;
+  --run-orange: #d9774f;
+  --shadow-toast: 0 12px 32px rgb(0 0 0 / 18%);
+  --calendar-line: var(--border);
+  --calendar-subtle: var(--muted-foreground);
+  --topbar-height: 38px;
+  --workspace-radius: 12px;
   --page-inline: clamp(24px, 4vw, 48px);
   --page-width: 1184px;
-  --chat-width: 880px;
   --chat-action-size: 32px;
   --chat-action-gap: 4px;
   --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
@@ -126,6 +141,11 @@
   --link-hover: var(--pink-20);
   --background: var(--black);
   --sidebar: #1f1f1f;
+  --shell-frame: #141414;
+  --composer-placeholder: #757575;
+  --placeholder: #757575;
+  --nav-active: var(--gray-85);
+  --nav-muted: var(--gray-50);
   --surface: var(--gray-90);
   --surface-overlay: var(--gray-85);
   --surface-subtle: var(--gray-90);
@@ -145,8 +165,9 @@
   --input-background: var(--black);
   --input: var(--gray-80);
   --input-hover: var(--gray-70);
-  --switch-off: var(--gray-60);
+  --switch-off: #353535;
   --switch-thumb: var(--black);
+  --switch-off-thumb: #fafafa;
   --border: var(--gray-85);
   --ring: var(--brand-pink);
   --selection: var(--pink-80);
@@ -176,6 +197,10 @@
   --shadow-overlay: #00000059;
   --shadow-color: #00000026;
   --shadow-composer: 0 4px 16px var(--shadow-color), 0 1px 3px var(--shadow-color);
+  --run-orange: #f2a07b;
+  --shadow-toast: 0 12px 32px rgb(0 0 0 / 45%);
+  --calendar-line: #262626;
+  --calendar-subtle: #8c8c8c;
 }
 
 :root[data-theme='dark'] .dialog-content {

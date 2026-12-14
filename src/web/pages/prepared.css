@@ -2,38 +2,54 @@
   --page-width: 960px;
   overflow-wrap: anywhere;
 }
+.prepared-work > .button {
+  margin-left: -16px;
+}
 .prepared-work .prepared-work-heading {
   display: grid;
   justify-content: stretch;
-  gap: 12px;
-  margin: 24px 0 32px;
+  gap: 32px;
+  margin: 12px 0 32px;
   overflow-wrap: anywhere;
+}
+.prepared-work .page-title {
+  font-weight: 600;
 }
 .prepared-work-time {
   color: var(--muted-foreground);
-  font-size: var(--text-control);
+  font-size: 13px;
 }
 .prepared-work section {
-  max-width: 72ch;
+  max-width: 760px;
   margin: 28px 0;
 }
 .prepared-work-draft {
   white-space: pre-wrap;
-  font-size: var(--text-body);
-  line-height: 1.65;
+  font-size: 15px;
+  line-height: 26px;
 }
 .prepared-work h2 {
   margin-bottom: 12px;
-  font-size: var(--text-body);
+  font-size: 15px;
   font-weight: 600;
 }
 .prepared-work-notes ul,
 .prepared-work-sources ul {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   padding-left: 20px;
+  list-style: disc;
+  font-size: 15px;
 }
 .prepared-work-sources a {
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+@media (min-width: 1024px) {
+  .content-page.prepared-work {
+    max-width: calc(760px + 150px + var(--page-inline));
+    margin: 0;
+    padding: 18px var(--page-inline) 64px 150px;
+  }
 }

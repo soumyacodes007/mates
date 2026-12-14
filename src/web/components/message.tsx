@@ -728,6 +728,7 @@ export function MessageBubble({
       <div className="message-content">
         {work && <WorkLabel work={work} />}
         {run && <ScheduleRunTrack run={run} />}
+        {visibleReply && message.role === 'user' && <MessageQuote message={visibleReply} />}
         <div className="message-row" hidden={run?.outcome === 'failed'}>
           <div className={`message-bubble${!streaming && shownReaction ? ' has-reaction' : ''}`}>
             <div
@@ -784,7 +785,7 @@ export function MessageBubble({
                 );
               }}
             >
-              {visibleReply && <MessageQuote message={visibleReply} />}
+              {visibleReply && message.role !== 'user' && <MessageQuote message={visibleReply} />}
               {cardText?.lead && (
                 <MessageText text={cardText.lead} connectedAppIds={connectedAppIds} />
               )}

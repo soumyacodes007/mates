@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowUpRight,
-  Bell,
-  Brain,
-  Ellipsis,
-  KeyRound,
-  Mic,
-  Monitor,
-  Settings,
-  ShieldCheck,
-} from './icons';
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { ArrowLeft, ArrowUpRight } from './icons';
+import { LineIcon, type LineIconName } from './line-icons';
+import { SettingRow } from './setting-row';
 import type { AccountControls, AccountTab } from './account-menu';
 import {
   Button,
@@ -24,12 +23,25 @@ import {
 import { DataSharing } from './data-sharing';
 import { LocalFilesSettings } from './local-files-settings';
 import { ComputerUseSettings } from './computer-use-settings';
+import {
+  AppBehaviorSettings,
+  BillingSettings,
+  ChannelSettings,
+  DockSettings,
+  InviteSettings,
+  IslandSettings,
+  KeyboardSettings,
+  LimitsSettings,
+  MobileSettings,
+  ProfileSettings,
+  UpdateSettings,
+  ChatPreferences,
+} from './preview-settings';
 import { ModelSettings } from './models';
 import { VoiceSettings } from './voice-settings';
 import { Memory, type MemoryNavigationState } from '../pages/memory';
-import { GeneralPreferences, QuietHours } from './settings-preferences';
+import { AppearancePreferences, GeneralPreferences, QuietHours } from './settings-preferences';
 import { SettingsDraftContext, useSettingsDrafts } from './settings-drafts';
-import { ActionMenu, ActionMenuItem } from './action-menu';
 import { BrowserNotificationSettings } from './browser-notifications';
 import { useDesktopSettings } from './desktop-settings';
 import {
@@ -42,19 +54,188 @@ import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
 import { errorMessage } from '../lib/api';
 
 export const settingsSections = [
-  { id: 'general', label: 'General', path: '/settings', icon: Settings },
-  { id: 'notifications', label: 'Notifications', path: '/settings/notifications', icon: Bell },
-  { id: 'models', label: 'Models', path: '/settings/models', icon: KeyRound },
-  { id: 'voice', label: 'Voice & audio', path: '/settings/voice', icon: Mic },
-  { id: 'memory', label: 'Memory', path: '/settings/memory', icon: Brain },
+  {
+    id: 'general',
+    label: 'General',
+    path: '/settings',
+    icon: 'gear',
+    group: '',
+    description: 'Choose how chats work and what Nod shares.',
+    preview: false,
+  },
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    path: '/settings/appearance',
+    icon: 'palette',
+    group: '',
+    description: 'Choose the theme and text size.',
+    preview: false,
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    path: '/settings/notifications',
+    icon: 'bell',
+    group: '',
+    description: 'Choose how Nod alerts you.',
+    preview: false,
+  },
+  {
+    id: 'voice',
+    label: 'Voice',
+    path: '/settings/voice',
+    icon: 'mic',
+    group: '',
+    description: 'Choose how dictation and spoken replies work.',
+    preview: false,
+  },
+  {
+    id: 'keyboard',
+    label: 'Keyboard',
+    path: '/settings/keyboard',
+    icon: 'kbd',
+    group: '',
+    description: 'Change the keyboard shortcuts on this device.',
+    preview: true,
+  },
+  {
+    id: 'models',
+    label: 'Models',
+    path: '/settings/models',
+    icon: 'chip',
+    group: 'Nod',
+    description: 'Choose the models Nod uses.',
+    preview: false,
+  },
+  {
+    id: 'limits',
+    label: 'Limits & rules',
+    path: '/settings/limits',
+    icon: 'coins',
+    group: 'Nod',
+    description: 'Choose how much Nod can spend and do without asking.',
+    preview: true,
+  },
+  {
+    id: 'memory',
+    label: 'Memory',
+    path: '/settings/memory',
+    icon: 'mem',
+    group: 'Nod',
+    description: 'What Nod remembers about you, and the skills it learned.',
+    preview: false,
+  },
+  {
+    id: 'channels',
+    label: 'Telegram & WhatsApp',
+    path: '/settings/channels',
+    icon: 'send',
+    group: 'Nod',
+    description: 'Talk to Nod from your phone. Both add to the same conversation as the app.',
+    preview: true,
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy & data',
+    path: '/settings/privacy',
+    icon: 'privacy',
+    group: 'Nod',
+    description: 'Choose what Nod shares and what it can open on this computer.',
+    preview: false,
+  },
+  {
+    id: 'profile',
+    label: 'Profile',
+    path: '/settings/profile',
+    icon: 'user',
+    group: 'Account',
+    description: 'Manage how you appear in Nod.',
+    preview: true,
+  },
+  {
+    id: 'billing',
+    label: 'Billing',
+    path: '/settings/billing',
+    icon: 'card',
+    group: 'Account',
+    description: 'Each server has its own plan. Stripe handles the payment.',
+    preview: true,
+  },
+  {
+    id: 'invite',
+    label: 'Invite friends',
+    path: '/settings/invite',
+    icon: 'gift',
+    group: 'Account',
+    description: 'Your invite link, your credit and the friends who joined.',
+    preview: true,
+  },
+  {
+    id: 'mobile',
+    label: 'Mobile Connect',
+    path: '/settings/mobile',
+    icon: 'phone',
+    group: 'Account',
+    description: 'Sign in securely on your phone.',
+    preview: true,
+  },
+  {
+    id: 'behavior',
+    label: 'App behavior',
+    path: '/settings/app-behavior',
+    icon: 'power',
+    group: 'This computer',
+    description: 'Choose how Nod starts and runs on this computer.',
+    preview: true,
+  },
+  {
+    id: 'island',
+    label: 'Dynamic Island',
+    path: '/settings/dynamic-island',
+    icon: 'paneltop',
+    group: 'This computer',
+    description: 'Choose when the island shows and how large it is.',
+    preview: true,
+  },
+  {
+    id: 'dock',
+    label: 'Agent dock',
+    path: '/settings/agent-dock',
+    icon: 'panel',
+    group: 'This computer',
+    description: 'Choose where the dock shows and which agents are on it.',
+    preview: true,
+  },
   {
     id: 'computer',
     label: 'Computer use',
     path: '/settings/computer-use',
-    icon: Monitor,
+    icon: 'cursor',
+    group: 'This computer',
+    description: 'Let Nod use apps on this computer.',
+    preview: false,
   },
-  { id: 'privacy', label: 'Privacy & data', path: '/settings/privacy', icon: ShieldCheck },
-] as const;
+  {
+    id: 'updates',
+    label: 'Updates',
+    path: '/settings/updates',
+    icon: 'update',
+    group: 'This computer',
+    description: 'Keep Nod current on this computer.',
+    preview: true,
+  },
+] as const satisfies readonly {
+  id: string;
+  label: string;
+  path: string;
+  icon: LineIconName;
+  group: string;
+  description: string;
+  preview: boolean;
+}[];
+
+type SectionId = (typeof settingsSections)[number]['id'];
 
 export function isSettingsPage(path: string) {
   return settingsSections.some((section) => section.path === path);
@@ -93,7 +274,6 @@ export function AccountSettings({
   const [privacyError, setPrivacyError] = useState('');
   const [removing, setRemoving] = useState(false);
   const content = useRef<HTMLDivElement>(null);
-  const jumped = useRef<{ target: string; top: number } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const exitAction = useRef<(() => void) | null>(null);
@@ -195,30 +375,13 @@ export function AccountSettings({
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, [open, onOpenChange, requestExit]);
-  function jump(target: string, smooth = false, focus = true) {
-    const scroller = content.current;
-    const heading = document.getElementById(`${id}-${target}`);
-    if (!scroller || !heading) return;
-    const top = Math.max(
-      0,
-      Math.min(
-        heading.getBoundingClientRect().top -
-          scroller.getBoundingClientRect().top +
-          scroller.scrollTop -
-          32,
-        scroller.scrollHeight - scroller.clientHeight,
-      ),
-    );
-    jumped.current = { target, top };
-    scroller.scrollTo({
-      top,
-      behavior:
-        smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-          ? 'smooth'
-          : 'instant',
-    });
+  function choose(target: string, focus = true) {
     setSection(target);
-    if (focus) heading.focus({ preventScroll: true });
+    if (content.current) content.current.scrollTop = 0;
+    if (focus)
+      requestAnimationFrame(() =>
+        document.getElementById(`${id}-${target}`)?.focus({ preventScroll: true }),
+      );
   }
   useLayoutEffect(() => {
     if (!open) {
@@ -228,53 +391,18 @@ export function AccountSettings({
     }
     setError('');
     memorySourceView.current = null;
-    const frame = requestAnimationFrame(() => jump(selected.id));
-    return () => cancelAnimationFrame(frame);
+    choose(selected.id);
   }, [open, selected.id, openRequest]);
-  useEffect(() => {
-    const scroller = content.current;
-    if (!open || !scroller) return;
-    const release = () => {
-      jumped.current = null;
-    };
-    const resized =
-      typeof ResizeObserver === 'undefined'
-        ? undefined
-        : new ResizeObserver(() => {
-            if (jumped.current) jump(jumped.current.target, false, false);
-          });
-    for (const child of scroller.children) resized?.observe(child);
-    const settings = scroller.closest('.account-settings') ?? scroller;
-    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-    for (const name of events)
-      settings.addEventListener(name, release, { passive: true, capture: true });
-    return () => {
-      resized?.disconnect();
-      for (const name of events) settings.removeEventListener(name, release, { capture: true });
-    };
-  }, [open]);
   useEffect(() => {
     if (!open) return;
     const key = `${openRequest}:${section}`;
     if (recorded.current === key) return;
     recorded.current = key;
+    if (settingsSections.find((entry) => entry.id === section)?.preview) return;
     captureAnalytics('settings_viewed', {
       tab: section as AnalyticsProperties<'settings_viewed'>['tab'],
     });
   }, [open, openRequest, section]);
-  function trackScroll() {
-    const scroller = content.current;
-    if (!scroller) return;
-    if (jumped.current && Math.abs(scroller.scrollTop - jumped.current.top) < 2)
-      return setSection(jumped.current.target);
-    const top = scroller.getBoundingClientRect().top;
-    const reached = settingsSections.filter((candidate) => {
-      const heading = document.getElementById(`${id}-${candidate.id}`);
-      return heading && heading.getBoundingClientRect().top <= top + 108;
-    });
-    const atEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 4;
-    setSection(atEnd ? 'privacy' : (reached.at(-1)?.id ?? 'general'));
-  }
   async function saveAll(leave: boolean) {
     if (current.current.busy) return;
     const pending = current.current.drafts.filter((draft) => draft.changes.length);
@@ -325,6 +453,24 @@ export function AccountSettings({
       if (onOpenSource) onOpenSource(messageId);
       else window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
     });
+  const category = (key: SectionId, body: ReactNode, className?: string) => {
+    const meta = settingsSections.find((entry) => entry.id === key)!;
+    return (
+      <section
+        className={className ? `settings-category ${className}` : 'settings-category'}
+        hidden={section !== key}
+        aria-labelledby={`${id}-${key}`}
+      >
+        <header className="settings-category-head">
+          <h2 id={`${id}-${key}`} tabIndex={-1}>
+            {meta.label}
+          </h2>
+          <p>{meta.description}</p>
+        </header>
+        {body}
+      </section>
+    );
+  };
   return (
     <SettingsDraftContext.Provider value={register}>
       <section
@@ -339,47 +485,29 @@ export function AccountSettings({
                 <h1 id={`${id}-heading`} ref={title} tabIndex={-1}>
                   Settings
                 </h1>
-                {onReplayOnboarding && (
-                  <ActionMenu
-                    label="Settings options"
-                    trigger={
-                      <Button variant="ghost" size="icon" title="Settings options">
-                        <Ellipsis size={18} />
-                      </Button>
-                    }
-                    contentClassName="action-menu-compact"
-                  >
-                    {(close) => (
-                      <ActionMenuItem
-                        onClick={() => {
-                          close();
-                          requestExit(onReplayOnboarding);
-                        }}
-                      >
-                        Replay onboarding
-                      </ActionMenuItem>
-                    )}
-                  </ActionMenu>
-                )}
               </header>
               <nav aria-label="Settings categories">
-                {settingsSections.map(({ id: key, label, icon: Icon }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className="settings-nav-item"
-                    aria-current={section === key ? 'location' : undefined}
-                    onClick={() => {
-                      jump(key, true);
-                      onTabChange?.(label);
-                    }}
-                  >
-                    <Icon size={20} aria-hidden="true" />
-                    <span>{label}</span>
-                    {changed.some((draft) => draft.id.toLowerCase().startsWith(key)) && (
-                      <span className="settings-dirty-dot" aria-label="Unsaved changes" />
+                {settingsSections.map(({ id: key, label, icon, group }, index) => (
+                  <div key={key} className="settings-nav-entry">
+                    {group && settingsSections[index - 1]?.group !== group && (
+                      <h3 className="settings-nav-group">{group}</h3>
                     )}
-                  </button>
+                    <button
+                      type="button"
+                      className="settings-nav-item"
+                      aria-current={section === key ? 'page' : undefined}
+                      onClick={() => {
+                        choose(key, false);
+                        onTabChange?.(label);
+                      }}
+                    >
+                      <LineIcon name={icon} size={16} />
+                      <span>{label}</span>
+                      {changed.some((draft) => draft.id.toLowerCase().startsWith(key)) && (
+                        <span className="settings-dirty-dot" aria-label="Unsaved changes" />
+                      )}
+                    </button>
+                  </div>
                 ))}
               </nav>
               <Button
@@ -394,7 +522,7 @@ export function AccountSettings({
               </Button>
             </aside>
             <div className="settings-main">
-              <div className="settings-scroll" ref={content} onScroll={trackScroll}>
+              <div className="settings-scroll" ref={content}>
                 <div className="account-settings-body">
                   {native.error && (
                     <Notice>
@@ -406,58 +534,61 @@ export function AccountSettings({
                       )}
                     </Notice>
                   )}
-                  <section className="settings-category" aria-labelledby={`${id}-general`}>
-                    <h2 id={`${id}-general`} tabIndex={-1}>
-                      General
-                    </h2>
-                    <GeneralPreferences account={account} native={native} desktop={desktop} />
-                  </section>
-                  <section className="settings-category" aria-labelledby={`${id}-notifications`}>
-                    <h2 id={`${id}-notifications`} tabIndex={-1}>
-                      Notifications
-                    </h2>
-                    {desktop ? (
-                      <section className="account-region">
-                        <div className="account-preference-row">
-                          <span>Notifications</span>
-                          <Switch
-                            checked={native.settings?.notifications ?? false}
-                            disabled={native.busy || !native.settings}
-                            aria-label="Notifications"
-                            onCheckedChange={(notifications) =>
-                              void native.save({ notifications }).catch(() => {})
-                            }
-                          />
+                  {category(
+                    'general',
+                    <>
+                      <ChatPreferences />
+                      <GeneralPreferences
+                        native={native}
+                        desktop={desktop}
+                        onReplayOnboarding={
+                          onReplayOnboarding && (() => requestExit(onReplayOnboarding))
+                        }
+                      />
+                    </>,
+                  )}
+                  {category(
+                    'appearance',
+                    <AppearancePreferences account={account} native={native} desktop={desktop} />,
+                  )}
+                  {category(
+                    'notifications',
+                    <>
+                      {desktop ? (
+                        <div className="settings-group">
+                          <h3 className="settings-group-title">Desktop</h3>
+                          <section className="account-region">
+                            <SettingRow
+                              title="Notifications"
+                              hint="If they don’t appear, check your computer’s notification and Focus settings."
+                            >
+                              <Switch
+                                checked={native.settings?.notifications ?? false}
+                                disabled={native.busy || !native.settings}
+                                aria-label="Notifications"
+                                onCheckedChange={(notifications) =>
+                                  void native.save({ notifications }).catch(() => {})
+                                }
+                              />
+                            </SettingRow>
+                          </section>
                         </div>
-                        <p className="field-hint">
-                          If they don’t appear, check your computer’s notification and Focus
-                          settings.
-                        </p>
-                      </section>
-                    ) : (
-                      <BrowserNotificationSettings ownerId={account.user.id} />
-                    )}
-                    <QuietHours />
-                  </section>
-                  <section className="settings-category" aria-labelledby={`${id}-models`}>
-                    <h2 id={`${id}-models`} tabIndex={-1}>
-                      Models
-                    </h2>
-                    <ModelSettings />
-                  </section>
-                  <section className="settings-category" aria-labelledby={`${id}-voice`}>
-                    <h2 id={`${id}-voice`} tabIndex={-1}>
-                      Voice & audio
-                    </h2>
-                    <VoiceSettings onBusyChange={setVoiceBusy} />
-                  </section>
-                  <section
-                    className="settings-category settings-memory"
-                    aria-labelledby={`${id}-memory`}
-                  >
-                    <h2 id={`${id}-memory`} tabIndex={-1}>
-                      Memory
-                    </h2>
+                      ) : (
+                        <div className="settings-group">
+                          <h3 className="settings-group-title">This browser</h3>
+                          <BrowserNotificationSettings ownerId={account.user.id} />
+                        </div>
+                      )}
+                      <div className="settings-group">
+                        <h3 className="settings-group-title">Nod</h3>
+                        <QuietHours />
+                      </div>
+                    </>,
+                  )}
+                  {category('voice', <VoiceSettings onBusyChange={setVoiceBusy} />)}
+                  {category('models', <ModelSettings />)}
+                  {category(
+                    'memory',
                     <Memory
                       onDone={() => requestExit(() => onOpenChange(false))}
                       onOpenSource={source}
@@ -466,100 +597,98 @@ export function AccountSettings({
                           ? memorySourceView.current.view
                           : undefined
                       }
-                    />
-                  </section>
-                  <section className="settings-category" aria-labelledby={`${id}-computer`}>
-                    <h2 id={`${id}-computer`} tabIndex={-1}>
-                      Computer use
-                    </h2>
-                    <ComputerUseSettings />
-                  </section>
-                  <section
-                    className="settings-category settings-privacy"
-                    aria-labelledby={`${id}-privacy`}
-                  >
-                    <h2 id={`${id}-privacy`} tabIndex={-1}>
-                      Privacy & data
-                    </h2>
-                    <DataSharing
-                      className="settings-data-sharing"
-                      usage={account.usageData}
-                      traces={account.traces}
-                    />
-                    <section className="account-region">
-                      <div className="account-preference-row">
-                        <span>Share usage data</span>
-                        <Switch
-                          checked={account.usageData}
-                          disabled={account.saving}
-                          aria-label="Share usage data"
-                          onCheckedChange={(usageData) => {
-                            setPrivacyError('');
-                            void account.onUsageData(usageData).catch((cause) => {
-                              if (active.current) setPrivacyError(errorMessage(cause));
-                            });
-                          }}
-                        />
-                      </div>
-                      <p className="field-hint">
-                        Share how you use Nod, including your onboarding answers and your email if
-                        you gave it, without your messages or screen recordings.
-                      </p>
-                    </section>
-                    {account.traces !== undefined && (
+                    />,
+                    'settings-memory',
+                  )}
+                  {category(
+                    'privacy',
+                    <>
+                      <DataSharing
+                        className="settings-data-sharing"
+                        usage={account.usageData}
+                        traces={account.traces}
+                      />
                       <section className="account-region">
-                        <div className="account-preference-row">
-                          <span>Share conversation traces</span>
+                        <SettingRow
+                          title="Share usage data"
+                          hint="Share how you use Nod, including your onboarding answers and your email if you gave it, without your messages or screen recordings."
+                        >
                           <Switch
-                            checked={account.traces}
+                            checked={account.usageData}
                             disabled={account.saving}
-                            aria-label="Share conversation traces"
-                            onCheckedChange={(traces) => {
+                            aria-label="Share usage data"
+                            onCheckedChange={(usageData) => {
                               setPrivacyError('');
-                              void account.onTraces(traces).catch((cause) => {
+                              void account.onUsageData(usageData).catch((cause) => {
                                 if (active.current) setPrivacyError(errorMessage(cause));
                               });
                             }}
                           />
-                        </div>
-                        <p className="field-hint">Help improve replies.</p>
-                        <p className="field-hint">
-                          Kept for 14 days. Never used to train AI models.
-                        </p>
-                      </section>
-                    )}
-                    <LocalFilesSettings />
-                    {desktopRuntimeAvailable() && (
-                      <section className="account-region">
-                        <div className="account-preference-row">
-                          <span>Remove all data</span>
-                          <Button
-                            variant="destructive"
-                            disabled={busy}
-                            onClick={() =>
-                              requestExit(() => {
-                                setRemoving(true);
-                                setPrivacyError('');
-                                void removeDesktopData()
-                                  .catch((cause) => {
-                                    if (active.current) setPrivacyError(errorMessage(cause));
-                                  })
-                                  .finally(() => {
-                                    if (active.current) setRemoving(false);
-                                  });
-                              })
-                            }
+                        </SettingRow>
+                        {account.traces !== undefined && (
+                          <SettingRow
+                            title="Share conversation traces"
+                            hint="Help improve replies. Kept for 14 days. Never used to train AI models."
                           >
-                            Remove all data
-                          </Button>
-                        </div>
-                        <p className="field-hint">
-                          Erase the data on this computer and start setup again.
-                        </p>
+                            <Switch
+                              checked={account.traces}
+                              disabled={account.saving}
+                              aria-label="Share conversation traces"
+                              onCheckedChange={(traces) => {
+                                setPrivacyError('');
+                                void account.onTraces(traces).catch((cause) => {
+                                  if (active.current) setPrivacyError(errorMessage(cause));
+                                });
+                              }}
+                            />
+                          </SettingRow>
+                        )}
                       </section>
-                    )}
-                    {privacyError && <Notice>{privacyError}</Notice>}
-                  </section>
+                      <LocalFilesSettings />
+                      {desktopRuntimeAvailable() && (
+                        <section className="account-region">
+                          <SettingRow
+                            title="Remove all data"
+                            hint="Erase the data on this computer and start setup again."
+                          >
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              disabled={busy}
+                              onClick={() =>
+                                requestExit(() => {
+                                  setRemoving(true);
+                                  setPrivacyError('');
+                                  void removeDesktopData()
+                                    .catch((cause) => {
+                                      if (active.current) setPrivacyError(errorMessage(cause));
+                                    })
+                                    .finally(() => {
+                                      if (active.current) setRemoving(false);
+                                    });
+                                })
+                              }
+                            >
+                              Remove all data
+                            </Button>
+                          </SettingRow>
+                        </section>
+                      )}
+                      {privacyError && <Notice>{privacyError}</Notice>}
+                    </>,
+                  )}
+                  {category('keyboard', <KeyboardSettings />)}
+                  {category('limits', <LimitsSettings />)}
+                  {category('channels', <ChannelSettings />)}
+                  {category('profile', <ProfileSettings email={account.user.email ?? undefined} />)}
+                  {category('billing', <BillingSettings />)}
+                  {category('invite', <InviteSettings />)}
+                  {category('mobile', <MobileSettings />)}
+                  {category('behavior', <AppBehaviorSettings />)}
+                  {category('island', <IslandSettings />)}
+                  {category('dock', <DockSettings />)}
+                  {category('computer', <ComputerUseSettings />)}
+                  {category('updates', <UpdateSettings />)}
                 </div>
               </div>
               {(changes.length > 0 || error) && (

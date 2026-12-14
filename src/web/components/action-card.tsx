@@ -201,6 +201,7 @@ export function ApprovalChoiceCard({
     (stopped || taskStopped) &&
     (state === 'pending' || (state === 'expired' && !approval.failure));
   const chosen = ended ? 2 : state === 'declined' ? 1 : 0;
+  const compact = state === 'uncertain' || state === 'done';
   const stop = async () => {
     if (!onStopTask || stopping || locked) return;
     setStopping(true);
@@ -220,12 +221,21 @@ export function ApprovalChoiceCard({
       aria-labelledby={`${id}-question`}
       data-analytics-private
     >
-      <div className="choice-card-heading">
-        <div id={`${id}-question`} className="choice-card-title">
-          {children}
+      {compact ? (
+        <div className="choice-card-heading">
+          <p id={`${id}-question`} className="choice-card-title choice-card-uncertain">
+            {approval.slug && <ServiceLogo slug={approval.slug} size={20} />}
+            {approval.title}
+          </p>
         </div>
-      </div>
-      {state === 'pending' && !ended ? (
+      ) : (
+        <div className="choice-card-heading">
+          <div id={`${id}-question`} className="choice-card-title">
+            {children}
+          </div>
+        </div>
+      )}
+      {compact ? null : state === 'pending' && !ended ? (
         <div className="choice-card-list" role="group" aria-labelledby={`${id}-question`}>
           {rows.map((label, index) => (
             <button
@@ -260,7 +270,7 @@ export function ApprovalChoiceCard({
                     : rows[chosen]!
               }
             />
-            {(state === 'working' || state === 'done') && <ApprovalStatus state={state} />}
+            {state === 'working' && <ApprovalStatus state={state} />}
           </div>
         </div>
       )}
@@ -272,6 +282,11 @@ export function ApprovalChoiceCard({
         </div>
       )}
       {state === 'uncertain' && <UncertainNote app={approval.app} />}
+      {state === 'done' && (
+        <div className="choice-card-outcome">
+          <ApprovalStatus state="done" />
+        </div>
+      )}
       {approval.failure && (
         <div className="choice-card-footer">
           <p className="choice-card-error" role="alert">

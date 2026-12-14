@@ -1,9 +1,18 @@
 import { useId, useState, type ReactNode } from 'react';
 import { reviewCount, type Presentation } from '../../shared/presentation';
 import { useArtifactDrawer } from './artifact-context';
-import { ArrowUpRight, CalendarClock, ChevronDown, ExternalLink, Maximize2 } from './icons';
+import { ArrowUpRight, CalendarClock, ChevronDown, ExternalLink, MapPin, Maximize2 } from './icons';
 
 const priceLabel = /price|fare|cost|total|cena|preis|prix|precio|prezzo/i;
+const dateLabel = /date|check-?in|check-?out|stay|when|night/i;
+const placeLabel = /address|location|where|place/i;
+const shortSummary = 40;
+
+function factIcon(label: string) {
+  if (dateLabel.test(label)) return <CalendarClock size={16} aria-hidden="true" />;
+  if (placeLabel.test(label)) return <MapPin size={16} aria-hidden="true" />;
+  return null;
+}
 
 function hostOf(url: string) {
   try {
@@ -103,7 +112,8 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
   const price = first > 1 ? first : -1;
   const summary = venue.facts.filter((_, index) => index < 2 || index === price);
   const rest = venue.facts.filter((_, index) => index >= 2 && index !== price);
-  const more = rest.length > 0 || Boolean(venue.notes?.length) || Boolean(venue.rating);
+  const longSummary = Boolean(venue.rating?.summary && venue.rating.summary.length > shortSummary);
+  const more = rest.length > 0 || Boolean(venue.notes?.length) || longSummary;
   const host = venue.url ? hostOf(venue.url) : null;
   const labels = {
     option: 'Not booked',
@@ -127,14 +137,21 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
           <span className={`booking-status is-${venue.status}`}>{labels[venue.status]}</span>
         </div>
         <div className="booking-overview">
-          <dl className="booking-facts">
-            {summary.map((fact, index) => (
-              <div key={index}>
-                <dt>{fact.label}</dt>
-                <dd>{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="booking-lead">
+            <dl className="booking-facts is-summary">
+              {summary.map((fact, index) => {
+                const icon = factIcon(fact.label);
+                return (
+                  <div key={index} className={icon ? 'has-icon' : undefined}>
+                    {icon}
+                    <dt className={icon ? 'sr-only' : undefined}>{fact.label}</dt>
+                    <dd>{fact.value}</dd>
+                  </div>
+                );
+              })}
+            </dl>
+            {venue.rating && <Rating rating={venue.rating} inline={!longSummary} />}
+          </div>
           {venue.photos && venue.photos.length > 0 && (
             <VenuePhotos
               key={JSON.stringify(venue.photos)}
@@ -156,7 +173,9 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
                 ))}
               </dl>
             )}
-            {venue.rating && <Rating rating={venue.rating} />}
+            {longSummary && venue.rating?.summary && (
+              <p className="booking-review-summary">{venue.rating.summary}</p>
+            )}
             {venue.notes && venue.notes.length > 0 && (
               <div className="booking-notes">
                 <ul aria-label="Booking notes">
@@ -208,7 +227,13 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
   );
 }
 
-function Rating({ rating }: { rating: NonNullable<Venue['rating']> }) {
+function Rating({ rating, inline }: { rating: NonNullable<Venue['rating']>; inline: boolean }) {
+  const source = [
+    rating.sourceLabel,
+    rating.count === undefined ? undefined : reviewCount(rating.count),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="booking-review">
       <a href={rating.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
@@ -217,12 +242,11 @@ function Rating({ rating }: { rating: NonNullable<Venue['rating']> }) {
           <span>/{rating.scale}</span>
         </span>
         <span className="booking-rating-source">
-          <strong>{rating.sourceLabel}</strong>
-          {rating.count !== undefined && <span>{reviewCount(rating.count)}</span>}
+          {inline && rating.summary && <strong>{rating.summary}</strong>}
+          <span>{source}</span>
         </span>
         <ExternalLink size={14} aria-hidden="true" />
       </a>
-      {rating.summary && <p className="booking-review-summary">{rating.summary}</p>}
     </div>
   );
 }

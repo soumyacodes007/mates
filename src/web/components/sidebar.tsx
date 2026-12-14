@@ -1,7 +1,11 @@
+import { isPreviewPath } from './preview-screens';
 import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LayoutGrid, Moon, Settings, Sun } from './icons';
+import { LineIcon } from './line-icons';
 import { BrandMark } from './brand';
 import { Tooltip } from './tooltip';
+import { ActionMenu, ActionMenuItem } from './action-menu';
+import { RailUsage } from './rail-usage';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import type { AccountControls } from './account-menu';
 import { currentTheme, setTheme, subscribeTheme } from '../lib/theme';
@@ -21,6 +25,7 @@ export function Sidebar({
   onNavigate,
   account,
   actionsRef,
+  onHelp,
 }: {
   path: string;
   unreadCount?: number;
@@ -30,6 +35,7 @@ export function Sidebar({
   onNavigate(path: string): void;
   account?: AccountControls;
   actionsRef?: Ref<HTMLDivElement>;
+  onHelp?(): void;
 }) {
   const [hints, setHints] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -198,6 +204,45 @@ export function Sidebar({
       document.removeEventListener('visibilitychange', clear);
     };
   }, [mac, desktop]);
+  const navItem = (item: (typeof sidebarItems)[number]) => {
+    const label = desktop ? shortcutLabel(item.key, mac) : undefined;
+    return (
+      <li key={item.path}>
+        <Tooltip content={item.label} shortcut={label} side="right" forceOpen={hints}>
+          <a
+            href={item.path}
+            aria-label={item.path === '/' ? chatLabel : item.label}
+            aria-current={
+              (path === '/schedule' ? '/tasks' : isPreviewPath(path) ? '/' : path) === item.path
+                ? 'page'
+                : undefined
+            }
+            aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+${item.key}` : undefined}
+            className={`nav-link ${(path === '/schedule' ? '/tasks' : isPreviewPath(path) ? '/' : path) === item.path ? 'nav-link-active' : ''}`}
+            onClick={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              )
+                return;
+              event.preventDefault();
+              onNavigate(item.path);
+            }}
+          >
+            <span className="nav-icon">
+              <LineIcon name={item.icon} />
+              {item.path === '/' && unreadBadge}
+              {item.path === '/' && statusDot}
+            </span>
+            <span className="nav-label">{item.label}</span>
+          </a>
+        </Tooltip>
+      </li>
+    );
+  };
   return (
     <aside className="sidebar" aria-label="Sidebar">
       <div className="sidebar-header">
@@ -236,44 +281,39 @@ export function Sidebar({
             links[next]?.focus();
           }}
         >
-          {sidebarItems.map((item) => {
-            const Icon = item.icon;
-            const label = desktop ? shortcutLabel(item.key, mac) : undefined;
-            return (
-              <li key={item.path}>
-                <Tooltip content={item.label} shortcut={label} side="right" forceOpen={hints}>
-                  <a
-                    href={item.path}
-                    aria-label={item.path === '/' ? chatLabel : item.label}
-                    aria-current={path === item.path ? 'page' : undefined}
-                    aria-keyshortcuts={
-                      desktop ? `${mac ? 'Meta' : 'Control'}+${item.key}` : undefined
-                    }
-                    className={`nav-link ${path === item.path ? 'nav-link-active' : ''}`}
-                    onClick={(event) => {
-                      if (
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey ||
-                        event.altKey ||
-                        event.button !== 0
-                      )
-                        return;
-                      event.preventDefault();
-                      onNavigate(item.path);
-                    }}
-                  >
+          {sidebarItems.map((item) => item.path !== '/apps' && navItem(item))}
+          {account && (
+            <li>
+              <ActionMenu
+                label="More"
+                side="right"
+                align="start"
+                contentClassName="action-menu-compact"
+                trigger={
+                  <button type="button" className="nav-link" aria-label="More">
                     <span className="nav-icon">
-                      <Icon size={20} solid={path === item.path} aria-hidden="true" />
-                      {item.path === '/' && unreadBadge}
-                      {item.path === '/' && statusDot}
+                      <LineIcon name="dots" />
                     </span>
-                    <span className="nav-label">{item.label}</span>
-                  </a>
-                </Tooltip>
-              </li>
-            );
-          })}
+                    <span className="nav-label">More</span>
+                  </button>
+                }
+              >
+                {(close) =>
+                  (['Memory', 'Models', 'Computer use', 'Privacy & data'] as const).map((tab) => (
+                    <ActionMenuItem
+                      key={tab}
+                      onClick={() => {
+                        close();
+                        account.onSettings(tab);
+                      }}
+                    >
+                      {tab}
+                    </ActionMenuItem>
+                  ))
+                }
+              </ActionMenu>
+            </li>
+          )}
         </ul>
       </nav>
       <div className="mobile-top-bar">
@@ -326,14 +366,18 @@ export function Sidebar({
           <div className="mobile-sheet-body" tabIndex={-1}>
             <nav className="mobile-sections" aria-label="Sections">
               {sidebarItems.map((item) => {
-                const Icon = item.icon;
                 return (
                   <a
                     key={item.path}
                     href={item.path}
                     className="mobile-section"
                     aria-label={item.path === '/' ? chatLabel : item.label}
-                    aria-current={path === item.path ? 'page' : undefined}
+                    aria-current={
+                      (path === '/schedule' ? '/tasks' : isPreviewPath(path) ? '/' : path) ===
+                      item.path
+                        ? 'page'
+                        : undefined
+                    }
                     onClick={(event) => {
                       if (
                         event.metaKey ||
@@ -349,7 +393,7 @@ export function Sidebar({
                     }}
                   >
                     <span className="nav-icon">
-                      <Icon size={20} solid={path === item.path} aria-hidden="true" />
+                      <LineIcon name={item.icon} />
                     </span>
                     <span>{item.label}</span>
                     {item.path === '/' && unreadBadge}
@@ -391,24 +435,51 @@ export function Sidebar({
           </Tooltip>
         )}
         {account && (
-          <Tooltip
-            content="Settings"
-            shortcut={desktop ? shortcutLabel(',', mac) : undefined}
-            side="right"
-            forceOpen={hints}
-          >
-            <button
-              type="button"
-              className={`nav-link ${path.startsWith('/settings') ? 'nav-link-active' : ''}`}
-              aria-label="Settings"
-              aria-current={path.startsWith('/settings') ? 'page' : undefined}
-              aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+,` : undefined}
-              onClick={(event) => account.onSettings('General', event.currentTarget)}
+          <>
+            <RailUsage active={path === '/usage'} onNavigate={onNavigate} />
+            <ul className="rail-list">
+              {navItem(sidebarItems.find((item) => item.path === '/apps')!)}
+            </ul>
+            {onHelp && (
+              <Tooltip content="Help and feedback" side="right">
+                <button
+                  type="button"
+                  className="nav-link"
+                  aria-label="Help and feedback"
+                  onClick={onHelp}
+                >
+                  <LineIcon name="help" />
+                  <span className="nav-label">Help</span>
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip
+              content="Settings"
+              shortcut={desktop ? shortcutLabel(',', mac) : undefined}
+              side="right"
+              forceOpen={hints}
             >
-              <Settings size={20} solid={path.startsWith('/settings')} aria-hidden="true" />
-              <span className="nav-label">Settings</span>
-            </button>
-          </Tooltip>
+              <button
+                type="button"
+                className={`nav-link ${path.startsWith('/settings') ? 'nav-link-active' : ''}`}
+                aria-label="Settings"
+                aria-current={path.startsWith('/settings') ? 'page' : undefined}
+                aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+,` : undefined}
+                onClick={(event) => account.onSettings('General', event.currentTarget)}
+              >
+                <LineIcon name="gear" />
+                <span className="nav-label">Settings</span>
+              </button>
+            </Tooltip>
+            <Tooltip content={account.user.name || 'Account'} side="right">
+              <button
+                type="button"
+                className="rail-account"
+                aria-label="Account"
+                onClick={(event) => account.onSettings('General', event.currentTarget)}
+              />
+            </Tooltip>
+          </>
         )}
       </div>
     </aside>

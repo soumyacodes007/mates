@@ -11,7 +11,7 @@ export function PreparedWork({ id }: { id: string }) {
   const format = useDateFormat();
   return (
     <div className="content-page secondary-page prepared-work" data-analytics-private>
-      <Button variant="ghost" onClick={() => navigate('/')}>
+      <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
         Back to chat
       </Button>
       {error ? (

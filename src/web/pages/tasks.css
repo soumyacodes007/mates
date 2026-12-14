@@ -67,7 +67,7 @@
 }
 .schedule-row-main {
   display: grid;
-  grid-template-columns: minmax(44px, auto) minmax(160px, 1fr) fit-content(220px) auto 16px;
+  grid-template-columns: auto minmax(160px, 1fr) fit-content(220px) auto;
   align-items: center;
   gap: 12px;
   min-height: 72px;
@@ -132,22 +132,13 @@
 }
 .schedule-row-model {
   min-width: 0;
-  margin-left: -12px;
 }
 .schedule-row-model .model-picker-trigger {
   max-width: 100%;
   color: var(--text-secondary);
 }
 .schedule-row-run {
-  margin-right: -8px;
   color: var(--muted-foreground);
-}
-.schedule-row-chevron {
-  color: var(--muted-foreground);
-  transition: transform 220ms var(--ease-reveal);
-}
-.schedule-row[data-open] .schedule-row-chevron {
-  transform: rotate(180deg);
 }
 .schedule-row[data-paused] .schedule-row-title {
   color: var(--text-secondary);
@@ -178,17 +169,35 @@
   gap: 12px;
   margin-top: 32px;
 }
+.schedule-ideas .task-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-width: none;
+}
+.schedule-ideas .task-card {
+  gap: 2px;
+  min-height: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: transparent;
+}
+.schedule-ideas .task-title {
+  font-size: var(--text-control);
+}
+.schedule-ideas .task-meta {
+  font-weight: 400;
+}
+.tasks-page .schedule-list {
+  margin-top: 24px;
+}
+.tasks-page .schedule-row-main {
+  min-height: 96px;
+}
 .schedule-ideas > h2 {
   margin: 0;
   color: var(--muted-foreground);
   font-size: var(--text-control);
   font-weight: 500;
-}
-.schedule-ideas .task-cards {
-  max-width: none;
-}
-.schedule-ideas .task-card {
-  min-height: 0;
 }
 .schedule-empty + .schedule-ideas {
   margin-top: 0;
@@ -218,9 +227,6 @@
     justify-self: end;
     margin-right: 0;
   }
-  .schedule-row-chevron {
-    display: none;
-  }
   .schedule-row > .schedule-live-line,
   .schedule-row > .notice {
     margin: 0 16px 12px;
@@ -230,8 +236,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .schedule-row-main,
-  .schedule-row-chevron {
+  .schedule-row-main {
     transition: none;
   }
 }
@@ -562,12 +567,62 @@
 .tasks-page .task-preview {
   border-radius: var(--dialog-radius);
 }
-.tasks-page .task-preview-head,
+.tasks-page .task-preview-head {
+  padding: 12px 16px 16px;
+}
 .tasks-page .task-preview-body {
-  padding: 20px 24px 24px;
+  gap: 12px;
+  padding: 0 16px 16px;
+  border-top: 0;
 }
 .tasks-page .task-preview-live-line {
-  padding: 0 24px 24px;
+  padding: 0 16px 16px;
+}
+.tasks-page .task-preview-line {
+  font-weight: 700;
+}
+.task-preview .task-status {
+  padding: 1px 10px 1px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.tasks-page .task-preview-steps > li {
+  align-items: center;
+  color: var(--foreground);
+  line-height: 18px;
+}
+.tasks-page .task-preview-meta,
+.tasks-page .task-facts {
+  line-height: 18px;
+}
+.tasks-page .task-preview-steps > li[data-state='done'] {
+  color: var(--muted-foreground);
+}
+.tasks-page .task-preview-steps > li[data-state='todo'] > svg {
+  color: var(--muted-foreground);
+}
+.tasks-page .task-preview-steps svg {
+  margin-top: 0;
+}
+.tasks-page .task-preview-meta {
+  gap: 6px;
+}
+.tasks-page .task-facts {
+  color: var(--foreground);
+}
+.tasks-page .task-facts > li > span {
+  margin-right: 4px;
+}
+.tasks-page .task-preview-actions {
+  gap: 8px;
+  margin: 0;
+}
+.tasks-page .open-task-list {
+  gap: 8px;
+}
+.tasks-page .schedule-inactive > summary {
+  min-height: 0;
 }
 
 .task-preview-meta > svg,
@@ -605,13 +660,6 @@
   padding-left: 1.5rem;
 }
 @media (max-width: 640px) {
-  .tasks-page .task-preview-head,
-  .tasks-page .task-preview-body {
-    padding: 16px;
-  }
-  .tasks-page .task-preview-live-line {
-    padding: 0 16px 16px;
-  }
   .task-preview-actions .button,
   .tasks-page .saved-plan-footer .button {
     min-height: 40px;

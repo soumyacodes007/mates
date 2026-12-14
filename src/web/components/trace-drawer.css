@@ -320,3 +320,24 @@
 .trace-tool[open] summary {
   margin-bottom: 6px;
 }
+
+.trace-drawer .artifact-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.trace-drawer .artifact-drawer-title h2 {
+  flex: none;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.trace-turn-picker {
+  font-size: 14px;
+}
+
+.trace-tabs.tabs-underline .tabs-tab {
+  padding-inline: 0;
+  font-size: 14px;
+}

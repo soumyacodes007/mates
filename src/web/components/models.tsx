@@ -595,7 +595,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           );
           return (
             <div className="model-service" key={provider}>
-              <ModelProviderLogo provider={provider} size={24} />
+              <ModelProviderLogo provider={provider} size={22} />
               <div className="model-service-identity">
                 <strong>{modelProviderNames[provider]}</strong>
                 <span>

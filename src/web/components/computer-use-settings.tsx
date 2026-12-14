@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { KeepOutList } from './keep-out-list';
+import { SettingRow } from './setting-row';
 import { Button, Notice, Switch } from './ui';
 import { api, errorMessage, post } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
@@ -45,7 +46,10 @@ export function ComputerUseSettings() {
   if (!data.available)
     return (
       <section className="account-region">
-        <p className="field-hint">Computer use works in the Nod desktop app.</p>
+        <SettingRow
+          title="Let Nod use apps on this computer"
+          hint="Computer use works in the Nod desktop app."
+        />
       </section>
     );
 
@@ -76,8 +80,38 @@ export function ComputerUseSettings() {
   return (
     <>
       <section className="account-region">
-        <div className="account-preference-row">
-          <span>{label}</span>
+        <SettingRow
+          title={label}
+          hint={`Experimental. Nod opens an app only when your request names it or needs it, and asks before a step that sends, saves over, deletes or buys anything. Browsers and code editors stay view-only; known terminals, system settings, ${fileManager} and password managers are never used. To keep Nod out of any other app, tell Nod.`}
+          extra={
+            <>
+              {data.enabled && data.platform === 'linux' && !data.permissions.ready && (
+                <Notice kind="info">
+                  {data.permissions.sandboxed
+                    ? 'Computer use doesn’t work in the Flatpak app yet: its sandbox can’t reach other apps.'
+                    : 'Nod can’t reach the accessibility service on this computer. On Linux, install at-spi2-core, turn on assistive technologies in your desktop’s accessibility settings, then sign out and back in.'}
+                </Notice>
+              )}
+              {data.keptOut.length > 0 && (
+                <KeepOutList
+                  title="Kept out of computer use"
+                  hint="Nod never uses these apps. Tell Nod to add one; only you can remove it here."
+                  items={data.keptOut}
+                  removeLabel={(bundle) => `Let Nod use ${bundle} again`}
+                  disabled={busy}
+                  onRemove={(bundle) =>
+                    void save(() =>
+                      api<Status>(`${path}/keep-out`, {
+                        method: 'DELETE',
+                        body: JSON.stringify({ bundle }),
+                      }),
+                    )
+                  }
+                />
+              )}
+            </>
+          }
+        >
           <Switch
             checked={data.enabled}
             disabled={busy}
@@ -88,32 +122,31 @@ export function ComputerUseSettings() {
               )
             }
           />
-        </div>
-        <p className="field-hint">
-          Experimental. Nod opens an app only when your request names it or needs it, and asks
-          before a step that sends, saves over, deletes or buys anything. Browsers and code editors
-          stay view-only; known terminals, system settings, {fileManager} and password managers are
-          never used. To keep Nod out of any other app, tell Nod.
-        </p>
-      </section>
-      {data.enabled && data.platform === 'linux' && !data.permissions.ready && (
-        <section className="account-region">
-          <p className="field-hint">
-            {data.permissions.sandboxed
-              ? 'Computer use doesn’t work in the Flatpak app yet: its sandbox can’t reach other apps.'
-              : 'Nod can’t reach the accessibility service on this computer. On Linux, install at-spi2-core, turn on assistive technologies in your desktop’s accessibility settings, then sign out and back in.'}
-          </p>
-        </section>
-      )}
-      {data.enabled &&
-        permissions.map((which) => (
-          <section key={which} className="account-region">
-            <div className="account-preference-row">
-              <span>{permissionText[which].label}</span>
+        </SettingRow>
+        {data.enabled &&
+          permissions.map((which) => (
+            <SettingRow
+              key={which}
+              title={permissionText[which].label}
+              hint={
+                <>
+                  {permissionText[which].hint}
+                  {mac && data.permissions[which] !== 'granted' && (
+                    <>
+                      {
+                        ' macOS opens System Settings, Privacy & Security; turn on Nod there, then come back.'
+                      }
+                      {which === 'screen' &&
+                        ' If you already turned it on, quit and reopen Nod; macOS applies it only after a restart.'}
+                    </>
+                  )}
+                </>
+              }
+            >
               {data.permissions[which] === 'granted' ? (
-                <span className="field-hint">Allowed</span>
+                <span className="setting-row-value">Allowed</span>
               ) : !mac ? (
-                <span className="field-hint">Not available</span>
+                <span className="setting-row-value">Not available</span>
               ) : (
                 <Button
                   variant="secondary"
@@ -124,40 +157,9 @@ export function ComputerUseSettings() {
                   Allow
                 </Button>
               )}
-            </div>
-            <p className="field-hint">
-              {permissionText[which].hint}
-              {mac && data.permissions[which] !== 'granted' && (
-                <>
-                  {
-                    ' macOS opens System Settings, Privacy & Security; turn on Nod there, then come back.'
-                  }
-                  {which === 'screen' &&
-                    ' If you already turned it on, quit and reopen Nod; macOS applies it only after a restart.'}
-                </>
-              )}
-            </p>
-          </section>
-        ))}
-      {data.keptOut.length > 0 && (
-        <section className="account-region">
-          <KeepOutList
-            title="Kept out of computer use"
-            hint="Nod never uses these apps. Tell Nod to add one; only you can remove it here."
-            items={data.keptOut}
-            removeLabel={(bundle) => `Let Nod use ${bundle} again`}
-            disabled={busy}
-            onRemove={(bundle) =>
-              void save(() =>
-                api<Status>(`${path}/keep-out`, {
-                  method: 'DELETE',
-                  body: JSON.stringify({ bundle }),
-                }),
-              )
-            }
-          />
-        </section>
-      )}
+            </SettingRow>
+          ))}
+      </section>
       {error && <Notice onDismiss={() => setError('')}>{error}</Notice>}
     </>
   );

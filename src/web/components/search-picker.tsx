@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown } from './icons';
+import { Check } from './icons';
+import { LineIcon } from './line-icons';
 import { Button, SearchField } from './ui';
 import { Tooltip } from './tooltip';
 
@@ -168,7 +169,7 @@ export function SearchPicker(props: SearchPickerProps) {
               {props.value.length}
             </span>
           )}
-          <ChevronDown size={12} aria-hidden="true" />
+          <LineIcon name="chev" size={16} />
         </Popover.Trigger>
       </Tooltip>
       <Popover.Portal>

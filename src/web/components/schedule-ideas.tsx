@@ -58,7 +58,7 @@ export function ScheduleIdeas({ first, onAsk }: { first: boolean; onAsk(text: st
     ...fixed
       .filter((idea) => !idea.app || connected.has(idea.app))
       .sort((a, b) => Number(Boolean(b.app)) - Number(Boolean(a.app)))
-      .slice(0, (invite ? 2 : 3) - mined.length),
+      .slice(0, (invite ? 3 : 4) - mined.length),
     ...(invite ? [invite] : []),
   ];
   if (loading && !personal) return null;

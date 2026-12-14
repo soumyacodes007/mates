@@ -7,8 +7,6 @@
 }
 .memory-search {
   flex: 1 1 200px;
-  max-width: 320px;
-  margin-right: auto;
 }
 
 .memory-stages {
@@ -21,13 +19,13 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: var(--control-height-sm);
-  padding: 4px 4px 4px 12px;
+  height: 32px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--muted-foreground);
-  font-size: var(--text-control);
+  font-size: 14px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -247,26 +245,7 @@
 }
 
 .memory-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px 28px;
   margin-bottom: 24px;
-}
-.memory-setting-copy {
-  display: grid;
-  gap: 2px;
-}
-.memory-setting {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 8px;
-  color: var(--text-secondary);
-  font-size: var(--text-control);
-  cursor: pointer;
-}
-.memory-setting-hint {
-  color: var(--muted-foreground);
 }
 
 .memory-dialog {

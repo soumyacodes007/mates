@@ -124,8 +124,9 @@ function atOrBefore(
 function Welcome() {
   return (
     <div className="welcome">
-      <BrandMark />
-      <h2>What’s on your mind?</h2>
+      <img src="/bots/orbkin-46.png" alt="" width={46} height={46} />
+      <h2>Nod is ready.</h2>
+      <p>Ask, then watch it work.</p>
     </div>
   );
 }

@@ -89,7 +89,16 @@ const views: { value: View; label: string }[] = [
 const minimumWidth = 360;
 
 const time = (value: string) => new Date(value).getTime();
-const seconds = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`;
+const seconds = (ms: number) =>
+  ms >= 60_000
+    ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
+    : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`;
+const started = (value: string) =>
+  new Date(value).toLocaleString(undefined, {
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 const tokens = (value: number) =>
   value >= 1000 ? `${(value / 1000).toFixed(value >= 100_000 ? 0 : 1)}k` : String(value);
 const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -378,7 +387,15 @@ function storedWidth() {
   return Number.isFinite(value) && value >= minimumWidth ? value : 520;
 }
 
-export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose(): void }) {
+export function TraceDrawer({
+  changed,
+  turn,
+  onClose,
+}: {
+  changed: unknown;
+  turn?: string;
+  onClose(): void;
+}) {
   const id = useId();
   const [recent, setRecent] = useState<TraceTurn[]>([]);
   useEffect(() => {
@@ -394,8 +411,8 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
       window.removeEventListener('nod:trace', refresh);
     };
   }, [changed]);
-  const [follow, setFollow] = useState(true);
-  const [turnId, setTurnId] = useState(recent[0]?.id);
+  const [follow, setFollow] = useState(!turn);
+  const [turnId, setTurnId] = useState(turn ?? recent[0]?.id);
   const current = follow ? recent[0]?.id : turnId;
   const [trace, setTrace] = useState<TurnTrace>();
   const [error, setError] = useState('');
@@ -652,8 +669,8 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
               <option value="">Latest turn{recent[0] ? ` · ${recent[0].status}` : ''}</option>
               {recent.map((turn) => (
                 <option key={turn.id} value={turn.id}>
-                  {new Date(turn.startedAt).toLocaleTimeString()} · {turn.source} · {turn.status} ·{' '}
-                  {turn.prompt.replace(/\s+/g, ' ').slice(0, 48)}
+                  {turn.prompt.replace(/\s+/g, ' ').slice(0, 48)} · {started(turn.startedAt)}
+                  {turn.status === 'completed' ? '' : ` · ${turn.status}`}
                 </option>
               ))}
             </select>

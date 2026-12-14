@@ -4,7 +4,8 @@ import type { ModelsResponse } from '../../shared/models';
 import type { HourCycle } from '../../shared/contracts';
 import type { AccountControls } from './account-menu';
 import type { useDesktopSettings } from './desktop-settings';
-import { Check, Minus, Monitor, Moon, Plus, Sun } from './icons';
+import { Minus, Plus } from './icons';
+import { SettingRow } from './setting-row';
 import { Button, Loading, Notice, Switch } from './ui';
 import { SearchPicker } from './search-picker';
 import { TimeZonePicker } from './time-zone-picker';
@@ -48,19 +49,7 @@ function ThemePreview({ theme }: { theme: AccountTheme }) {
   return (
     <span className={`account-theme-sample ${theme}`} aria-hidden="true">
       {(theme === 'system' ? ['light', 'dark'] : [theme]).map((appearance) => (
-        <span className={`account-theme-scene ${appearance}`} key={appearance}>
-          <i>
-            <em />
-            <em />
-            <em />
-          </i>
-          <span>
-            <b />
-            <b />
-            <b />
-            <em />
-          </span>
-        </span>
+        <span className={`account-theme-scene ${appearance}`} key={appearance} />
       ))}
     </span>
   );
@@ -134,55 +123,56 @@ function FontSizeControls() {
   const larger =
     percent === null ? undefined : fontSizeSteps.find((value) => Math.round(value * 100) > percent);
   return (
-    <>
-      <div className="account-preference-row account-font-size">
-        <span id={id}>Font size</span>
-        <div className="account-font-size-actions" role="group" aria-labelledby={id}>
-          <div className="settings-segmented account-font-size-stepper">
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="Decrease font size"
-              disabled={busy || smaller === undefined}
-              onClick={() => {
-                if (smaller !== undefined) void change(smaller);
-              }}
-            >
-              <Minus size={16} aria-hidden="true" />
-            </Button>
-            <output aria-live="polite">{percent === null ? '—' : `${percent}%`}</output>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="Increase font size"
-              disabled={busy || larger === undefined}
-              onClick={() => {
-                if (larger !== undefined) void change(larger);
-              }}
-            >
-              <Plus size={16} aria-hidden="true" />
-            </Button>
-          </div>
+    <SettingRow
+      title="Text size"
+      titleId={id}
+      hint="The size of text and controls in Nod."
+      extra={error && <Notice>{error}</Notice>}
+    >
+      <div className="account-font-size-actions" role="group" aria-labelledby={id}>
+        <div className="settings-segmented account-font-size-stepper">
           <Button
             type="button"
-            size="sm"
+            size="icon"
             variant="ghost"
-            aria-label="Reset font size to 100%"
-            disabled={busy || factor === null || Math.abs(factor - 1) < 0.001}
-            onClick={() => void change(1)}
+            aria-label="Decrease font size"
+            disabled={busy || smaller === undefined}
+            onClick={() => {
+              if (smaller !== undefined) void change(smaller);
+            }}
           >
-            Reset
+            <Minus size={14} aria-hidden="true" />
+          </Button>
+          <output aria-live="polite">{percent === null ? '—' : `${percent}%`}</output>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Increase font size"
+            disabled={busy || larger === undefined}
+            onClick={() => {
+              if (larger !== undefined) void change(larger);
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
           </Button>
         </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label="Reset font size to 100%"
+          disabled={busy || factor === null || Math.abs(factor - 1) < 0.001}
+          onClick={() => void change(1)}
+        >
+          Reset
+        </Button>
       </div>
-      {error && <Notice>{error}</Notice>}
-    </>
+    </SettingRow>
   );
 }
 
-export function GeneralPreferences({
+export function AppearancePreferences({
   account,
   native,
   desktop,
@@ -190,6 +180,62 @@ export function GeneralPreferences({
   account: AccountControls;
   native: ReturnType<typeof useDesktopSettings>;
   desktop: boolean;
+}) {
+  const [error, setError] = useState('');
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const theme = desktop ? native.settings?.theme : account.theme;
+  const themeBusy = desktop ? native.busy || !native.settings : account.saving;
+  return (
+    <>
+      <div className="account-theme-previews" role="group" aria-label="Theme">
+        {(['system', 'light', 'dark'] as AccountTheme[]).map((value) => {
+          const label = value[0].toUpperCase() + value.slice(1);
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-label={`${label} theme`}
+              aria-pressed={theme === value}
+              disabled={themeBusy}
+              onClick={() => {
+                setError('');
+                void (desktop ? native.save({ theme: value }) : account.onTheme(value)).catch(
+                  (cause) => {
+                    if (active.current) setError(errorMessage(cause));
+                  },
+                );
+              }}
+            >
+              <ThemePreview theme={value} />
+              <span className="account-theme-label">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {desktop && desktopZoomAvailable() && (
+        <section className="account-region">
+          <FontSizeControls />
+        </section>
+      )}
+      {error && <Notice>{error}</Notice>}
+    </>
+  );
+}
+
+export function GeneralPreferences({
+  native,
+  desktop,
+  onReplayOnboarding,
+}: {
+  native: ReturnType<typeof useDesktopSettings>;
+  desktop: boolean;
+  onReplayOnboarding?(): void;
 }) {
   const {
     data,
@@ -229,8 +275,6 @@ export function GeneralPreferences({
       }
     }
   }
-  const theme = desktop ? native.settings?.theme : account.theme;
-  const themeBusy = desktop ? native.busy || !native.settings : account.saving;
   const region = data ? (localeRegion(data.locale) ?? 'auto') : 'auto';
   const names = new Intl.DisplayNames(['en'], { type: 'region' });
   const regionOptions = [
@@ -250,45 +294,11 @@ export function GeneralPreferences({
     : [];
   return (
     <>
-      <section className="account-region" aria-labelledby={`${id}-appearance`}>
-        <h3 id={`${id}-appearance`}>Appearance</h3>
-        <div className="account-theme-previews" role="group" aria-label="Theme">
-          {(['system', 'light', 'dark'] as AccountTheme[]).map((value) => {
-            const Icon = value === 'system' ? Monitor : value === 'light' ? Sun : Moon;
-            const label = value[0].toUpperCase() + value.slice(1);
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-label={`${label} theme`}
-                aria-pressed={theme === value}
-                disabled={themeBusy}
-                onClick={() => {
-                  setError('');
-                  void (desktop ? native.save({ theme: value }) : account.onTheme(value)).catch(
-                    (cause) => {
-                      if (active.current) setError(errorMessage(cause));
-                    },
-                  );
-                }}
-              >
-                <ThemePreview theme={value} />
-                <span className="account-theme-label">
-                  <Icon size={18} aria-hidden="true" />
-                  {label}
-                  <span className="account-theme-check">
-                    {theme === value && <Check size={14} aria-hidden="true" />}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {desktop && desktopZoomAvailable() && <FontSizeControls />}
-      </section>
-      <section className="account-region" aria-labelledby={`${id}-date`}>
-        <header className="settings-subheading">
-          <h3 id={`${id}-date`}>Date & time</h3>
+      <div className="settings-group">
+        <header className="settings-group-head">
+          <h3 className="settings-group-title" id={`${id}-date`}>
+            Date & time
+          </h3>
           {format && (
             <time
               className="settings-date-example"
@@ -300,110 +310,134 @@ export function GeneralPreferences({
             </time>
           )}
         </header>
-        {data && format ? (
-          <>
-            <div className="account-preference-row">
-              <label id={`${id}-region`}>Region</label>
-              <SearchPicker
-                value={region}
-                options={regionOptions}
-                labels={regionLabels}
-                labelledBy={`${id}-region`}
-                disabled={busy}
-                onChange={(value) => {
-                  if (value !== region)
-                    void save({ locale: value === 'auto' ? null : regionLocale(value) });
-                }}
-              />
-            </div>
-            <p className="field-hint">Date and number formatting.</p>
-            <div className="account-preference-row">
-              <span id={`${id}-clock`}>Clock</span>
-              <div className="settings-segmented" role="group" aria-labelledby={`${id}-clock`}>
-                {clocks.map((option) => (
-                  <Button
-                    key={option.value}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    aria-pressed={data.hourCycle === option.value}
-                    onClick={() => {
-                      if (data.hourCycle !== option.value) void save({ hourCycle: option.value });
-                    }}
-                  >
-                    {option.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <div className="account-preference-row">
-              <span id={`${id}-zone`}>Time zone</span>
-              <TimeZonePicker
-                value={format.timeZone}
-                zones={zones}
-                labelledBy={`${id}-zone`}
-                disabled={busy}
-                onChange={(timeZone) => {
-                  if (timeZone !== data.timeZone) void save({ timeZone });
-                }}
-              />
-            </div>
-            <p className="field-hint">Used for schedules and quiet hours.</p>
-          </>
-        ) : loading ? (
-          <Loading />
-        ) : (
-          <Notice>
-            {loadError || 'Date and time settings could not be loaded.'}
-            <Button variant="ghost" size="sm" onClick={() => void refresh()}>
-              Try again
-            </Button>
-          </Notice>
-        )}
-      </section>
-      {desktop && native.settings && (
-        <section className="account-region">
-          <div className="account-preference-row">
-            <span>Open at login</span>
-            <Switch
-              checked={native.settings.launchAtLogin}
-              disabled={native.busy}
-              aria-label="Open at login"
-              onCheckedChange={(launchAtLogin) =>
-                void native.save({ launchAtLogin }).catch(() => {})
-              }
-            />
-          </div>
-          <p className="field-hint">Open automatically when you sign in.</p>
+        <section className="account-region" aria-labelledby={`${id}-date`}>
+          {data && format ? (
+            <>
+              <SettingRow
+                title="Region"
+                titleId={`${id}-region`}
+                hint="Date and number formatting."
+              >
+                <SearchPicker
+                  value={region}
+                  options={regionOptions}
+                  labels={regionLabels}
+                  labelledBy={`${id}-region`}
+                  disabled={busy}
+                  onChange={(value) => {
+                    if (value !== region)
+                      void save({ locale: value === 'auto' ? null : regionLocale(value) });
+                  }}
+                />
+              </SettingRow>
+              <SettingRow title="Clock" titleId={`${id}-clock`} hint="How times are written.">
+                <div className="settings-segmented" role="group" aria-labelledby={`${id}-clock`}>
+                  {clocks.map((option) => (
+                    <Button
+                      key={option.value}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      aria-pressed={data.hourCycle === option.value}
+                      onClick={() => {
+                        if (data.hourCycle !== option.value) void save({ hourCycle: option.value });
+                      }}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+              </SettingRow>
+              <SettingRow
+                title="Time zone"
+                titleId={`${id}-zone`}
+                hint="Used for schedules and quiet hours."
+              >
+                <TimeZonePicker
+                  value={format.timeZone}
+                  zones={zones}
+                  labelledBy={`${id}-zone`}
+                  disabled={busy}
+                  onChange={(timeZone) => {
+                    if (timeZone !== data.timeZone) void save({ timeZone });
+                  }}
+                />
+              </SettingRow>
+            </>
+          ) : loading ? (
+            <Loading />
+          ) : (
+            <Notice>
+              {loadError || 'Date and time settings could not be loaded.'}
+              <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+                Try again
+              </Button>
+            </Notice>
+          )}
         </section>
+      </div>
+      {((desktop && native.settings) || onReplayOnboarding) && (
+        <div className="settings-group">
+          <h3 className="settings-group-title">App</h3>
+          <section className="account-region">
+            {desktop && native.settings && (
+              <SettingRow title="Open at login" hint="Open automatically when you sign in.">
+                <Switch
+                  checked={native.settings.launchAtLogin}
+                  disabled={native.busy}
+                  aria-label="Open at login"
+                  onCheckedChange={(launchAtLogin) =>
+                    void native.save({ launchAtLogin }).catch(() => {})
+                  }
+                />
+              </SettingRow>
+            )}
+            {onReplayOnboarding && (
+              <SettingRow title="Onboarding" hint="Answer the setup questions again.">
+                <Button variant="outline" size="sm" onClick={onReplayOnboarding}>
+                  Replay
+                </Button>
+              </SettingRow>
+            )}
+          </section>
+        </div>
       )}
-      <section className="account-region account-links" aria-labelledby={`${id}-community`}>
-        <h3 id={`${id}-community`}>Community</h3>
-        <p className="field-hint">
-          Talk with other Nod users on{' '}
-          <a href={communityLinks.discord} target="_blank" rel="noreferrer">
-            Discord
-          </a>{' '}
-          or share ideas in the{' '}
-          <a href={communityLinks.forum} target="_blank" rel="noreferrer">
-            n8n Labs forum
-          </a>
-          .
-        </p>
-      </section>
-      <section className="account-region account-links" aria-labelledby={`${id}-legal`}>
-        <h3 id={`${id}-legal`}>Legal</h3>
-        <p className="field-hint">
-          <a href={legalLinks.terms} target="_blank" rel="noreferrer">
-            Terms of Use
-          </a>
-          {' · '}
-          <a href={legalLinks.privacy} target="_blank" rel="noreferrer">
-            Privacy policy
-          </a>
-        </p>
-      </section>
+      <div className="settings-group">
+        <h3 className="settings-group-title">About</h3>
+        <section className="account-region account-links">
+          <SettingRow
+            title="Community"
+            hint={
+              <>
+                Talk with other Nod users on{' '}
+                <a href={communityLinks.discord} target="_blank" rel="noreferrer">
+                  Discord
+                </a>{' '}
+                or share ideas in the{' '}
+                <a href={communityLinks.forum} target="_blank" rel="noreferrer">
+                  n8n Labs forum
+                </a>
+                .
+              </>
+            }
+          />
+          <SettingRow
+            title="Legal"
+            hint={
+              <>
+                <a href={legalLinks.terms} target="_blank" rel="noreferrer">
+                  Terms of Use
+                </a>
+                {' · '}
+                <a href={legalLinks.privacy} target="_blank" rel="noreferrer">
+                  Privacy policy
+                </a>
+              </>
+            }
+          />
+        </section>
+      </div>
       {error && <Notice>{error}</Notice>}
     </>
   );
@@ -524,68 +558,71 @@ export function QuietHours() {
       </Notice>
     );
   return (
-    <>
-      <section className="account-region" aria-labelledby={`${id}-preparation`}>
-        <div className="account-preference-row">
-          <span id={`${id}-preparation`}>Automatic preparation</span>
-          <Switch
-            checked={!draft.proactivePaused}
-            aria-labelledby={`${id}-preparation`}
-            disabled={busy}
-            onCheckedChange={(enabled) => setDraft({ ...draft, proactivePaused: !enabled })}
-          />
-        </div>
-        <p className="field-hint">
-          Prepare useful work from app changes. Spends from a $5 monthly allowance by default.
-          Change it in Usage. Turning this off also pauses automatic email checks.
-        </p>
-        {!draft.proactivePaused && unpriced && (
-          <Notice kind="info">
-            {unpriced} has no price, so automatic preparation can't stay within its allowance and
-            doesn't run. Choose a priced model in Models.
-          </Notice>
-        )}
-      </section>
-      <section className="account-region account-quiet-hours" aria-labelledby={`${id}-heading`}>
-        <div className="account-preference-row">
-          <span id={`${id}-heading`}>Quiet hours</span>
-          <Switch
-            checked={draft.quietHoursEnabled}
-            aria-labelledby={`${id}-heading`}
-            disabled={busy}
-            onCheckedChange={(quietHoursEnabled) => setDraft({ ...draft, quietHoursEnabled })}
-          />
-        </div>
-        <p className="field-hint">
-          Pause routine preparation and notifications during these hours.
-        </p>
-        <div
-          className="account-quiet-times"
-          data-cycle={usesTwelveHourClock(format) ? 'h12' : 'h23'}
-        >
-          <TimePicker
-            id={`${id}-start`}
-            label="From"
-            format={format}
-            value={draft.quietStart}
-            savedValue={data.quietStart}
-            changed={draft.quietStart !== data.quietStart}
-            disabled={busy || !draft.quietHoursEnabled}
-            onChange={(quietStart) => setDraft({ ...draft, quietStart })}
-          />
-          <TimePicker
-            id={`${id}-end`}
-            label="Until"
-            format={format}
-            value={draft.quietEnd}
-            savedValue={data.quietEnd}
-            changed={draft.quietEnd !== data.quietEnd}
-            disabled={busy || !draft.quietHoursEnabled}
-            onChange={(quietEnd) => setDraft({ ...draft, quietEnd })}
-          />
-        </div>
-        {error && <Notice>{error}</Notice>}
-      </section>
-    </>
+    <section className="account-region">
+      <SettingRow
+        title="Automatic preparation"
+        titleId={`${id}-preparation`}
+        hint="Prepare useful work from app changes. Spends from a $5 monthly allowance by default. Change it in Usage. Turning this off also pauses automatic email checks."
+        extra={
+          !draft.proactivePaused &&
+          unpriced && (
+            <Notice kind="info">
+              {unpriced} has no price, so automatic preparation can't stay within its allowance and
+              doesn't run. Choose a priced model in Models.
+            </Notice>
+          )
+        }
+      >
+        <Switch
+          checked={!draft.proactivePaused}
+          aria-labelledby={`${id}-preparation`}
+          disabled={busy}
+          onCheckedChange={(enabled) => setDraft({ ...draft, proactivePaused: !enabled })}
+        />
+      </SettingRow>
+      <SettingRow
+        className="account-quiet-hours"
+        title="Quiet hours"
+        titleId={`${id}-heading`}
+        hint="Pause routine preparation and notifications during these hours."
+        extra={
+          <>
+            <div
+              className="account-quiet-times"
+              data-cycle={usesTwelveHourClock(format) ? 'h12' : 'h23'}
+            >
+              <TimePicker
+                id={`${id}-start`}
+                label="From"
+                format={format}
+                value={draft.quietStart}
+                savedValue={data.quietStart}
+                changed={draft.quietStart !== data.quietStart}
+                disabled={busy || !draft.quietHoursEnabled}
+                onChange={(quietStart) => setDraft({ ...draft, quietStart })}
+              />
+              <TimePicker
+                id={`${id}-end`}
+                label="Until"
+                format={format}
+                value={draft.quietEnd}
+                savedValue={data.quietEnd}
+                changed={draft.quietEnd !== data.quietEnd}
+                disabled={busy || !draft.quietHoursEnabled}
+                onChange={(quietEnd) => setDraft({ ...draft, quietEnd })}
+              />
+            </div>
+            {error && <Notice>{error}</Notice>}
+          </>
+        }
+      >
+        <Switch
+          checked={draft.quietHoursEnabled}
+          aria-labelledby={`${id}-heading`}
+          disabled={busy}
+          onCheckedChange={(quietHoursEnabled) => setDraft({ ...draft, quietHoursEnabled })}
+        />
+      </SettingRow>
+    </section>
   );
 }

@@ -7,10 +7,12 @@ export function InlineName({
   value,
   label,
   save,
+  action,
 }: {
   value: string;
   label: string;
   save(value: string): Promise<void>;
+  action?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -26,6 +28,23 @@ export function InlineName({
   useEffect(() => {
     if (error && !busy) field.current?.focus({ preventScroll: true });
   }, [error, busy]);
+  const start = () => {
+    setDraft(value);
+    setError('');
+    setEditing(true);
+  };
+  if (!editing && action)
+    return (
+      <Button
+        ref={trigger}
+        variant="ghost"
+        size="sm"
+        aria-label={`Edit ${label}: ${value}`}
+        onClick={start}
+      >
+        {action}
+      </Button>
+    );
   if (!editing)
     return (
       <Tooltip content={`Edit ${label}`}>
@@ -34,11 +53,7 @@ export function InlineName({
           type="button"
           className="inline-name"
           aria-label={`Edit ${label}: ${value}`}
-          onClick={() => {
-            setDraft(value);
-            setError('');
-            setEditing(true);
-          }}
+          onClick={start}
         >
           {value}
         </button>

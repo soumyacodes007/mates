@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   CalendarClock,
   ChevronRight,
@@ -39,6 +39,8 @@ import {
   type DateFormat,
 } from '../lib/date-format';
 import { PageTitle } from '../components/page-title';
+import { Tabs } from '../components/tabs';
+import { LineIcon } from '../components/line-icons';
 import { StatementValue } from '../components/statement-value';
 import { Button, Input, Loading, Notice } from '../components/ui';
 import { VaultUse } from '../components/vault-activity';
@@ -77,64 +79,82 @@ function saveLimits(body: { monthlyUsd?: number | null; preparationUsd?: number 
   return api('/api/trust/limit', { method: 'PUT', body: JSON.stringify(body) });
 }
 
-function Chart({ month, limit }: { month: TrustView['month']; limit: number | undefined }) {
+function tickLabel(value: number, step: number) {
+  let digits = 2;
+  while (digits < 6 && Math.abs(Number(step.toFixed(digits)) - step) > step / 1000) digits += 1;
+  return `$${value.toFixed(digits)}`;
+}
+
+function chartTop(max: number) {
+  if (max <= 0) return 1;
+  const raw = max / 4;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((value) => value >= raw)!;
+  return step * 4;
+}
+
+function Chart({
+  month,
+  selected,
+  onSelect,
+}: {
+  month: TrustView['month'];
+  selected: number;
+  onSelect(day: number): void;
+}) {
   const format = useDateFormat();
   const count = Math.max(1, Math.min(month.daily.length, Math.ceil(month.elapsedDays)));
-  const [selected, setSelected] = useState(count - 1);
   const current = Math.min(selected, count - 1);
+  const firstDay = Date.parse(dayKey(month.start, format));
+  const tick = (index: number) =>
+    new Date(firstDay + index * day).toLocaleDateString(format.locale, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+  const top = chartTop(Math.max(...month.daily.slice(0, count), 0));
+  const ticks = [0, 1, 2, 3, 4].map((step) => (top / 4) * step);
+  const labels = Array.from({ length: 6 }, (_, index) =>
+    Math.round((index * (month.days - 1)) / 5),
+  );
   const spent = month.daily[current] ?? 0;
   const cumulative = month.daily.slice(0, current + 1).reduce((sum, value) => sum + value, 0);
-  const firstDay = Date.parse(dayKey(month.start, format));
-  const dayLabel = (index: number) => date(firstDay + index * day, { ...format, timeZone: 'UTC' });
-  const selectedDate = dayLabel(current);
-  const top = Math.max(month.forecastUsd, month.spentUsd, limit ?? 0) * 1.1 || 1;
-  const x = (days: number) => (days / month.days) * 600;
-  const y = (usd: number) => 116 - (usd / top) * 108;
-  let total = 0;
-  const points = [`${x(0)},${y(0)}`];
-  month.daily.forEach((value, index) => {
-    total += value;
-    points.push(`${x(Math.min(index + 1, month.elapsedDays))},${y(total)}`);
-  });
-  const now = `${x(month.elapsedDays)},${y(month.spentUsd)}`;
-  function selectDay(event: React.MouseEvent<SVGSVGElement>) {
+  function pick(event: React.MouseEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    setSelected(
+    onSelect(
       Math.max(
         0,
-        Math.min(count - 1, Math.ceil(((event.clientX - rect.left) / rect.width) * month.days) - 1),
+        Math.min(count - 1, Math.floor(((event.clientX - rect.left) / rect.width) * month.days)),
       ),
     );
   }
   return (
-    <div className="usage-chart-detail">
-      <div className="usage-chart-summary" aria-live="polite">
-        <span>{selectedDate}</span>
-        <strong>
-          {money(spent)} <small>that day</small>
-        </strong>
-        <span>{money(cumulative)} total</span>
+    <div className="usage-bars">
+      <div className="usage-bars-axis" aria-hidden="true">
+        {ticks.map((value) => (
+          <span key={value} style={{ bottom: `calc(${(value / top) * 100}% - 8px)` }}>
+            {tickLabel(value, top / 4)}
+          </span>
+        ))}
       </div>
-      <svg
-        className="usage-chart"
-        viewBox="0 0 600 120"
-        preserveAspectRatio="none"
+      <div
+        className="usage-bars-plot"
         role="slider"
         tabIndex={0}
         aria-label="Daily spending"
         aria-valuemin={1}
         aria-valuemax={count}
         aria-valuenow={current + 1}
-        aria-valuetext={`${selectedDate}: ${money(spent)}, ${money(cumulative)} total`}
-        onPointerMove={selectDay}
-        onClick={selectDay}
+        aria-valuetext={`${tick(current)}: ${money(spent)}, ${money(cumulative)} total`}
+        onPointerMove={pick}
+        onClick={pick}
         onKeyDown={(event) => {
           if (
             !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)
           )
             return;
           event.preventDefault();
-          setSelected(
+          onSelect(
             event.key === 'Home'
               ? 0
               : event.key === 'End'
@@ -149,42 +169,58 @@ function Chart({ month, limit }: { month: TrustView['month']; limit: number | un
           );
         }}
       >
-        {limit !== undefined && (
-          <line className="usage-chart-limit" x1="0" x2="600" y1={y(limit)} y2={y(limit)} />
-        )}
-        <polygon
-          className="usage-chart-area"
-          points={`${points.join(' ')} ${x(month.elapsedDays)},116`}
-        />
-        <polyline className="usage-chart-spent" points={points.join(' ')} />
-        <polyline
-          className="usage-chart-forecast"
-          points={`${now} ${x(month.days)},${y(month.forecastUsd)}`}
-        />
-        <line
-          className="usage-chart-cursor"
-          x1={x(Math.min(current + 1, month.elapsedDays))}
-          x2={x(Math.min(current + 1, month.elapsedDays))}
-          y1="0"
-          y2="120"
-        />
-        <circle
-          className="usage-chart-point"
-          cx={x(Math.min(current + 1, month.elapsedDays))}
-          cy={y(cumulative)}
-          r="4"
-        />
-      </svg>
-      <div className="usage-chart-dates">
-        <span>{dayLabel(0)}</span>
-        <span>{dayLabel(month.days - 1)}</span>
+        {ticks.map((value) => (
+          <span
+            key={value}
+            className="usage-bars-line"
+            style={{ bottom: `${(value / top) * 100}%` }}
+          />
+        ))}
+        <div className="usage-bars-columns">
+          {Array.from({ length: month.days }, (_, index) => (
+            <span key={index} className="usage-bars-column">
+              {index < count && (month.daily[index] ?? 0) > 0 && (
+                <span
+                  className="usage-bars-bar"
+                  data-selected={index === current || undefined}
+                  style={{ height: `${((month.daily[index] ?? 0) / top) * 100}%` }}
+                />
+              )}
+            </span>
+          ))}
+        </div>
+      </div>
+      <span />
+      <div className="usage-bars-dates" aria-hidden="true">
+        {labels.map((index) => (
+          <span key={index}>{tick(index)}</span>
+        ))}
       </div>
     </div>
   );
 }
 
+function ChartReadout({ month, selected }: { month: TrustView['month']; selected: number }) {
+  const format = useDateFormat();
+  const count = Math.max(1, Math.min(month.daily.length, Math.ceil(month.elapsedDays)));
+  const current = Math.min(selected, count - 1);
+  const firstDay = Date.parse(dayKey(month.start, format));
+  const spent = month.daily[current] ?? 0;
+  const cumulative = month.daily.slice(0, current + 1).reduce((sum, value) => sum + value, 0);
+  return (
+    <p className="usage-chart-summary" aria-live="polite">
+      <span>{date(firstDay + current * day, { ...format, timeZone: 'UTC' })}</span>
+      <strong>
+        {money(spent)} <small>that day</small>
+      </strong>
+      <span>{money(cumulative)} total</span>
+    </p>
+  );
+}
+
 function Month({ view }: { view: TrustView }) {
   const format = useDateFormat();
+  const [selected, setSelected] = useState(Number.POSITIVE_INFINITY);
   const { month, limit } = view;
   const pace = month.spentUsd / Math.max(month.elapsedDays, 1);
   const crossing =
@@ -214,7 +250,12 @@ function Month({ view }: { view: TrustView }) {
           {crossing && `, reaching your limit around ${crossing}`}
         </span>
       )}
-      {chart && <Chart month={month} limit={limit?.monthlyUsd} />}
+      {chart && (
+        <>
+          <ChartReadout month={month} selected={selected} />
+          <Chart month={month} selected={selected} onSelect={setSelected} />
+        </>
+      )}
       {notes.map((note) => (
         <Note key={note}>{note}</Note>
       ))}
@@ -869,8 +910,174 @@ function sessionFilter() {
   return match?.[1];
 }
 
+const providerNames: Record<string, string> = {
+  anthropic: 'Claude',
+  openai: 'OpenAI',
+  'openai-codex': 'Codex',
+  google: 'Gemini',
+  groq: 'Groq',
+  openrouter: 'OpenRouter',
+};
+
+function Providers({ entries }: { entries: TrustEntry[] }) {
+  const groups = new Map<string, { cost: number; sessions: number }>();
+  for (const entry of entries) {
+    const cost = entry.costUsd ?? 0;
+    if (cost <= 0) continue;
+    const providers = [...new Set(entry.models.map((model) => model.provider ?? 'other'))];
+    const key = providers.length === 1 ? providers[0]! : 'mixed';
+    const group = groups.get(key) ?? { cost: 0, sessions: 0 };
+    group.cost += cost;
+    group.sessions += 1;
+    groups.set(key, group);
+  }
+  const total = [...groups.values()].reduce((sum, group) => sum + group.cost, 0);
+  if (total <= 0) return null;
+  return (
+    <ul className="usage-providers" aria-label="Spending by provider">
+      {[...groups]
+        .sort((a, b) => b[1].cost - a[1].cost)
+        .map(([key, group], index) => (
+          <li key={key} data-rank={Math.min(index, 2)}>
+            <span className="usage-provider-name">
+              <span aria-hidden="true" />
+              {key === 'mixed' ? 'Several providers' : (providerNames[key] ?? key)}
+            </span>
+            <strong>{money(group.cost)}</strong>
+            <small>
+              {((group.cost / total) * 100).toFixed(1)}% of known cost · {group.sessions}{' '}
+              {group.sessions === 1 ? 'session' : 'sessions'}
+            </small>
+          </li>
+        ))}
+    </ul>
+  );
+}
+
+const totals = [
+  'Tokens without cache reads',
+  'Processed tokens with cache reads',
+  'Cached input',
+  'Uncached input',
+  'Cache creation',
+  'Output',
+  'User messages',
+  'Completed assistant messages',
+];
+
+function Totals() {
+  return (
+    <section className="usage-totals" aria-labelledby="usage-totals-title">
+      <div className="usage-totals-head">
+        <h2 id="usage-totals-title">Totals</h2>
+        <span className="usage-preview">Preview</span>
+      </div>
+      <dl>
+        {totals.map((label) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>–</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="usage-breakdown-note">
+        Nod doesn't count tokens and messages for the month yet, so these stay empty.
+      </p>
+    </section>
+  );
+}
+
+type BreakdownView = 'model' | 'source' | 'day';
+
+const breakdownViews: { value: BreakdownView; label: string }[] = [
+  { value: 'model', label: 'Model' },
+  { value: 'source', label: 'Source' },
+  { value: 'day', label: 'Day' },
+];
+
+const sourceLabels: Record<TrustEntry['source'], string> = {
+  chat: 'Chat',
+  task: 'Task',
+  started: 'Started work',
+  schedule: 'Schedule',
+  event: 'Event',
+  check: 'Check',
+  resume: 'Resumed work',
+};
+
+function breakdownKey(entry: TrustEntry, view: BreakdownView) {
+  if (view === 'source') return sourceLabels[entry.source];
+  if (view === 'day')
+    return new Date(entry.at).toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  const names = [...new Set(entry.models.map((model) => model.model).filter(Boolean))];
+  return names.length ? names.join(' + ') : 'Unknown model';
+}
+
+function Breakdown({ entries }: { entries: TrustEntry[] }) {
+  const id = useId();
+  const [view, setView] = useState<BreakdownView>('model');
+  const priced = entries.filter((entry) => (entry.costUsd ?? 0) > 0);
+  const total = priced.reduce((sum, entry) => sum + (entry.costUsd ?? 0), 0);
+  if (!priced.length || total <= 0) return null;
+  const groups = new Map<string, { cost: number; sessions: number }>();
+  for (const entry of priced) {
+    const key = breakdownKey(entry, view);
+    const group = groups.get(key) ?? { cost: 0, sessions: 0 };
+    group.cost += entry.costUsd ?? 0;
+    group.sessions += 1;
+    groups.set(key, group);
+  }
+  const rows = [...groups].sort((a, b) => b[1].cost - a[1].cost);
+  return (
+    <section className="usage-breakdown" aria-labelledby={`${id}-title`}>
+      <div className="usage-breakdown-head">
+        <h2 id={`${id}-title`}>Breakdown</h2>
+        <Tabs
+          id={id}
+          panelId={`${id}-panel`}
+          label="Break down by"
+          items={breakdownViews}
+          value={view}
+          onValueChange={setView}
+          size="compact"
+          className="usage-breakdown-tabs"
+        />
+      </div>
+      <table id={`${id}-panel`} role="tabpanel">
+        <thead>
+          <tr>
+            <th scope="col">{breakdownViews.find((item) => item.value === view)!.label}</th>
+            <th scope="col">Cost</th>
+            <th scope="col">Share</th>
+            <th scope="col">Sessions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([key, group]) => (
+            <tr key={key}>
+              <th scope="row">{key}</th>
+              <td>{money(group.cost)}</td>
+              <td>{((group.cost / total) * 100).toFixed(1)}%</td>
+              <td>{group.sessions}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="usage-breakdown-note">
+        From the {priced.length} most recent priced {priced.length === 1 ? 'session' : 'sessions'}{' '}
+        below.
+      </p>
+    </section>
+  );
+}
+
 export function Usage({ hidden = false }: { hidden?: boolean }) {
   const [session, setSession] = useState(sessionFilter);
+  const [chartDay, setChartDay] = useState(Number.POSITIVE_INFINITY);
   useEffect(() => {
     if (!hidden) setSession(sessionFilter());
   }, [hidden]);
@@ -908,10 +1115,22 @@ export function Usage({ hidden = false }: { hidden?: boolean }) {
   const error = trust.error || vault.error || models.error;
   const itemsError = entries.error || sessions.error;
   return (
-    <div className="content-page secondary-page" hidden={hidden}>
+    <div className="content-page secondary-page usage-page" hidden={hidden}>
       <header className="page-heading secondary-heading">
         <PageTitle path="/usage" />
         <div className="secondary-heading-actions">
+          {['All agents', 'Cost', '30 days'].map((filter) => (
+            <button
+              key={filter}
+              type="button"
+              className="usage-filter"
+              aria-disabled="true"
+              title="Preview: filters aren't connected yet"
+            >
+              {filter}
+              <LineIcon name="chev" size={14} strokeWidth={2} />
+            </button>
+          ))}
           <Button
             variant="ghost"
             size="sm"
@@ -925,18 +1144,50 @@ export function Usage({ hidden = false }: { hidden?: boolean }) {
             <Download size={16} aria-hidden="true" />
             Export
           </Button>
+          <button
+            type="button"
+            className="usage-refresh"
+            aria-label="Refresh usage"
+            disabled={trust.refreshing}
+            onClick={() => {
+              void trust.refresh();
+              void vault.refresh();
+            }}
+          >
+            <LineIcon name="refresh" size={16} />
+          </button>
         </div>
       </header>
       {itemsError && <Notice>{itemsError}</Notice>}
       {trust.data && vault.data && models.data ? (
         <div className="usage">
-          <UsageSummary
-            view={trust.data}
-            plan={plan}
-            onSaved={() => {
-              void trust.refresh();
-            }}
-          />
+          <div className="usage-top">
+            <div className="usage-top-summary">
+              <div className="usage-hero">
+                <p className="usage-hero-total">{money(trust.data.month.spentUsd)}</p>
+                <p className="usage-hero-note">
+                  {plan ? `Covered by your ${plan}` : 'This month · API estimate · USD'}
+                </p>
+              </div>
+              <UsageSummary
+                view={trust.data}
+                plan={plan}
+                onSaved={() => {
+                  void trust.refresh();
+                }}
+              />
+              {!plan && <Providers entries={trust.data.entries} />}
+            </div>
+            <section className="usage-trend" aria-labelledby="usage-trend-title">
+              <div className="usage-trend-head">
+                <h2 id="usage-trend-title">Daily cost</h2>
+                <ChartReadout month={trust.data.month} selected={chartDay} />
+              </div>
+              <Chart month={trust.data.month} selected={chartDay} onSelect={setChartDay} />
+            </section>
+          </div>
+          {!session && <Totals />}
+          {!session && !plan && <Breakdown entries={trust.data.entries} />}
           {session ? (
             <SessionStatement
               session={session}

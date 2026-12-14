@@ -2,19 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import {
   CalendarClock,
-  ChevronDown,
-  Circle,
   CircleAlert,
-  CircleCheck,
-  CircleSlash,
-  Clock,
   Globe2,
-  Hourglass,
-  LoaderCircle,
   LockKeyhole,
-  MessageCircle,
   MessageSquare,
 } from '../components/icons';
+import { LineIcon, type LineIconName } from '../components/line-icons';
 import type {
   Activity,
   Schedule,
@@ -40,15 +33,15 @@ import { ScheduleIdeas } from '../components/schedule-ideas';
 import { LiveLine } from '../components/live-line';
 import { WorkModel } from '../components/model-choices';
 
-const icons = {
-  queued: Clock,
-  failed: CircleAlert,
-  working: LoaderCircle,
-  needs_you: MessageCircle,
-  waiting: Hourglass,
-  scheduled: CalendarClock,
-  done: CircleCheck,
-  cancelled: CircleSlash,
+const icons: Record<Task['status'], LineIconName> = {
+  queued: 'clock',
+  failed: 'alert',
+  working: 'clock',
+  needs_you: 'alert',
+  waiting: 'clock',
+  scheduled: 'cal',
+  done: 'check',
+  cancelled: 'xcirc',
 };
 const closed = (task: Task) => task.status === 'done' || task.status === 'cancelled';
 const showMessage = (messageId: string) =>
@@ -139,15 +132,23 @@ function TaskCommands({ id }: { id: string }) {
   );
 }
 
-export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
+export function TaskCard({
+  task,
+  live,
+  defaultExpanded = false,
+}: {
+  task: Task;
+  live?: Activity;
+  defaultExpanded?: boolean;
+}) {
   const headingId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [showActivity, setShowActivity] = useState(false);
   const [showCommands, setShowCommands] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
   const format = useDateFormat();
-  const Icon = icons[task.status];
+  const icon = icons[task.status];
   const when = (value: string) => formatDateTime(value, format, { weekday: true });
   const steps = task.steps ?? [];
   const completed =
@@ -158,7 +159,9 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
       : !closed(task) && index === (task.stepIndex ?? 0)
         ? 'current'
         : 'todo';
-  const chevron = <ChevronDown size={16} aria-hidden="true" className="task-preview-chevron" />;
+  const chevron = (
+    <LineIcon name="chev" size={16} aria-hidden="true" className="task-preview-chevron" />
+  );
   const handoffMessage = task.browserHandoff ? task.questionMessageId : null;
   const startMessage = task.questionMessageId ?? task.messageId;
   const line =
@@ -184,11 +187,7 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
               {task.title}
             </span>
             <span className="task-status" data-status={task.status}>
-              <Icon
-                size={16}
-                aria-hidden="true"
-                className={task.status === 'working' ? 'spin' : undefined}
-              />
+              <LineIcon name={icon} size={16} aria-hidden="true" />
               {taskLabels[task.status]}
             </span>
             {chevron}
@@ -216,17 +215,6 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
       >
         <div className="task-preview-clip">
           <div className="task-preview-body">
-            <InlineName
-              value={task.title}
-              label="task title"
-              save={async (title) => {
-                await api(`/api/tasks/${task.id}`, {
-                  method: 'PATCH',
-                  body: JSON.stringify({ title }),
-                });
-                await pageDataCache.refresh('/api/tasks', true);
-              }}
-            />
             {task.status === 'needs_you' && task.question && (
               <div className="task-preview-question">
                 <MessageText text={task.question} />
@@ -241,21 +229,15 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
               <ol className="task-preview-steps">
                 {steps.map((step, index) => {
                   const progress = state(index);
-                  const StepIcon =
-                    progress === 'done' ? CircleCheck : progress === 'current' ? Icon : Circle;
+                  const stepIcon: LineIconName =
+                    progress === 'done' ? 'check' : progress === 'current' ? icon : 'help';
                   return (
                     <li
                       key={index}
                       data-state={progress}
                       aria-current={progress === 'current' ? 'step' : undefined}
                     >
-                      <StepIcon
-                        size={16}
-                        aria-hidden="true"
-                        className={
-                          progress === 'current' && task.status === 'working' ? 'spin' : undefined
-                        }
-                      />
+                      <LineIcon name={stepIcon} size={16} aria-hidden="true" />
                       <span>{step}</span>
                     </li>
                   );
@@ -263,7 +245,7 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
               </ol>
             )}
             <p className="task-preview-meta">
-              <Clock size={16} aria-hidden="true" />
+              <LineIcon name="clock" size={16} aria-hidden="true" />
               <span>
                 {task.closedAt
                   ? `${task.status === 'cancelled' ? 'Stopped' : 'Finished'} ${formatDateTime(task.closedAt, format)}`
@@ -367,6 +349,18 @@ export function TaskCard({ task, live }: { task: Task; live?: Activity }) {
                   {stopping ? 'Stopping…' : 'Stop this task'}
                 </Button>
               )}
+              <InlineName
+                value={task.title}
+                label="task title"
+                action="Rename"
+                save={async (title) => {
+                  await api(`/api/tasks/${task.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ title }),
+                  });
+                  await pageDataCache.refresh('/api/tasks', true);
+                }}
+              />
             </div>
             {error && <Notice>{error}</Notice>}
             {showActivity && <TaskActivity id={task.id} />}
@@ -408,9 +402,11 @@ function Pending({ label }: { label: string }) {
 
 export function Scheduled({
   onAsk,
+  onNavigate,
   activity = [],
 }: {
   onAsk(text: string): void;
+  onNavigate?(path: string): void;
   activity?: Activity[];
 }) {
   const schedules = usePageData<Schedule[]>('/api/schedules');
@@ -436,6 +432,11 @@ export function Scheduled({
       <header className="page-heading secondary-heading">
         <PageTitle path="/tasks" />
         <div className="secondary-heading-actions">
+          {onNavigate && (
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('/schedule')}>
+              Calendar
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={() => onAsk('Show my rules')}>
             Rules
           </Button>
@@ -450,11 +451,12 @@ export function Scheduled({
       )}
       {open.length > 0 && (
         <div className="saved-plan-list open-task-list">
-          {open.map((task) => (
+          {open.map((task, index) => (
             <TaskCard
               key={task.id}
               task={task}
               live={activity.find((item) => item.taskId === task.id)}
+              defaultExpanded={index === 0 && task.status === 'working'}
             />
           ))}
         </div>
@@ -463,7 +465,7 @@ export function Scheduled({
         <details className="schedule-inactive">
           <summary>
             Finished <span>{finished.length}</span>
-            <ChevronDown size={16} aria-hidden="true" />
+            <LineIcon name="chev" size={16} aria-hidden="true" />
           </summary>
           <div className="saved-plan-list">
             {finished.map((task) => (
@@ -508,7 +510,7 @@ export function Scheduled({
             <details className="schedule-inactive" ref={inactiveGroup} open={showInactiveByDefault}>
               <summary>
                 Inactive <span>{inactive.length}</span>
-                <ChevronDown size={16} aria-hidden="true" />
+                <LineIcon name="chev" size={16} aria-hidden="true" />
               </summary>
               <div className="schedule-list">
                 {inactive.map((schedule) => (

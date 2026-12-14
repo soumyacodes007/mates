@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { KeepOutList } from './keep-out-list';
+import { SettingRow } from './setting-row';
 import { Notice, Switch } from './ui';
 import { api, errorMessage } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
@@ -47,31 +48,34 @@ export function LocalFilesSettings() {
 
   return (
     <section className="account-region">
-      <div className="account-preference-row">
-        <span>Local file access</span>
+      <SettingRow
+        title="Local file access"
+        hint="Let Nod work with files in your home folder and external drives in work you start. You can also turn this on or off in chat."
+        extra={
+          <>
+            {!!data.paths.length && (
+              <KeepOutList
+                title="Kept out of local files"
+                hint="Nod never opens or changes anything in these folders. Tell Nod to add one; only you can remove it here."
+                items={data.paths}
+                removeLabel={(folder) => `Let Nod into ${folder} again`}
+                disabled={busy}
+                mono
+                onRemove={(folder) => void letIn(folder)}
+              />
+            )}
+            {error && <Notice onDismiss={() => setError('')}>{error}</Notice>}
+            {loadError && <Notice>{loadError}</Notice>}
+          </>
+        }
+      >
         <Switch
           checked={preferences?.localFilesEnabled ?? false}
           disabled={busy || !preferences}
           aria-label="Local file access"
           onCheckedChange={(enabled) => void setEnabled(enabled)}
         />
-      </div>
-      <p className="field-hint">
-        Let Nod work with files in your home folder and external drives in work you start. You can
-        also turn this on or off in chat.
-      </p>
-      {!!data.paths.length && (
-        <KeepOutList
-          title="Kept out of local files"
-          hint="Nod never opens or changes anything in these folders. Tell Nod to add one; only you can remove it here."
-          items={data.paths}
-          removeLabel={(folder) => `Let Nod into ${folder} again`}
-          disabled={busy}
-          onRemove={(folder) => void letIn(folder)}
-        />
-      )}
-      {error && <Notice onDismiss={() => setError('')}>{error}</Notice>}
-      {loadError && <Notice>{loadError}</Notice>}
+      </SettingRow>
     </section>
   );
 }

@@ -31,8 +31,7 @@
 }
 .action-card-divider {
   height: 1px;
-  margin: 0 16px;
-  background: var(--surface-subtle);
+  background: var(--border);
 }
 .action-card-body {
   min-width: 0;
@@ -128,6 +127,18 @@
   font-size: 15px;
   font-weight: 400;
   line-height: 22px;
+}
+.choice-card-uncertain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.choice-card-outcome {
+  padding: 0 16px 14px;
+}
+.choice-card-heading + .action-card-note {
+  margin-top: 0;
 }
 .choice-card-count {
   margin: 0;
@@ -272,7 +283,7 @@ button.choice-card-row[aria-disabled='true'] {
   height: 24px;
   border-radius: 6px;
   color: var(--text-secondary);
-  background: var(--surface-subtle);
+  background: var(--control);
   font-size: 12px;
   font-weight: 500;
 }
@@ -338,11 +349,11 @@ button.choice-card-row[aria-disabled='true'] {
   flex: 1;
 }
 .action-card {
-  max-width: 600px;
+  max-width: 560px;
 }
 .chat-page .message .message-bubble:has(> .message-body > .action-card) {
   width: 100%;
-  max-width: 600px;
+  max-width: 560px;
 }
 .chat-page .message .message-bubble > .message-body:has(> .action-card) {
   flex: 1;

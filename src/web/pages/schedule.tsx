@@ -1,12 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
-import {
-  ChevronDown,
-  LoaderCircle,
-  MessageCircle,
-  Play,
-  Sparkles,
-  Square,
-} from '../components/icons';
+import { LoaderCircle, MessageCircle, Sparkles, Square } from '../components/icons';
+import { LineIcon } from '../components/line-icons';
 import type { Activity, Schedule, ScheduleHistory, ScheduleRun } from '../../shared/contracts';
 import { StatusIcon, statusLabels } from '../components/turn-status';
 import { usePageData } from '../hooks/use-page-data';
@@ -186,7 +180,7 @@ export function ScheduleRow({
         : 'Time unavailable'
       : scheduleLabel(schedule.cron ?? '', dateFormat),
     schedule.kind === 'recurring' && schedule.enabled && schedule.nextRun
-      ? `next ${date(schedule.nextRun)}`
+      ? `Next ${date(schedule.nextRun)}`
       : null,
     schedule.timeZone !== dateFormat.timeZone ? schedule.timeZone : null,
   ].filter(Boolean);
@@ -251,7 +245,7 @@ export function ScheduleRow({
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          size="sm"
           className="schedule-row-run"
           disabled={
             starting ||
@@ -260,7 +254,6 @@ export function ScheduleRow({
             change.uncertain
           }
           aria-label={`${runLabel} for ${schedule.title}`}
-          title={runLabel}
           aria-busy={starting}
           aria-live="polite"
           onClick={() => {
@@ -273,10 +266,10 @@ export function ScheduleRow({
           ) : activeStatus ? (
             <StatusIcon status={activeStatus} />
           ) : (
-            <Play size={16} aria-hidden="true" />
+            <LineIcon name="play" size={14} aria-hidden="true" />
           )}
+          {runLabel}
         </Button>
-        <ChevronDown size={16} className="schedule-row-chevron" aria-hidden="true" />
       </div>
       {live && (
         <div className="schedule-live-line">

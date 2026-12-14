@@ -20,6 +20,9 @@
   width: min(calc(100% - var(--message-action-space)), 680px);
   max-width: calc(100% - var(--message-action-space));
 }
+.chat-page .message .message-row > .message-bubble:has(.booking-summary:only-child) {
+  width: min(calc(100% - var(--message-action-space)), 560px);
+}
 .chat-page .message .message-bubble > .message-body:has(.message-presentation) {
   width: 100%;
 }

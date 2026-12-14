@@ -7,6 +7,7 @@ export function KeepOutList({
   items,
   removeLabel,
   disabled,
+  mono,
   onRemove,
 }: {
   title: string;
@@ -14,20 +15,19 @@ export function KeepOutList({
   items: string[];
   removeLabel: (item: string) => string;
   disabled: boolean;
+  mono?: boolean;
   onRemove: (item: string) => void;
 }) {
   return (
-    <>
-      <div className="account-preference-row">
-        <span>{title}</span>
-      </div>
-      <p className="field-hint">{hint}</p>
+    <div className="keep-out">
+      <span className="keep-out-title">{title}</span>
+      <p className="keep-out-hint">{hint}</p>
       {items.map((item) => (
-        <div key={item} className="account-preference-row">
-          <span className="local-files-keep-out">{item}</span>
+        <div key={item} className="keep-out-item" data-mono={mono || undefined}>
+          <span>{item}</span>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             aria-label={removeLabel(item)}
             disabled={disabled}
             onClick={() => onRemove(item)}
@@ -36,6 +36,6 @@ export function KeepOutList({
           </Button>
         </div>
       ))}
-    </>
+    </div>
   );
 }

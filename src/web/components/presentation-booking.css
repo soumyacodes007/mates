@@ -17,10 +17,11 @@
   padding: 16px;
 }
 .booking-name {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(48%);
-  align-items: start;
-  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
 }
 .booking-overview {
   display: flex;
@@ -43,7 +44,6 @@
   text-wrap: balance;
 }
 .booking-status {
-  justify-self: end;
   text-align: center;
 }
 .booking-status.is-confirmed {
@@ -159,15 +159,31 @@
   border-radius: 4px;
   object-fit: cover;
 }
+.booking-lead {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+}
 .booking-review {
   display: grid;
   justify-items: start;
   gap: 8px;
 }
 .booking-review a {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
   min-height: 36px;
   color: var(--foreground);
+  text-decoration: none;
+}
+.booking-review a > svg {
+  opacity: 0;
+}
+.booking-review a:is(:hover, :focus-visible) > svg {
+  opacity: 1;
 }
 .booking-rating {
   display: flex;
@@ -228,6 +244,22 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
+.booking-facts.is-summary {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.booking-facts.is-summary > div.has-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.booking-facts.is-summary > div.has-icon > svg {
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+}
+.booking-facts.is-summary > div.has-icon dd {
+  font-weight: 400;
+}
 .booking-notes {
   padding-top: 12px;
   border-top: 1px solid var(--border);
@@ -262,10 +294,10 @@
   align-items: center;
   gap: 6px;
   min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
+  padding: 0 16px;
+  border: 1px solid transparent;
   border-radius: var(--radius-full);
-  background: var(--surface);
+  background: var(--control);
   color: var(--foreground);
   font-size: 13px;
   font-weight: 500;
@@ -344,7 +376,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .message-presentation .booking-check:hover {
-    border-color: var(--muted-foreground);
+    background: var(--control-hover);
     text-decoration: none;
   }
   .booking-more:hover {

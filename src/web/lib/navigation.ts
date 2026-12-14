@@ -1,12 +1,17 @@
-import { Blocks, CalendarClock, Gauge, MessageCircle, Send, Vault } from '../components/icons';
+import type { LineIconName } from '../components/line-icons';
 
-export const sidebarItems = [
-  { path: '/', label: 'Chat', key: '1', icon: MessageCircle },
-  { path: '/tasks', label: 'Scheduled', key: '2', icon: CalendarClock },
-  { path: '/apps', label: 'Apps', key: '3', icon: Blocks },
-  { path: '/channels', label: 'Channels', key: '4', icon: Send },
-  { path: '/usage', label: 'Usage', key: '5', icon: Gauge },
-  { path: '/vault', label: 'Vault', key: '6', icon: Vault },
+export const sidebarItems: readonly {
+  path: '/' | '/vault' | '/tasks' | '/usage' | '/channels' | '/apps';
+  label: string;
+  key: string;
+  icon: LineIconName;
+}[] = [
+  { path: '/', label: 'Chat', key: '1', icon: 'bot' },
+  { path: '/vault', label: 'Vault', key: '2', icon: 'key' },
+  { path: '/tasks', label: 'Scheduled', key: '3', icon: 'cal' },
+  { path: '/usage', label: 'Usage', key: '4', icon: 'chart' },
+  { path: '/channels', label: 'Channels', key: '5', icon: 'layers' },
+  { path: '/apps', label: 'Apps', key: '6', icon: 'grid' },
 ] as const;
 
 type NavigationGuard = (path: string, proceed: () => void) => boolean;

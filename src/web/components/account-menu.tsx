@@ -2,12 +2,24 @@ import type { AccountTheme, AccountUser } from '../../shared/account';
 
 export type AccountTab =
   | 'General'
+  | 'Appearance'
   | 'Notifications'
   | 'Models'
-  | 'Voice & audio'
+  | 'Voice'
   | 'Memory'
   | 'Computer use'
-  | 'Privacy & data';
+  | 'Privacy & data'
+  | 'Keyboard'
+  | 'Limits & rules'
+  | 'Telegram & WhatsApp'
+  | 'Profile'
+  | 'Billing'
+  | 'Invite friends'
+  | 'Mobile Connect'
+  | 'App behavior'
+  | 'Dynamic Island'
+  | 'Agent dock'
+  | 'Updates';
 export interface AccountControls {
   user: AccountUser;
   theme: AccountTheme;

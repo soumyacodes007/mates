@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { useDesktopSettings } from './desktop-settings';
 import { BrowserNotificationPrompt } from './browser-notifications';
+import { LineIcon } from './line-icons';
 import { Button, Notice } from './ui';
 
 function DesktopNotificationPrompt({ ownerId, messageId }: { ownerId: string; messageId: string }) {
@@ -25,14 +26,17 @@ function DesktopNotificationPrompt({ ownerId, messageId }: { ownerId: string; me
   }
   return (
     <aside className="notification-choice" aria-label="Notifications">
+      <LineIcon name="bell" size={20} />
       <div className="notification-choice-copy">
         <strong>Get notified by Nod</strong>
         <p>Let Nod tell you when a reply is ready while you’re away.</p>
       </div>
       <div className="notification-choice-actions">
+        <Button size="sm" variant="ghost" disabled={native.busy} onClick={dismiss}>
+          Not now
+        </Button>
         <Button
           size="sm"
-          variant="outline"
           disabled={native.busy || native.loading}
           onClick={() =>
             native.settings
@@ -44,9 +48,6 @@ function DesktopNotificationPrompt({ ownerId, messageId }: { ownerId: string; me
           }
         >
           {native.loading ? 'Loading…' : native.settings ? 'Enable notifications' : 'Try again'}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={native.busy} onClick={dismiss}>
-          Not now
         </Button>
       </div>
       {native.error && <Notice>{native.error}</Notice>}

@@ -49,6 +49,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';
 import { Tooltip } from '../components/tooltip';
+import { SettingRow } from '../components/setting-row';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
 import { useSettingsDraft } from '../components/settings-drafts';
 import {
@@ -171,7 +172,6 @@ function Stages({
             aria-pressed={selected === stage.id}
             onClick={() => onSelect(selected === stage.id ? null : stage.id)}
           >
-            <MemoryMark stage={stage.id} />
             {stage.label}
             <span className="memory-stage-count">{counts[stage.id]}</span>
           </button>
@@ -1524,27 +1524,27 @@ export function Memory({
   return (
     <div className="memory-panel" ref={panelRef} data-analytics-private>
       {view && (
-        <div className="memory-settings">
-          <label className="memory-setting">
+        <section className="account-region memory-settings">
+          <SettingRow title="Save new notes">
             <Switch
               checked={view.saving}
               disabled={saving > 0}
+              aria-label="Save new notes"
               onCheckedChange={(saving) => void setting({ saving })}
             />
-            Save new notes
-          </label>
-          <label className="memory-setting">
+          </SettingRow>
+          <SettingRow
+            title="Include sensitive details"
+            hint="Such as health, religion and politics"
+          >
             <Switch
               checked={view.sensitive}
               disabled={saving > 0}
+              aria-label="Include sensitive details"
               onCheckedChange={(sensitive) => void setting({ sensitive })}
             />
-            <span className="memory-setting-copy">
-              <span>Include sensitive details</span>
-              <span className="memory-setting-hint">Such as health, religion and politics</span>
-            </span>
-          </label>
-        </div>
+          </SettingRow>
+        </section>
       )}
       {settingError && <Notice>{settingError}</Notice>}
       {loadError && !view && <Notice>Could not load your memory.</Notice>}

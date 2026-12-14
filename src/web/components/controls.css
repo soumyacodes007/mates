@@ -82,9 +82,9 @@
 .switch {
   display: flex;
   flex-shrink: 0;
-  width: 40px;
-  height: 24px;
-  padding: 4px;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
   border: 0;
   border-radius: 999px;
   background: var(--switch-off);
@@ -95,6 +95,9 @@
   border-radius: 50%;
   background: var(--switch-thumb);
   transition: transform 160ms ease;
+}
+.switch:not([aria-checked='true']) > span {
+  background: var(--switch-off-thumb);
 }
 .switch[aria-checked='true'] {
   background: var(--accent);

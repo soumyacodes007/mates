@@ -28,7 +28,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
-  margin: -12px calc(-1 * var(--app-search-inset)) 12px;
+  margin: -12px calc(-1 * var(--app-search-inset)) 0;
   padding: 12px var(--app-search-inset);
   background: var(--background);
   isolation: isolate;

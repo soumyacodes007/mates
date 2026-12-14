@@ -1,7 +1,8 @@
 import { PageTitle } from '../components/page-title';
 import { useEffect, useRef, useState } from 'react';
 import { ActionMenu, ActionMenuItem } from '../components/action-menu';
-import { ChevronRight, CreditCard, Globe, Import, KeyRound, Plus } from '../components/icons';
+import { ChevronRight, CreditCard, Globe, Import } from '../components/icons';
+import { LineIcon } from '../components/line-icons';
 import type { VaultListEntry, VaultSession } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
 import { usePhone } from '../hooks/use-phone';
@@ -300,7 +301,7 @@ export function Vault({ hidden = false, onAsk }: { hidden?: boolean; onAsk?(text
               }}
               trigger={
                 <button ref={newTrigger} type="button" className="button button-primary button-sm">
-                  <Plus size={16} aria-hidden="true" />
+                  <LineIcon name="plus" size={16} strokeWidth={2.2} />
                   Add
                 </button>
               }
@@ -346,27 +347,27 @@ export function Vault({ hidden = false, onAsk }: { hidden?: boolean; onAsk?(text
             <div className="vault-doors">
               {[
                 {
-                  icon: Import,
+                  icon: 'import' as const,
                   label: 'Import passwords',
                   detail: 'From Chrome, 1Password or another manager',
                   run: () => setImporting(true),
                 },
                 {
-                  icon: KeyRound,
+                  icon: 'keyround' as const,
                   label: 'Add a login',
                   detail: 'Nod signs in when a task needs it',
                   run: () => start('login'),
                 },
                 {
-                  icon: CreditCard,
+                  icon: 'creditcard' as const,
                   label: 'Add a card',
                   detail: 'You approve each payment with its security code',
                   run: () => start('card'),
                 },
-              ].map(({ icon: Icon, label, detail, run }) => (
+              ].map(({ icon, label, detail, run }) => (
                 <button key={label} type="button" className="vault-door" onClick={run}>
                   <span className="vault-door-icon" aria-hidden="true">
-                    <Icon size={20} />
+                    <LineIcon name={icon} size={20} />
                   </span>
                   <span className="vault-door-text">
                     <strong>{label}</strong>

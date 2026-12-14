@@ -1,10 +1,10 @@
 .chat-page .message .message-row > .message-bubble {
   --message-action-space: calc(3 * var(--chat-action-size) + 2 * var(--chat-action-gap) + 8px);
-  max-width: min(calc(100% - var(--message-action-space)), 640px);
+  max-width: min(calc(100% - var(--message-action-space)), 720px);
 }
 
 .chat-page .message .message-bubble > .message-body {
-  padding: 10px 16px;
+  padding: 8px 12px;
 }
 
 .chat-page .message .message-time {

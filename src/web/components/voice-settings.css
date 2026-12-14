@@ -2,30 +2,44 @@
   min-width: 0;
 }
 .voice-settings .voice-settings-choice {
-  width: min(280px, 64%);
-  gap: 8px;
+  width: auto;
+  max-width: 300px;
+  gap: 6px;
+}
+.voice-settings .voice-settings-choice > .voice-picker-trigger {
+  flex: 0 1 auto;
 }
 .voice-microphone-control {
-  width: min(280px, 64%);
+  max-width: 300px;
   min-width: 0;
   display: flex;
   justify-content: flex-end;
 }
-.voice-microphone-picker {
-  width: 100%;
-}
-.voice-access-button {
-  min-width: 142px;
+.voice-settings .voice-access-button {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--nav-active);
+  font-size: 14px;
+  font-weight: 400;
 }
 .voice-settings .voice-picker-trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
-  min-height: 38px;
-  height: 38px;
-  padding: 8px 13px;
-  gap: 12px;
+  width: auto;
+  max-width: 240px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--nav-active);
+  box-shadow: none;
+  font-size: 14px;
   font-weight: 400;
 }
 .voice-picker-trigger > span {
@@ -38,9 +52,9 @@
   color: var(--muted-foreground);
 }
 .voice-settings .voice-sample {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
 }
 .voice-choice-menu.action-menu-surface {
@@ -226,37 +240,15 @@
   font-size: 12px;
 }
 .voice-settings > .field-hint {
-  margin-top: -6px;
-}
-.voice-spoken-row .voice-reply-options {
-  max-width: 100%;
+  margin: 0 16px 10px;
 }
 @container account-settings (max-width: 560px) {
-  .voice-settings .voice-settings-choice,
-  .voice-microphone-control {
-    width: min(242px, 65%);
-  }
-  .voice-settings .voice-reply-options {
-    width: auto;
-  }
   .voice-settings .voice-reply-options button {
-    padding-inline: 9px;
-    font-size: 12px;
+    padding-inline: 8px;
+    font-size: 13px;
   }
-}
-@container account-settings (max-width: 380px) {
-  .voice-settings .voice-settings-choice,
-  .voice-microphone-control {
-    width: min(190px, 64%);
-  }
-  .voice-settings .account-preference-row {
-    gap: 10px;
-  }
-  .voice-spoken-row {
+  .voice-spoken-row .setting-row-main {
     flex-wrap: wrap;
-  }
-  .voice-spoken-row .voice-reply-options {
-    margin-left: auto;
   }
 }
 @media (pointer: coarse) {
