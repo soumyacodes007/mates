@@ -40,7 +40,7 @@ The title matters beyond the check. Desktop release notes group merged changes b
 - **Explain why** the change is needed and how you tested it. Add screenshots or a short video for UI changes. For a new feature, make a [feature video](/contribute/feature-videos/).
 - **Call out safety-sensitive changes.** Changes to approvals, the trust check, Vault, sign-in, the sandbox or owner isolation get a closer review and need tests.
 - **Keep secrets out.** No keys, credentials, real accounts or private content in code, tests, logs or screenshots.
-- **Follow the existing style.** Nod's code has no comments or JSDoc, and its docs use short, plain sentences.
+- **Follow the existing style.** Mates' code has no comments or JSDoc, and its docs use short, plain sentences.
 
 The template's checklist asks you to review the change, take responsibility for it, and list the checks that apply. That applies whether you or a coding agent wrote it. Documentation and media changes do not need application tests or builds. See [Checks and tests](/contribute/checks-and-tests/) to choose the checks.
 
@@ -69,7 +69,7 @@ Merged changes reach desktop users in the next desktop release. A maintainer run
 
 ## Dependency updates
 
-[Dependabot](https://github.com/n8n-io/nod/blob/main/.github/dependabot.yml) checks for updates every Monday at 06:00 Europe/Lisbon. It covers npm packages in the app, the desktop app and the docs site, GitHub Actions, Dockerfiles and Compose images.
+[Dependabot](https://github.com/soumyacodes007/mates/blob/main/.github/dependabot.yml) checks for updates every Monday at 06:00 Europe/Lisbon. It covers npm packages in the app, the desktop app and the docs site, GitHub Actions, Dockerfiles and Compose images.
 
 | Rule       | What it does                                                                                                                                                                 |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,7 +90,7 @@ flowchart TD
 
 Major updates, pre-1.0 npm versions, npm prereleases and unclassified updates always wait for a person. So do GitHub Actions updates, because they change workflow files. A passing CI run lowers the risk of an update, but it doesn't guarantee compatibility.
 
-The [merge workflow](https://github.com/n8n-io/nod/blob/main/.github/workflows/dependabot-auto-merge.yml) never checks out pull request code. It binds the approval and merge to one signed Dependabot commit and waits up to 60 minutes for checks. If checks fail or the commit changes, the pull request stays open. After you fix or rerun CI, rerun the merge workflow if needed.
+The [merge workflow](https://github.com/soumyacodes007/mates/blob/main/.github/workflows/dependabot-auto-merge.yml) never checks out pull request code. It binds the approval and merge to one signed Dependabot commit and waits up to 60 minutes for checks. If checks fail or the commit changes, the pull request stays open. After you fix or rerun CI, rerun the merge workflow if needed.
 
 GitHub doesn't trigger workflows from a merge made with `GITHUB_TOKEN`, so the workflow starts CI on `main` itself. It validates the merged source; it does not deploy the docs or update running servers. If the dispatch fails, rerun CI on `main` by hand.
 
@@ -110,7 +110,7 @@ Dependabot doesn't update Python packages installed inline in Dockerfiles, tools
 
 ## Related resources
 
-- [Contribute to Nod](/contribute/)
+- [Contribute to Mates](/contribute/)
 - [Checks and tests](/contribute/checks-and-tests/)
 - [Desktop releases](/contribute/desktop-releases/)
 - [Write docs](/contribute/write-docs/)

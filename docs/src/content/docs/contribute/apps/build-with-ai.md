@@ -1,15 +1,15 @@
 ---
 title: Build an app with AI
-description: Use the repository's Agent Skill and scaffold command to create and check a Nod app.
+description: Use the repository's Agent Skill and scaffold command to create and check a Mates app.
 sidebar:
   order: 9
 ---
 
 Use the `create-nod-app` Agent Skill with the same scaffold and checks used by human contributors.
 
-The skill lives at [`.agents/skills/create-nod-app/SKILL.md`](https://github.com/n8n-io/nod/blob/main/.agents/skills/create-nod-app/SKILL.md). It uses the open Agent Skills format.
+The skill lives at [`.agents/skills/create-nod-app/SKILL.md`](https://github.com/soumyacodes007/mates/blob/main/.agents/skills/create-nod-app/SKILL.md). It uses the open Agent Skills format.
 
-## Start from the Nod repository
+## Start from the Mates repository
 
 In an agent that discovers repository Agent Skills, ask:
 
@@ -38,6 +38,6 @@ AI output still needs the [approval review](/contribute/apps/approval/). The ski
 
 ## Related resources
 
-- [Build an app for Nod](/contribute/apps/)
+- [Build an app for Mates](/contribute/apps/)
 - [Build your first app](/contribute/apps/build/)
 - [Test the app](/contribute/apps/test/)
