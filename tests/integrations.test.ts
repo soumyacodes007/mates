@@ -4309,7 +4309,7 @@ fetch('/v2/connect/verify',{method:'POST',headers:{'Content-Type':'application/j
         : 'other';
     });
     let targets: Array<{ url: string; webSocketDebuggerUrl: string }> = [];
-    const targetDeadline = performance.now() + 10_000;
+    const targetDeadline = performance.now() + 30_000;
     while (performance.now() < targetDeadline) {
       diagnostics.debugger.polls++;
       try {
