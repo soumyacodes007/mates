@@ -1,0 +1,31 @@
+name: Chrome probe
+on:
+  pull_request:
+    paths: ['.github/workflows/chrome-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Launch Chrome like the sign-in test
+        shell: bash
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          echo "chrome=$chrome"; readlink -f "$chrome"; "$chrome" --version
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          sudo ln -sf "$chrome" /usr/bin/chromium
+          for mode in plain nohome; do
+            profile="$(mktemp -d)"
+            if [[ $mode == nohome ]]; then envs=(env -i "PATH=$PATH" "TMPDIR=${TMPDIR:-/tmp}" "LANG=${LANG:-C.UTF-8}"); else envs=(env); fi
+            start=$(date +%s%N)
+            "${envs[@]}" /usr/bin/chromium --headless=new --no-sandbox --disable-gpu --disable-background-networking --no-first-run "--user-data-dir=$profile" --remote-debugging-port=0 --password-store=basic --use-mock-keychain about:blank 2> "$RUNNER_TEMP/$mode.err" &
+            pid=$!
+            found=no
+            for i in $(seq 1 600); do [[ -f "$profile/DevToolsActivePort" ]] && { found=yes; break; }; kill -0 $pid 2>/dev/null || break; sleep 0.05; done
+            echo "mode=$mode found=$found ms=$(( ($(date +%s%N)-start)/1000000 )) alive=$(kill -0 $pid 2>/dev/null && echo yes || echo no)"
+            kill $pid 2>/dev/null; wait $pid 2>/dev/null
+            head -c 3000 "$RUNNER_TEMP/$mode.err"; echo
+            rm -rf "$profile"
+          done
