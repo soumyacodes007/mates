@@ -4,7 +4,7 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 umask 077
 
-releases='https://github.com/n8n-io/nod/releases'
+releases='https://github.com/soumyacodes007/mates/releases'
 legacy_update_source='https://internal.users.n8n.cloud/webhook/nod/desktop'
 certificate='82e4c9de30d80541d1c59c0d590537e4c0abf4a04cc34fde6217a0f9e47e1e2d'
 temporary=''

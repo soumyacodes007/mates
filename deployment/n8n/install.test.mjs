@@ -12,7 +12,7 @@ const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const certificate = Buffer.from('synthetic installer certificate');
 const pin = sha256(certificate);
 const source = 'a'.repeat(40);
-const githubReleases = 'https://github.com/n8n-io/nod/releases';
+const githubReleases = 'https://github.com/soumyacodes007/mates/releases';
 
 async function fixture(options = {}) {
   const arch = options.intel ? 'x64' : 'arm64';
