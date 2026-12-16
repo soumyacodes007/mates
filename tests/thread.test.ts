@@ -225,7 +225,7 @@ test(
           model: 'fixture-model',
           startedAt: '2026-11-25T10:00:00.000Z',
           endedAt: '2026-11-25T10:00:01.000Z',
-          systemPrompt: `You are Nod. Key ${secret}`,
+          systemPrompt: `You are Mates. Key ${secret}`,
           tools: [
             {
               name: 'read',
@@ -3127,6 +3127,87 @@ test(
               'Answered: What is the first synthetic result?',
               'Answered: What is the second synthetic result?',
             ]);
+          } finally {
+            release(prompt);
+            dependencies.runTurn = original;
+          }
+        },
+      );
+
+      await t.test(
+        'queued messages move, change, leave or jump the queue only before they run',
+        async () => {
+          const prompt = `queue-tray-${randomUUID()}`;
+          const original = dependencies.runTurn;
+          block(prompt);
+          dependencies.runTurn = async (context) => {
+            if (context.prompt !== prompt) return original(context);
+            runs.push(context);
+            await waiting.get(prompt);
+            return { status: 'succeeded' };
+          };
+          const order = async (ids: string[]) =>
+            (
+              await db.pool.query<{ id: string }>(
+                "SELECT id FROM turns WHERE id=ANY($1::uuid[]) AND status='queued' ORDER BY created_at,id",
+                [ids],
+              )
+            ).rows.map((row) => row.id);
+          try {
+            const active = await thread.submitUserMessage(prompt, [], { channel: 'web' });
+            await waitFor(() => Boolean(ran(active.turnId)));
+            const queued = [];
+            for (const text of [
+              'Synthetic queued first',
+              'Synthetic queued second',
+              'Synthetic queued third',
+            ])
+              queued.push(await thread.submitUserMessage(text, [], { channel: 'web' }));
+            const [first, second, third] = queued.map((item) => item.turnId) as [
+              string,
+              string,
+              string,
+            ];
+            await thread.moveQueuedMessage(third, 0);
+            assert.deepEqual(await order([first, second, third]), [third, first, second]);
+            await thread.moveQueuedMessage(third, 2);
+            assert.deepEqual(await order([first, second, third]), [first, second, third]);
+            await thread.editQueuedMessage(second, 'Synthetic queued second, changed');
+            const changed = await db.pool.query(
+              "SELECT u.prompt,m.text FROM turns u JOIN messages m ON m.turn_id=u.id AND m.role='user' WHERE u.id=$1",
+              [second],
+            );
+            assert.deepEqual(changed.rows, [
+              {
+                prompt: 'Synthetic queued second, changed',
+                text: 'Synthetic queued second, changed',
+              },
+            ]);
+            await thread.cancelQueuedMessage(first);
+            const removed = await db.pool.query<{ status: string; hidden: boolean }>(
+              `SELECT u.status,m.hidden_at IS NOT NULL AS hidden FROM turns u
+             JOIN messages m ON m.turn_id=u.id AND m.role='user' WHERE u.id=$1`,
+              [first],
+            );
+            assert.deepEqual(removed.rows, [{ status: 'cancelled', hidden: true }]);
+            await assert.rejects(
+              thread.cancelQueuedMessage(active.turnId),
+              /already reached Mates/,
+            );
+            await assert.rejects(
+              thread.moveQueuedMessage(active.turnId, 0),
+              /already reached Mates/,
+            );
+            await assert.rejects(
+              thread.editQueuedMessage(active.turnId, 'Synthetic'),
+              /already reached Mates/,
+            );
+            await assert.rejects(thread.sendQueuedMessageNow(first), /already reached Mates/);
+            await thread.sendQueuedMessageNow(third);
+            assert.equal(await turnStatus(active.turnId), 'cancelled');
+            await waitFor(settled(third));
+            assert.ok(ran(third));
+            await waitFor(settled(second));
           } finally {
             release(prompt);
             dependencies.runTurn = original;
@@ -7456,7 +7537,7 @@ test(
         },
       );
 
-      await t.test('chat-app clear saves one visible acknowledgement in Nod', async () => {
+      await t.test('chat-app clear saves one visible acknowledgement in Mates', async () => {
         const { createChannels } = await import('../src/server/channels.ts');
         const threadId = (await thread.activeThread()).id;
         for (const provider of ['telegram', 'whatsapp']) {
@@ -8119,6 +8200,37 @@ test(
             matches.some((message) => message.id === foreign || message.id === archived.id),
             false,
           );
+          const [ownFile, foreignFile, archivedFile] = [randomUUID(), randomUUID(), randomUUID()];
+          const holder = matches[0]!.id;
+          for (const [file, owner, fileThread, message] of [
+            [ownFile, ownerId, freshThread, holder],
+            [foreignFile, 'other-owner', foreignThread, foreign],
+            [archivedFile, ownerId, firstThreadId, archived.id],
+          ]) {
+            await db.pool.query(
+              "INSERT INTO artifacts(id,owner_id,thread_id,name,mime_type,size,storage_path) VALUES($1,$2,$3,'Fixture-notes.md','text/markdown',1,'unread')",
+              [file, owner, fileThread],
+            );
+            await db.pool.query('UPDATE messages SET attachments=$2 WHERE id=$1', [
+              message,
+              JSON.stringify([
+                {
+                  id: file,
+                  name: 'Fixture-notes.md',
+                  mimeType: 'text/markdown',
+                  size: 1,
+                  url: `/api/artifacts/${file}`,
+                },
+              ]),
+            ]);
+          }
+          const files = (await request('GET', '/api/files/search?q=fixture-NOTES')).json<
+            Array<{ id: string; messageId: string; agentId: string | null }>
+          >();
+          assert.deepEqual(
+            files.map(({ id, messageId, agentId }) => ({ id, messageId, agentId })),
+            [{ id: ownFile, messageId: holder, agentId: null }],
+          );
           const separated = (
             await request('GET', '/api/messages/search?q=crimson%20sapphire')
           ).json<Array<{ snippet: string }>>();
@@ -8759,7 +8871,7 @@ test(
                 const until = new Date(Date.now() + 120_000);
                 sourceFailure = Object.assign(
                   new Error(
-                    `The connection service is rate limiting this install (installation_busy, HTTP 429), so Nod is not calling it until ${until.toISOString()}. Nod did not read this source. Do not retry this source now; it is checked again after that time.`,
+                    `The connection service is rate limiting this install (installation_busy, HTTP 429), so Mates is not calling it until ${until.toISOString()}. Mates did not read this source. Do not retry this source now; it is checked again after that time.`,
                   ),
                   { statusCode: 429, status: 429, notRun: true },
                 );
@@ -11833,7 +11945,8 @@ test(
                   [turnId, streamId],
                 )
               ).rows[0] as { text: string; presentation: Record<string, unknown> | null };
-              const hinted = /\]\(https:\/\/nod\.n8n\.io\/docs\/deploy\/self-host\/\)/;
+              const hinted =
+                /\]\(https:\/\/github\.com\/soumyacodes007\/mates\/blob\/main\/docs\/src\/content\/docs\/deploy\/self-host\.mdx\)/;
               if (item.chat) assert.equal(presentation, null);
               else
                 assert.deepEqual(
@@ -12157,7 +12270,7 @@ const memoryFixture = async (tables: string[] = []) => {
   url.searchParams.set('options', `-c search_path=${schema}`);
   const pool = new pg.Pool({ connectionString: url.href });
   await pool.query(
-    "CREATE TABLE threads (id uuid PRIMARY KEY, owner_id text NOT NULL, archived_at timestamptz); CREATE TABLE messages (id uuid PRIMARY KEY, owner_id text NOT NULL, role text NOT NULL, text text NOT NULL, turn_id uuid, thread_id uuid, suggestions jsonb, approval_answer boolean, attachments jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE turns (id uuid PRIMARY KEY, owner_id text NOT NULL, channel text, message_id uuid, withdrawn boolean NOT NULL DEFAULT false); CREATE TABLE preferences (owner_id text PRIMARY KEY, time_zone text)",
+    "CREATE TABLE threads (id uuid PRIMARY KEY, owner_id text NOT NULL, archived_at timestamptz, kind text NOT NULL DEFAULT 'primary', agent_channel_id uuid); CREATE TABLE agent_channels (id uuid PRIMARY KEY, owner_id text NOT NULL, isolated boolean NOT NULL DEFAULT false); CREATE TABLE messages (id uuid PRIMARY KEY, owner_id text NOT NULL, role text NOT NULL, text text NOT NULL, turn_id uuid, thread_id uuid, sender_kind text NOT NULL DEFAULT 'owner', suggestions jsonb, approval_answer boolean, attachments jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE turns (id uuid PRIMARY KEY, owner_id text NOT NULL, channel text, message_id uuid, withdrawn boolean NOT NULL DEFAULT false); CREATE TABLE preferences (owner_id text PRIMARY KEY, time_zone text)",
   );
   for (const table of tables) await pool.query(table);
   const ownerId = 'memory-fixture-owner';
@@ -14630,7 +14743,7 @@ test('a web search label keeps a known secret out even when operators or quotes 
 });
 
 test(
-  'the live line uses an active tool label, drops old steps, and keeps work Nod started apart',
+  'the live line uses an active tool label, drops old steps, and keeps work Mates started apart',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async () => {
     const schema = `test_activity_${randomUUID().replaceAll('-', '').slice(0, 16)}`;

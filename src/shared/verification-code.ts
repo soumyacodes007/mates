@@ -30,3 +30,12 @@ export function securityCodeIn(text: string) {
   ].map((match) => match[1]);
   return bare ?? (labeled.length === 1 ? labeled[0] : undefined);
 }
+
+export function codeForAgents(text: string) {
+  const reply = classifyVerificationReply(text);
+  return (
+    reply.kind === 'code' ||
+    Boolean(securityCodeIn(text)) ||
+    (reply.kind === 'wrapped' && /\b(code|otp|pin|passcode|2fa)\b/i.test(text))
+  );
+}

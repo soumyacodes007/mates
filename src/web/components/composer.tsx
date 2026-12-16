@@ -19,8 +19,8 @@ import { Tooltip } from './tooltip';
 import { captureAnalytics } from '../lib/analytics';
 import {
   createComposerExtensions,
-  subscribeTouchKeyboard,
-  touchKeyboard,
+  enterAddsLine,
+  subscribeEnterAddsLine,
 } from '../lib/composer-editor';
 import {
   composerDisplayMarkdown,
@@ -86,6 +86,7 @@ interface ComposerProps {
   ): Promise<ComposerSendResult>;
   onStop?(): void;
   stopping?: boolean;
+  recipient?: string;
 }
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
@@ -105,6 +106,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     replyPreviewPending = false,
     retryReplyPreview,
     privateReply = false,
+    recipient = 'Mates',
   },
   ref,
 ) {
@@ -168,7 +170,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     submit: () => {},
     upload: (_files: File[], _method: 'paste') => {},
   });
-  const placeholder = busy ? 'Send another message to Nod…' : 'Message Nod…';
+  const placeholder = busy ? `Send another message to ${recipient}` : `Message ${recipient}`;
   const currentPlaceholder = useRef(placeholder);
   currentPlaceholder.current = placeholder;
   const extensions = useMemo(
@@ -180,7 +182,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       }),
     [],
   );
-  const touch = useSyncExternalStore(subscribeTouchKeyboard, touchKeyboard, () => false);
+  const touch = useSyncExternalStore(subscribeEnterAddsLine, enterAddsLine, () => false);
   const editor = useEditor({
     extensions,
     content: parseComposerMarkdown(text),
@@ -188,7 +190,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     editorProps: {
       attributes: {
         role: 'textbox',
-        'aria-label': 'Message Nod',
+        'aria-label': `Message ${recipient}`,
         'aria-multiline': 'true',
         'aria-describedby': 'composer-keyboard-hint',
         class: 'composer-editor message-text',
@@ -870,6 +872,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     : hasRecording
       ? 'Send audio message'
       : 'Send message';
+  const talkReady =
+    !text.trim() &&
+    !attachments.length &&
+    !hasRecording &&
+    !showStop &&
+    !microphoneDisabled &&
+    canRecord;
   const sendDisabled =
     !ready ||
     Boolean(lengthError) ||
@@ -1072,7 +1081,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <EditorFormatting editor={editor} underlineShortcut={false} />
         <span className="sr-only" id="composer-keyboard-hint">
           {touch
-            ? `Return for a new line or list item. Use the send button${mac ? ', or Command plus Return,' : ''} to send.`
+            ? `Return for a new line or list item. Use the send button, or ${mac ? 'Command plus Return' : 'Control plus Enter'}, to send.`
             : 'Enter to send. Shift or Alt plus Enter for a new line or list item.'}
         </span>
         <div className="composer-tools">
@@ -1216,23 +1225,36 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 </Button>
               </span>
             )}
-            <Button
-              ref={sendButton}
-              type="submit"
-              size="icon"
-              className={`send-button${hasRecording ? ' send-audio-button' : ''}`}
-              title={sendDisabled ? undefined : sendLabel}
-              aria-label={sendLabel}
-              disabled={sendDisabled}
-            >
-              {sendingAudio ? (
-                <LoaderCircle size={18} className="spin" />
-              ) : recorder.phase === 'recording' ? (
-                <Check size={16} />
-              ) : (
-                <LineIcon name="arrowup" size={16} />
-              )}
-            </Button>
+            {talkReady ? (
+              <Button
+                type="button"
+                size="icon"
+                className="send-button talk-button"
+                title="Talk: record a voice message"
+                aria-label="Talk"
+                onClick={() => activateMicrophone()}
+              >
+                <LineIcon name="wave" size={16} />
+              </Button>
+            ) : (
+              <Button
+                ref={sendButton}
+                type="submit"
+                size="icon"
+                className={`send-button${hasRecording ? ' send-audio-button' : ''}`}
+                title={sendDisabled ? undefined : sendLabel}
+                aria-label={sendLabel}
+                disabled={sendDisabled}
+              >
+                {sendingAudio ? (
+                  <LoaderCircle size={18} className="spin" />
+                ) : recorder.phase === 'recording' ? (
+                  <Check size={16} />
+                ) : (
+                  <LineIcon name="arrowup" size={16} />
+                )}
+              </Button>
+            )}
           </div>
         </div>
       </form>

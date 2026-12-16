@@ -463,7 +463,10 @@ function planBilled(event: AgentEvent): AgentEvent {
 
 export function createPiAgent(options: {
   provider: string;
-  resolve?: (choice?: ModelSelection) => Promise<ModelAccess | ModelAccess[]>;
+  resolve?: (
+    choice?: ModelSelection,
+    backups?: ModelSelection[],
+  ) => Promise<ModelAccess | ModelAccess[]>;
   model?: string;
   apiKey?: string;
   sessionRoot: string;
@@ -482,7 +485,7 @@ export function createPiAgent(options: {
   return {
     async open(input) {
       if (disposed) throw new Error('The agent service has stopped.');
-      const resolved = await options.resolve?.(input.model);
+      const resolved = await options.resolve?.(input.model, input.backupModels);
       const [access, ...backups] = resolved === undefined ? [] : [resolved].flat();
       const chain = access ? [access, ...backups] : [];
       const shared = () =>
@@ -795,7 +798,7 @@ export function createPiAgent(options: {
                   ? { name: tool.deferred.namespace, description: tool.deferred.description }
                   : {
                       name: 'nod',
-                      description: 'Nod tools for apps, browsers, files, memory and tasks.',
+                      description: 'Mates tools for apps, browsers, files, memory and tasks.',
                     },
               }
             : { exposure: 'direct' as const }),
@@ -1106,7 +1109,7 @@ export function createPiAgent(options: {
       ];
       if (guidelines.some((rule) => rule.includes('codemode')))
         guidelines.push(
-          'Codemode can call workspace, web, app and Nod tools. Every call keeps its normal validation, owner authority, approval and stop checks. Read schemas with searchTools or describeTool when needed. Await every call and inspect its result. Use direct tool calls when you need images.',
+          'Codemode can call workspace, web, app and Mates tools. Every call keeps its normal validation, owner authority, approval and stop checks. Read schemas with searchTools or describeTool when needed. Await every call and inspect its result. Use direct tool calls when you need images.',
         );
       if (input.tools.some((tool) => tool.name === 'browser'))
         guidelines.push(

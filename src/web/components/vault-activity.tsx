@@ -78,7 +78,7 @@ function VaultActivityList({
   const format = useDateFormat();
   const days = new Map<string, VaultActivityEntry[]>();
   for (const entry of entries) {
-    const label = formatDayLabel(entry.at, format);
+    const label = formatDayLabel(entry.at, format, undefined, 'short', false);
     days.set(label, [...(days.get(label) ?? []), entry]);
   }
   return (

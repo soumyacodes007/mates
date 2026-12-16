@@ -64,7 +64,7 @@ export function ChatSkeleton({
           ) : (
             <div className="welcome ghost-welcome">
               <img src="/bots/orbkin-46.png" alt="" width={46} height={46} />
-              <h2>Nod is ready.</h2>
+              <h2>Mates is ready.</h2>
               <p>Ask, then watch it work.</p>
             </div>
           )}
@@ -78,11 +78,11 @@ export function ChatSkeleton({
           ) : slow ? (
             <span key="slow">Getting things ready…</span>
           ) : (
-            <span className="sr-only">Opening Nod…</span>
+            <span className="sr-only">Opening Mates…</span>
           )}
         </p>
         <div className="composer ghost-composer" aria-hidden="true">
-          <p>Message Nod…</p>
+          <p>Message Mates…</p>
           <div className="composer-tools">
             <div className="composer-left" />
             <div className="composer-right">

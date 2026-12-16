@@ -123,7 +123,7 @@ export interface WorkOrigin {
 const workNames = {
   task: 'This task',
   schedule: 'This schedule',
-  lane: { schedule: 'Schedules', background: 'Work Nod starts on its own' },
+  lane: { schedule: 'Schedules', background: 'Work Mates starts on its own' },
 } as const;
 
 export function endpointAddress(address: string) {
@@ -627,9 +627,13 @@ export function createModelService(options: {
       if (definition) return { row, definition };
     }
   }
-  function usableBackups(connectionId: string | undefined, modelId: string) {
+  function usableBackups(
+    connectionId: string | undefined,
+    modelId: string,
+    list: ModelSelection[] = backups,
+  ) {
     const seen = new Set([`${connectionId}:${modelId}`]);
-    return backups.flatMap((item) => {
+    return list.flatMap((item) => {
       const row = rows.find((candidate) => candidate.id === item.connectionId);
       const definition =
         row?.status === 'connected'
@@ -897,7 +901,7 @@ export function createModelService(options: {
       await options.keyStore.getKey();
     } catch (cause) {
       throw new ConnectionError(
-        'Nod cannot open its credential storage. Check your server settings, then try again.',
+        'Mates cannot open its credential storage. Check your server settings, then try again.',
         { cause },
       );
     }
@@ -1352,26 +1356,29 @@ export function createModelService(options: {
     async candidates(
       choice: ModelSelection | null = selection,
       auxiliary = false,
+      ownBackups?: ModelSelection[],
     ): Promise<ModelAccess[]> {
       const primary = await service.resolve(auxiliary, choice);
       return [
         primary,
-        ...usableBackups(primary.connectionId, primary.definition.choice.id).map(
-          ({ row, definition, item }): ModelAccess => ({
-            connectionId: row.id,
-            provider: row.provider,
-            method: row.method,
-            definition,
-            effort: auxiliary
-              ? auxiliaryEffort(definition.choice.efforts)
-              : definition.choice.efforts.includes(item.effort)
-                ? item.effort
-                : defaultEffort(row.provider, definition.choice),
-            ...requestAccess(row),
-            needsReconnect: (credential) =>
-              needsReconnect(row.id, { models: row.models, credential }),
-          }),
-        ),
+        ...usableBackups(
+          primary.connectionId,
+          primary.definition.choice.id,
+          ownBackups?.length ? ownBackups : backups,
+        ).map(({ row, definition, item }): ModelAccess => ({
+          connectionId: row.id,
+          provider: row.provider,
+          method: row.method,
+          definition,
+          effort: auxiliary
+            ? auxiliaryEffort(definition.choice.efforts)
+            : definition.choice.efforts.includes(item.effort)
+              ? item.effort
+              : defaultEffort(row.provider, definition.choice),
+          ...requestAccess(row),
+          needsReconnect: (credential) =>
+            needsReconnect(row.id, { models: row.models, credential }),
+        })),
       ];
     },
     async setBackups(value: ModelSelection[]) {
@@ -1549,7 +1556,7 @@ export function createModelService(options: {
         const definitions = await catalog('compatible', 'api_key', value);
         if (!definitions.length)
           throw new ConnectionError(
-            'This server has no models Nod can use. Nod needs models with tool support.',
+            'This server has no models Mates can use. Mates needs models with tool support.',
           );
         return save('compatible', 'api_key', value, definitions);
       });

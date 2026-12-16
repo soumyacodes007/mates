@@ -582,7 +582,7 @@ test(
         import assert from 'node:assert/strict';
         import { randomUUID } from 'node:crypto';
         import { setTimeout as delay } from 'node:timers/promises';
-        const repo = process.cwd();
+        const repo = (await import('node:url')).pathToFileURL(process.cwd()).href;
         const schema = process.env.NOD_TEST_STARTUP_SCHEMA;
         const bossSchema = process.env.NOD_TEST_STARTUP_BOSS;
         const url = new URL(process.env.TEST_DATABASE_URL);
@@ -691,7 +691,7 @@ test(
         import { join } from 'node:path';
         import { setTimeout as delay } from 'node:timers/promises';
         import pg from 'pg';
-        const repo = process.cwd();
+        const repo = (await import('node:url')).pathToFileURL(process.cwd()).href;
         const db = process.env.TEST_DATABASE_URL;
         const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
         const schema = 'test_voice_selection_' + suffix;
@@ -1929,7 +1929,7 @@ test(
           messages.some((item) => item.text.includes('before linking') || item.text.includes(code)),
           false,
         );
-        const reply = 'A reply from Nod';
+        const reply = 'A reply from Mates';
         await pool.query(
           `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
            SELECT $1,owner_id,'assistant',$2,thread_id,turn_id FROM messages WHERE id=$3`,

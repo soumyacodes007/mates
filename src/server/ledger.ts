@@ -28,6 +28,12 @@ import { recordedAction, toolTitle } from './action-presentation.ts';
 import { workspaceCommandsSql, workspaceCommand } from './workspace-commands.ts';
 import { formattingLocale, localeRegion, timeZoneRegion } from '../shared/date-locale.ts';
 import type { UsageReport } from './usage-report.ts';
+import {
+  backgroundUsageKey,
+  usagePeriods,
+  type UsageGroup,
+  type UsagePeriodView,
+} from '../shared/usage.ts';
 import { afterCommit, transaction } from './transaction.ts';
 import { analyticsModel, snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 import { analyticsMemoryOperation } from './analytics-events.ts';
@@ -68,6 +74,18 @@ const zone = `COALESCE((SELECT time_zone FROM preferences WHERE owner_id=$1),'UT
 const monthStart = `(date_trunc('month', now() AT TIME ZONE ${zone}) AT TIME ZONE ${zone})`;
 const spentThisMonth = `COALESCE((SELECT sum(cost_usd::text::numeric) FROM model_usage WHERE owner_id=$1 AND created_at>=${monthStart}),0)::float8`;
 const pageSize = 30;
+const usagePeriodQuery = z
+  .object({
+    days: z.coerce
+      .number()
+      .int()
+      .refine((value) => (usagePeriods as readonly number[]).includes(value), {
+        message: `Choose a period of ${usagePeriods.join(', ')} days.`,
+      })
+      .default(30),
+    agent: z.uuid().optional(),
+  })
+  .strict();
 const planUsage = `(cost_usd IS NULL AND (details->>'estimateUsd')::float8>0)`;
 const unpricedUsage = (prefix = '') =>
   `(${prefix}details->>'status'='succeeded' AND COALESCE(${prefix}cost_usd,(${prefix}details->>'estimateUsd')::float8,0)=0)`;
@@ -1067,7 +1085,7 @@ export function createLedger({
     limit: number | null;
   }) {
     const { rows } = await pool.query(
-      `SELECT u.id,u.source,u.source_id,u.channel,u.status,u.error,u.created_at,
+      `SELECT u.id,u.source,u.source_id,u.channel,u.status,u.error,u.created_at,u.agent_id,
          to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor,
          (SELECT m.id FROM messages m JOIN threads th ON th.id=m.thread_id
            WHERE m.owner_id=$1 AND th.owner_id=$1 AND th.archived_at IS NULL AND m.hidden_at IS NULL
@@ -1113,6 +1131,7 @@ export function createLedger({
     const entries = rows.map((row): TrustEntry => ({
       id: row.id,
       messageId: row.message_id ?? null,
+      agentId: row.agent_id ?? null,
       at: row.created_at.toISOString(),
       ...describe(row),
       channel: String(row.channel).split(':')[0]!,
@@ -1257,7 +1276,7 @@ export function createLedger({
   }
 
   async function read(): Promise<TrustView> {
-    const [summary, daily, background, page, current] = await Promise.all([
+    const [summary, daily, background, page, current, counted] = await Promise.all([
       pool.query(
         `SELECT
            (SELECT count(*) FROM turn_events e JOIN turns u ON u.id=e.turn_id
@@ -1307,8 +1326,29 @@ export function createLedger({
       ),
       entries(),
       limits(),
+      pool.query<{
+        input: number;
+        cache_read: number;
+        cache_write: number;
+        output: number;
+        user_messages: number;
+        assistant_messages: number;
+      }>(
+        `SELECT
+           COALESCE(sum((m.details->>'inputTokens')::float8),0)::float8 AS input,
+           COALESCE(sum((m.details->>'cacheReadTokens')::float8),0)::float8 AS cache_read,
+           COALESCE(sum((m.details->>'cacheWriteTokens')::float8),0)::float8 AS cache_write,
+           COALESCE(sum((m.details->>'outputTokens')::float8),0)::float8 AS output,
+           (SELECT count(*) FROM messages g WHERE g.owner_id=$1 AND g.created_at>=${monthStart}
+             AND g.hidden_at IS NULL AND g.role='user' AND g.sender_kind='owner')::int AS user_messages,
+           (SELECT count(*) FROM messages g WHERE g.owner_id=$1 AND g.created_at>=${monthStart}
+             AND g.hidden_at IS NULL AND g.role='assistant')::int AS assistant_messages
+         FROM model_usage m WHERE m.owner_id=$1 AND m.created_at>=${monthStart}`,
+        [ownerId],
+      ),
     ]);
     const row = summary.rows[0];
+    const count = counted.rows[0]!;
     const elapsed = Math.min(row.days, Math.max(row.elapsed, 0));
     const days: number[] = Array.from({ length: row.today }, () => 0);
     for (const { day, cost } of daily.rows) if (day <= days.length) days[day - 1] = cost ?? 0;
@@ -1347,10 +1387,164 @@ export function createLedger({
         planUsage: row.plan_usage,
         backgroundUsd: background.rows.reduce((sum, item) => sum + item.cost, 0),
         outside: [...outside].map(([kind, costUsd]) => ({ kind, costUsd })),
+        tokens: {
+          input: count.input,
+          cacheRead: count.cache_read,
+          cacheWrite: count.cache_write,
+          output: count.output,
+        },
+        messages: { user: count.user_messages, assistant: count.assistant_messages },
       },
       ...current,
       preparation: await preparationLimit(),
       ...page,
+    };
+  }
+
+  async function periodUsage(input: unknown): Promise<UsagePeriodView> {
+    const { days, agent } = usagePeriodQuery.parse(input);
+    const scope = `WITH bounds AS (
+        SELECT date_trunc('day', now() AT TIME ZONE ${zone}) - ($2::int - 1) * interval '1 day' AS first_day),
+      fallback AS (
+        SELECT id FROM agents WHERE owner_id=$1 AND is_default ORDER BY archived_at NULLS FIRST,created_at LIMIT 1),
+      spent AS (
+        SELECT m.cost_usd,m.details,u.session_id,
+          CASE WHEN m.turn_id IS NULL THEN '${backgroundUsageKey}' ELSE u.source END AS source,
+          CASE WHEN m.turn_id IS NULL THEN NULL ELSE COALESCE(u.agent_id,(SELECT id FROM fallback)) END AS agent_id,
+          COALESCE(NULLIF(m.details->>'provider',''),'other') AS provider,
+          to_char(m.created_at AT TIME ZONE ${zone},'YYYY-MM-DD') AS day
+        FROM model_usage m LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
+        WHERE m.owner_id=$1 AND m.created_at>=((SELECT first_day FROM bounds) AT TIME ZONE ${zone})),
+      chosen AS (SELECT * FROM spent WHERE $3::uuid IS NULL OR agent_id=$3::uuid)`;
+    const values = [ownerId, days, agent ?? null];
+    const [grouped, sessions, summary, messages] = await Promise.all([
+      pool.query<{
+        day: string;
+        provider: string;
+        model: string;
+        agent: string | null;
+        source: string;
+        cost: number;
+        plan: number;
+        input: number;
+        cache_read: number;
+        cache_write: number;
+        output: number;
+      }>(
+        `${scope}
+         SELECT day,provider,COALESCE(NULLIF(details->>'model',''),'') AS model,agent_id::text AS agent,source,
+           COALESCE(sum(cost_usd),0)::float8 AS cost,
+           COALESCE(sum((details->>'estimateUsd')::float8) FILTER (WHERE ${planUsage}),0)::float8 AS plan,
+           COALESCE(sum((details->>'inputTokens')::float8),0)::float8 AS input,
+           COALESCE(sum((details->>'cacheReadTokens')::float8),0)::float8 AS cache_read,
+           COALESCE(sum((details->>'cacheWriteTokens')::float8),0)::float8 AS cache_write,
+           COALESCE(sum((details->>'outputTokens')::float8),0)::float8 AS output
+         FROM chosen GROUP BY 1,2,3,4,5`,
+        values,
+      ),
+      pool.query<{ provider: string | null; sessions: number }>(
+        `${scope}
+         SELECT provider,count(DISTINCT session_id)::int AS sessions FROM chosen
+         GROUP BY GROUPING SETS ((provider),())`,
+        values,
+      ),
+      pool.query<{ start: string; since: Date | null; unpriced: boolean | null }>(
+        `${scope}
+         SELECT to_char((SELECT first_day FROM bounds),'YYYY-MM-DD') AS start,
+           (SELECT min(created_at) FROM model_usage WHERE owner_id=$1) AS since,
+           bool_or(${unpricedUsage()}) AS unpriced
+         FROM chosen`,
+        values,
+      ),
+      pool.query<{ user_messages: number; assistant_messages: number }>(
+        `WITH bounds AS (
+           SELECT date_trunc('day', now() AT TIME ZONE ${zone}) - ($2::int - 1) * interval '1 day' AS first_day),
+         fallback AS (
+           SELECT id FROM agents WHERE owner_id=$1 AND is_default ORDER BY archived_at NULLS FIRST,created_at LIMIT 1)
+         SELECT count(*) FILTER (WHERE g.role='user' AND g.sender_kind='owner')::int AS user_messages,
+           count(*) FILTER (WHERE g.role='assistant')::int AS assistant_messages
+         FROM messages g LEFT JOIN threads th ON th.id=g.thread_id AND th.owner_id=g.owner_id
+         WHERE g.owner_id=$1 AND g.hidden_at IS NULL
+           AND g.created_at>=((SELECT first_day FROM bounds) AT TIME ZONE ${zone})
+           AND ($3::uuid IS NULL OR COALESCE(CASE WHEN g.role='assistant' THEN g.sender_agent_id END,
+             th.agent_id,(SELECT id FROM fallback))=$3::uuid)`,
+        values,
+      ),
+    ]);
+    const head = summary.rows[0]!;
+    const tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+    const groups = {
+      model: new Map<string, UsageGroup>(),
+      agent: new Map<string, UsageGroup>(),
+      source: new Map<string, UsageGroup>(),
+      day: new Map<string, UsageGroup>(),
+    };
+    const providers = new Map<string, UsageGroup>();
+    const daily = new Map<string, Map<string, UsageGroup>>();
+    const add = (map: Map<string, UsageGroup>, key: string, costUsd: number, count: number) => {
+      const group = map.get(key) ?? { key, costUsd: 0, tokens: 0 };
+      group.costUsd += costUsd;
+      group.tokens += count;
+      map.set(key, group);
+    };
+    let costUsd = 0;
+    let planUsd = 0;
+    for (const row of grouped.rows) {
+      const count = row.input + row.cache_read + row.cache_write + row.output;
+      costUsd += row.cost;
+      planUsd += row.plan;
+      tokens.input += row.input;
+      tokens.cacheRead += row.cache_read;
+      tokens.cacheWrite += row.cache_write;
+      tokens.output += row.output;
+      add(groups.model, row.model, row.cost, count);
+      add(groups.agent, row.agent ?? backgroundUsageKey, row.cost, count);
+      add(groups.source, row.source, row.cost, count);
+      add(groups.day, row.day, row.cost, count);
+      add(providers, row.provider, row.cost, count);
+      const day = daily.get(row.day) ?? new Map<string, UsageGroup>();
+      add(day, row.provider, row.cost, count);
+      daily.set(row.day, day);
+    }
+    const sessionsBy = new Map(sessions.rows.map((row) => [row.provider, row.sessions]));
+    const ranked = (map: Map<string, UsageGroup>) =>
+      [...map.values()].sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens);
+    const [year, month, date] = head.start.split('-').map(Number);
+    return {
+      days: days as UsagePeriodView['days'],
+      agentId: agent ?? null,
+      start: head.start,
+      updatedAt: new Date().toISOString(),
+      collectedSince: head.since?.toISOString() ?? null,
+      sessions: sessionsBy.get(null) ?? 0,
+      costUsd,
+      planUsd,
+      unpriced: head.unpriced ?? false,
+      tokens,
+      messages: {
+        user: messages.rows[0]?.user_messages ?? 0,
+        assistant: messages.rows[0]?.assistant_messages ?? 0,
+      },
+      daily: Array.from({ length: days }, (_, index) => {
+        const day = new Date(Date.UTC(year!, month! - 1, date! + index)).toISOString().slice(0, 10);
+        return {
+          day,
+          providers: ranked(daily.get(day) ?? new Map()).map(({ key, ...amount }) => ({
+            provider: key,
+            ...amount,
+          })),
+        };
+      }),
+      providers: ranked(providers).map((group) => ({
+        ...group,
+        sessions: sessionsBy.get(group.key) ?? 0,
+      })),
+      breakdown: {
+        model: ranked(groups.model),
+        agent: ranked(groups.agent),
+        source: ranked(groups.source),
+        day: [...groups.day.values()].sort((a, b) => b.key.localeCompare(a.key)),
+      },
     };
   }
 
@@ -1421,6 +1615,7 @@ export function createLedger({
     });
     app.put('/api/trust/limit', (request) => setLimits(request.body));
     app.get('/api/usage/work', () => workUsage());
+    app.get('/api/usage/summary', (request) => periodUsage(request.query));
   }
 
   async function setLimits(input: unknown, actor: SettingActor = 'owner', shared?: PoolClient) {
@@ -1509,6 +1704,7 @@ export function createLedger({
       run: () => T,
     ) => activeExecution.run(execution, run),
     read,
+    periodUsage,
     within,
     bounds,
     chunk,

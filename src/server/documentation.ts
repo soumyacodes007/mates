@@ -3,9 +3,9 @@ import { basename, join, relative } from 'node:path';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import type { Documentation } from '../ports/agent.ts';
+import { docsUrl } from '../shared/project-links.ts';
 
 const parser = unified().use(remarkParse);
-const site = 'https://nod.n8n.io/docs/';
 const readSize = 8000;
 const stopWords = new Set(
   'a about an and are be can do does for from how i in is it its me my of on or that the this to what when where which why with you your'.split(
@@ -74,12 +74,12 @@ export function createDocumentation(root: string): Documentation {
             !/^import\s/.test(content.slice(node.position!.start.offset!)),
         )?.position!.start.offset ?? content.length;
       const body = content.slice(contentStart);
-      const path = relative(root, file)
-        .replaceAll('\\', '/')
+      const page = relative(root, file).replaceAll('\\', '/');
+      const path = page
         .replace(/\.mdx?$/, '')
         .replace(/(^|\/)index$/, '')
         .replace(/\/$/, '');
-      const url = `${site}${path ? `${path}/` : ''}`;
+      const url = docsUrl(page);
       const headings = nodes.filter((node) => node.type === 'heading');
       const anchors = new Set<string>();
       const starts = [
@@ -193,9 +193,9 @@ export function createDocumentation(root: string): Documentation {
     },
     async read(id, offset = 0) {
       const section = (await index()).sections.find((section) => section.id === id);
-      if (!section) throw new Error(`The Nod documentation section was not found: ${id}`);
+      if (!section) throw new Error(`The Mates documentation section was not found: ${id}`);
       if (!Number.isSafeInteger(offset) || offset < 0 || offset >= section.content.length)
-        throw new Error('The Nod documentation offset is outside this section.');
+        throw new Error('The Mates documentation offset is outside this section.');
       const { title, heading, url, content } = section;
       const end = Math.min(offset + readSize, content.length);
       return {

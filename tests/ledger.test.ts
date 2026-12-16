@@ -579,3 +579,129 @@ test(
     }
   },
 );
+
+test(
+  'usage summary stays inside the owner, the chosen period and the chosen agent',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async (t) => {
+    const schema = `test_usage_period_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    t.after(async () => {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    });
+    await pool.query(`CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text NOT NULL,agent_id uuid,session_id uuid,source text);
+      CREATE TABLE preferences(owner_id text PRIMARY KEY,time_zone text);
+      CREATE TABLE agents(id uuid PRIMARY KEY,owner_id text,is_default boolean,archived_at timestamptz,created_at timestamptz DEFAULT now());
+      CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,agent_id uuid);
+      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text,thread_id uuid,role text,sender_kind text,
+        sender_agent_id uuid,hidden_at timestamptz,created_at timestamptz DEFAULT now());`);
+    await createLedger({ pool, ownerId: 'synthetic-owner' }).initialize();
+    const main = randomUUID();
+    const helper = randomUUID();
+    const otherAgent = randomUUID();
+    await pool.query(
+      `INSERT INTO agents(id,owner_id,is_default) VALUES($1,'synthetic-owner',true),($2,'synthetic-owner',false),($3,'other-owner',true)`,
+      [main, helper, otherAgent],
+    );
+    const turn = async (owner: string, agentId: string | null, source = 'user') => {
+      const id = randomUUID();
+      await pool.query('INSERT INTO turns VALUES($1,$2,$3,$4,$5)', [
+        id,
+        owner,
+        agentId,
+        randomUUID(),
+        source,
+      ]);
+      return id;
+    };
+    const usage = (
+      owner: string,
+      turnId: string | null,
+      cost: number,
+      daysAgo: number,
+      provider = 'anthropic',
+    ) =>
+      pool.query(
+        `INSERT INTO model_usage(id,owner_id,turn_id,cost_usd,created_at,details)
+         VALUES($1,$2,$3,$4,now()-$5::int*interval '1 day',$6::jsonb)`,
+        [
+          randomUUID(),
+          owner,
+          turnId,
+          cost,
+          daysAgo,
+          JSON.stringify({
+            provider,
+            model: `${provider}-synthetic`,
+            status: 'succeeded',
+            inputTokens: 100,
+            outputTokens: 10,
+          }),
+        ],
+      );
+    await usage('synthetic-owner', await turn('synthetic-owner', null), 2, 1);
+    await usage(
+      'synthetic-owner',
+      await turn('synthetic-owner', helper, 'schedule'),
+      3,
+      2,
+      'google',
+    );
+    await usage('synthetic-owner', null, 0.5, 3);
+    await usage('synthetic-owner', await turn('synthetic-owner', helper), 7, 45);
+    await usage('other-owner', await turn('other-owner', otherAgent), 100, 1);
+    const thread = randomUUID();
+    await pool.query("INSERT INTO threads VALUES($1,'synthetic-owner',$2)", [thread, helper]);
+    await pool.query(
+      `INSERT INTO messages(id,owner_id,thread_id,role,sender_kind) VALUES
+        ($1,'synthetic-owner',$3,'user','owner'),($2,'synthetic-owner',$3,'assistant','agent'),
+        ($4,'other-owner',$3,'user','owner')`,
+      [randomUUID(), randomUUID(), thread, randomUUID()],
+    );
+    const ledger = createLedger({ pool, ownerId: 'synthetic-owner' });
+
+    const month = await ledger.periodUsage({ days: '30' });
+    assert.equal(month.daily.length, 30);
+    assert.equal(month.costUsd, 5.5);
+    assert.equal(month.sessions, 2);
+    assert.deepEqual(
+      month.breakdown.agent.map(({ key, costUsd }) => [key, costUsd]),
+      [
+        [helper, 3],
+        [main, 2],
+        ['background', 0.5],
+      ],
+    );
+    assert.deepEqual(
+      month.providers.map(({ key, costUsd }) => [key, costUsd]),
+      [
+        ['google', 3],
+        ['anthropic', 2.5],
+      ],
+    );
+    assert.equal(month.tokens.input, 300);
+    assert.deepEqual(month.messages, { user: 1, assistant: 1 });
+
+    const helperOnly = await ledger.periodUsage({ days: '90', agent: helper });
+    assert.equal(helperOnly.costUsd, 10);
+    assert.deepEqual(helperOnly.breakdown.source.map(({ key }) => key).sort(), [
+      'schedule',
+      'user',
+    ]);
+    assert.deepEqual(helperOnly.messages, { user: 1, assistant: 1 });
+
+    const mainOnly = await ledger.periodUsage({ days: '7', agent: main });
+    assert.equal(mainOnly.costUsd, 2);
+    assert.deepEqual(mainOnly.messages, { user: 0, assistant: 0 });
+
+    await assert.rejects(ledger.periodUsage({ days: '12' }));
+    await assert.rejects(ledger.periodUsage({ days: '30', agent: 'not-an-id' }));
+  },
+);

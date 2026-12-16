@@ -7,6 +7,7 @@ import { refresh } from './events.ts';
 import {
   abortTurns,
   enqueueTurn,
+  lockOpenThread,
   lockThread,
   withTurnLock,
   type SubmitUserMessageResult,
@@ -196,12 +197,13 @@ async function scheduleAuthority(client: PoolClient, turnId: string) {
   return (
     await client.query<{
       authority: OwnerInstructions | null;
+      schedule_id: string;
       scheduled_for: Date;
       time_zone: string;
       title: string;
       kind: string | null;
     }>(
-      `SELECT to_jsonb(r)->'authority' AS authority,r.scheduled_for,r.time_zone,r.title,s.kind
+      `SELECT to_jsonb(r)->'authority' AS authority,r.schedule_id,r.scheduled_for,r.time_zone,r.title,s.kind
      FROM schedule_runs r LEFT JOIN schedules s ON s.id=r.schedule_id AND s.owner_id=r.owner_id
      WHERE r.turn_id=$1 AND r.owner_id=$2`,
       [turnId, ownerId],
@@ -279,6 +281,7 @@ export async function turnOrigin(turnId: string) {
       scheduleInstruction: run?.authority ?? undefined,
       ...(run
         ? {
+            scheduleId: String(run.schedule_id),
             scheduledFor: localTimestamp(run.time_zone, run.scheduled_for),
             timeZone: run.time_zone,
           }
@@ -697,7 +700,7 @@ export async function createApprovals(
             conflict(
               repeatFailure
                 ? `The repeat request check failed${http}: ${failureReason(repeatFailure)} The action did not run again.`
-                : 'The action did not run again because Nod could not verify a new repeat request.',
+                : 'The action did not run again because Mates could not verify a new repeat request.',
             ),
             { notRun: true },
           );
@@ -827,7 +830,7 @@ export async function createApprovals(
     };
     const proposal = await transaction(
       async (client) => {
-        if ((await lockThread(client)).id !== turn.threadId)
+        if (!(await lockOpenThread(client, turn.threadId)))
           throw conflict('This conversation is no longer active.');
         return withTurnLock(turn.turnId, saveProposal, client);
       },

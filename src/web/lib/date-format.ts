@@ -278,7 +278,13 @@ export function isSameDay(
   return dayKey(first, format) === dayKey(second, format);
 }
 
-export function formatDayLabel(value: string | number | Date, format = current, now = new Date()) {
+export function formatDayLabel(
+  value: string | number | Date,
+  format = current,
+  now = new Date(),
+  width: 'long' | 'short' = 'long',
+  weekdays = true,
+) {
   const days = Math.round(
     (Date.parse(dayKey(now, format)) - Date.parse(dayKey(value, format))) / 86_400_000,
   );
@@ -287,11 +293,11 @@ export function formatDayLabel(value: string | number | Date, format = current, 
       new Intl.RelativeTimeFormat(format.locale, { numeric: 'auto' }).format(-days, 'day'),
       format.locale,
     );
-  if (days > 1 && days < 7)
-    return capitalized(formatter(format, { weekday: 'long' }).format(date(value)), format.locale);
+  if (weekdays && days > 1 && days < 7)
+    return capitalized(formatter(format, { weekday: width }).format(date(value)), format.locale);
   return formatter(format, {
     day: 'numeric',
-    month: 'long',
+    month: width,
     ...(sameYear(value, format, now) ? {} : { year: 'numeric' }),
   }).format(date(value));
 }

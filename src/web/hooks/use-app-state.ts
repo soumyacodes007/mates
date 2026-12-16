@@ -179,6 +179,7 @@ export function useAppState(accountId?: string) {
             pageDataCache.revalidateActive();
             void refresh();
           }
+          if (data.type === 'queue_updated') pageDataCache.revalidateActive('/api/agents');
           if (
             data.type === 'delta' &&
             typeof data.threadId === 'string' &&

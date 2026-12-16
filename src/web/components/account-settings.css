@@ -2,6 +2,7 @@
   display: none;
 }
 .settings-page {
+  --muted-foreground: var(--nav-muted);
   position: fixed;
   inset: var(--desktop-titlebar-height, 0px) 0 0;
   z-index: 30;
@@ -982,7 +983,6 @@
 .account-settings-body .memory-bar {
   margin-bottom: 24px;
 }
-.settings-preview-note,
 .settings-group-note {
   margin: 0;
   color: var(--muted-foreground);
@@ -1026,13 +1026,6 @@
   font-family: inherit;
   font-size: 12px;
 }
-.settings-value {
-  color: var(--foreground);
-  font-size: 14px;
-}
-.settings-value.is-positive {
-  color: var(--success);
-}
 .setting-row .settings-row-remove {
   width: 32px;
   height: 32px;
@@ -1062,29 +1055,51 @@
 .setting-row .settings-accent-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent-soft) 80%, var(--accent));
 }
-.settings-invite-link {
+.phone-status {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.phone-status-off {
+  color: var(--warning);
+}
+.phone-numbers-input {
+  width: 240px;
+}
+.phone-numbers-actions {
   display: flex;
-  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin-top: 10px;
-  padding: 6px 6px 6px 12px;
-  border-radius: 8px;
-  background: var(--surface);
+  padding-top: 8px;
 }
-.settings-invite-link > span {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 13px;
+.menu-select {
+  position: relative;
 }
-.settings-invite-link .button {
-  min-height: 28px;
-  gap: 6px;
+.menu-select > select,
+.appearance-color > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
 }
-.settings-dock-agents {
+.menu-select[data-disabled] {
+  opacity: 0.6;
+}
+.appearance-color {
+  position: relative;
   display: inline-flex;
-  gap: 2px;
+  flex: none;
 }
-.settings-dock-agents img {
-  border-radius: 50%;
+.appearance-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.approval-rules .setting-row-title {
+  font-weight: 400;
+}
+.approval-rules .setting-row {
+  padding-block: 12px;
 }

@@ -13,7 +13,8 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
-import { messageTooLongError } from '../shared/message-limits.ts';
+import { refuseCodeForAgents } from './mailbox.ts';
+import { messageTextLimit, messageTooLongError } from '../shared/message-limits.ts';
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { pool } from './db.ts';
@@ -42,6 +43,10 @@ import {
   stopSignal,
   messageIntakeSignal,
   stopThread,
+  cancelQueuedMessage,
+  editQueuedMessage,
+  moveQueuedMessage,
+  sendQueuedMessageNow,
   submitUserMessage,
 } from './thread.ts';
 import { reactionReplySql } from './turn-chain.ts';
@@ -57,6 +62,7 @@ import type {
   ApprovalState,
   Configuration,
   Message,
+  FileSearchHit,
   MessageHistoryPage,
   MessageReaction,
   Turn,
@@ -67,7 +73,7 @@ import { registerAnalyticsRoutes, snapshotAnalytics, type CaptureAnalytics } fro
 import { messagePreview } from './message-preview.ts';
 import { validateRequestText } from './request-text.ts';
 
-const messageFields = `m.id,m.role,m.text,CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
+const messageFields = `m.id,m.role,m.text,m.sender_kind AS "senderKind",m.sender_agent_id AS "senderAgentId",m.channel_task_id AS "channelTaskId",CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
  (m.role='user' AND (m.approval_answer IS NOT NULL OR (m.question_answer IS NOT NULL AND m.text<>'' AND jsonb_array_length(m.attachments)=0))) AS "cardAnswer",
  CASE WHEN m.role='assistant' AND m.answer_choices IS NOT NULL THEN (SELECT json_build_object('answer',a.question_answer,'text',a.text) FROM messages a
    WHERE a.reply_to_message_id=m.id AND a.owner_id=m.owner_id AND a.role='user' AND a.question_answer IS NOT NULL AND a.text<>'' AND jsonb_array_length(a.attachments)=0 ORDER BY a.created_at,a.id LIMIT 1) END AS "choiceAnswer",
@@ -226,6 +232,15 @@ export interface AppDependencies {
   taskLedger?: () => Promise<import('../shared/contracts.ts').Task[]>;
   activity?: () => Promise<Activity[]>;
   planningTasks?: () => string | undefined;
+  resolveTargetThread?: (input: {
+    threadId?: string;
+    agentId?: string;
+    channelId?: string;
+  }) => Promise<{ threadId: string; agentId?: string; channelId?: string }>;
+  postChannelMessage?: (
+    channelId: string,
+    text: string,
+  ) => Promise<{ threadId: string; messageId: string; tasks: Array<{ id: string }> }>;
   rateLimit?: boolean;
 }
 
@@ -357,6 +372,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       return { running: result.rows };
     });
   const turnFields = `u.id,u.status,u.source,u.error,u.created_at AS "createdAt",u.finished_at AS "finishedAt",
+    (SELECT count(*)::int FROM turn_events e WHERE e.turn_id=u.id AND e.type='step') AS steps,
     CASE WHEN ${activeHandoffSql}
       THEN (SELECT m.id FROM messages m WHERE m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='assistant' ORDER BY m.created_at DESC,m.id DESC LIMIT 1) END AS "handoffMessageId"`;
   async function messageTurns(threadId: string, ids: string[]): Promise<Turn[]> {
@@ -454,14 +470,16 @@ export async function createApp(dependencies: AppDependencies = {}) {
     const { q } = z.object({ q: z.string().trim().min(1).max(200) }).parse(request.query);
     const thread = await activeThread(pool);
     const { rows } = await pool.query(
-      `SELECT ${messageFields},ts_headline('english',m.text,websearch_to_tsquery('english',$3),'StartSel="", StopSel="", MaxWords=35, MinWords=15, ShortWord=0') AS snippet
+      `SELECT ${messageFields},CASE WHEN searched.id=$2 THEN NULL ELSE searched.agent_id END AS "searchAgentId",ts_headline('english',m.text,websearch_to_tsquery('english',$3),'StartSel="", StopSel="", MaxWords=35, MinWords=15, ShortWord=0') AS snippet
        FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL
        LEFT JOIN LATERAL (
          SELECT jsonb_path_query_array(m.presentation,'strict $.** ? (@.type() == "object").keyvalue() ? (@.key != "version" && @.key != "type" && @.key != "id" && @.key != "artifactId" && @.key != "sectionId" && @.key != "from" && @.key != "to" && @.key != "chart").value ? (@.type() == "string" || @.type() == "number")')
            || jsonb_path_query_array(m.presentation,'strict $.** ? (@.type() == "array")[*] ? (@.type() == "string" || @.type() == "number")') AS content
          WHERE m.role='assistant' AND m.presentation->>'version'='1'
        ) visual ON true
-       WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatMessageSql} AND (
+       JOIN threads searched ON searched.id=m.thread_id AND searched.owner_id=m.owner_id AND searched.archived_at IS NULL
+         AND (searched.id=$2 OR searched.kind='agent_dm')
+       WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND ${chatMessageSql} AND (
          to_tsvector('english',m.text) @@ websearch_to_tsquery('english',$3) OR strpos(lower(m.text),lower($3))>0
          OR jsonb_to_tsvector('english',visual.content,'["string","numeric"]') @@ websearch_to_tsquery('english',$3)
          OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(visual.content) value WHERE strpos(lower(value),lower($3))>0)
@@ -488,8 +506,36 @@ export async function createApp(dependencies: AppDependencies = {}) {
     const messages = await messageViews(rows);
     return messages.map((message, index) => ({
       ...message,
+      agentId: (rows[index].searchAgentId as string | null) ?? null,
       snippet: visualSnippets.get(message.id) ?? (rows[index].snippet as string),
     }));
+  });
+  app.get('/api/files/search', async (request): Promise<FileSearchHit[]> => {
+    const { q } = z.object({ q: z.string().trim().min(1).max(200) }).parse(request.query);
+    const thread = await activeThread(pool);
+    const { rows } = await pool.query(
+      `SELECT DISTINCT ON (f.id) f.id,f.name,f.mime_type,f.size,m.id AS "messageId",m.created_at AS "createdAt",
+         CASE WHEN searched.id=$2 THEN NULL ELSE searched.agent_id END AS "agentId"
+       FROM messages m
+       JOIN threads searched ON searched.id=m.thread_id AND searched.owner_id=m.owner_id AND searched.archived_at IS NULL
+         AND (searched.id=$2 OR searched.kind='agent_dm')
+       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.attachments)='array' THEN m.attachments ELSE '[]'::jsonb END) item(value)
+       JOIN artifacts f ON f.id::text=item.value->>'id' AND f.owner_id=m.owner_id AND f.deleting_at IS NULL
+       WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND ${chatMessageSql}
+         AND COALESCE(item.value->>'source','') NOT LIKE 'sticker%'
+         AND strpos(lower(f.name),lower($3))>0
+       ORDER BY f.id,m.created_at DESC`,
+      [ownerId, thread.id, q],
+    );
+    return rows
+      .map((row) => ({
+        ...artifactView(row),
+        messageId: row.messageId as string,
+        agentId: (row.agentId as string | null) ?? null,
+        createdAt: (row.createdAt as Date).toISOString(),
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 20);
   });
   app.get('/api/messages/around/:id', async (request) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
@@ -513,20 +559,38 @@ export async function createApp(dependencies: AppDependencies = {}) {
         before: z.iso.datetime({ offset: true }).optional(),
         beforeId: z.uuid().optional(),
         threadId: z.uuid().optional(),
+        agentId: z.uuid().optional(),
+        channelId: z.uuid().optional(),
       })
       .parse(request.query);
-    const thread = await activeThread(pool);
-    if (query.threadId !== undefined && query.threadId !== thread.id)
-      throw Object.assign(
-        new Error('This conversation has been reset. Reload it before continuing.'),
-        { statusCode: 409 },
+    let targetThreadId: string;
+    if ((query.agentId || query.channelId) && dependencies.resolveTargetThread) {
+      const resolved = await dependencies.resolveTargetThread({
+        threadId: query.threadId,
+        agentId: query.agentId,
+        channelId: query.channelId,
+      });
+      targetThreadId = resolved.threadId;
+    } else if (query.threadId) {
+      const found = await pool.query<{ id: string }>(
+        'SELECT id FROM threads WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',
+        [query.threadId, ownerId],
       );
+      if (!found.rows[0])
+        throw Object.assign(
+          new Error('This conversation has been reset. Reload it before continuing.'),
+          { statusCode: 409 },
+        );
+      targetThreadId = found.rows[0].id;
+    } else {
+      targetThreadId = (await activeThread(pool)).id;
+    }
     const rows = await pool.query(
       `SELECT ${messageFields} FROM messages m
       LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL
       WHERE m.owner_id=$1 AND m.thread_id=$4 AND m.hidden_at IS NULL AND m.created_at>=COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$4 AND owner_id=$1),'-infinity') AND ${chatMessageSql} AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',m.created_at) < $2 OR (date_trunc('milliseconds',m.created_at) = $2 AND $3::uuid IS NOT NULL AND m.id < $3))
       ORDER BY date_trunc('milliseconds',m.created_at) DESC,m.id DESC LIMIT 61`,
-      [ownerId, query.before ?? null, query.beforeId ?? null, thread.id],
+      [ownerId, query.before ?? null, query.beforeId ?? null, targetThreadId],
     );
     const page = rows.rows.slice(0, 60);
     return {
@@ -632,6 +696,21 @@ export async function createApp(dependencies: AppDependencies = {}) {
     );
     if (result.rowCount !== input.attachmentIds.length)
       throw Object.assign(new Error('An attachment is unavailable.'), { statusCode: 400 });
+    if (input.channelId && dependencies.postChannelMessage) {
+      const posted = await dependencies.postChannelMessage(input.channelId, input.text);
+      return {
+        threadId: posted.threadId,
+        turnId: posted.tasks[0]?.id ?? randomUUID(),
+        messageId: posted.messageId,
+      };
+    }
+    const target =
+      input.agentId && dependencies.resolveTargetThread
+        ? await dependencies.resolveTargetThread({
+            threadId: input.threadId,
+            agentId: input.agentId,
+          })
+        : { threadId: input.threadId, agentId: input.agentId };
     const submitted = await (dependencies.submitMessage ?? submitUserMessage)(
       input.text,
       input.attachmentIds.map((id) =>
@@ -643,7 +722,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
         replyToMessageId: input.replyToMessageId,
         replyQuote: input.replyQuote,
         seenMessageId: input.seenMessageId,
-        threadId: input.threadId,
+        threadId: target.threadId,
+        agentId: target.agentId,
         chatClearedAt: input.chatClearedAt,
         clientMessageId,
         questionAnswer: input.questionAnswer,
@@ -656,6 +736,27 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ...(input.displayText !== undefined ? { displayText: input.displayText } : {}),
     };
   });
+  app.delete<{ Params: { id: string } }>('/api/turns/:id/queued', (request) =>
+    cancelQueuedMessage(z.uuid().parse(request.params.id)),
+  );
+  app.patch<{ Params: { id: string } }>('/api/turns/:id/queued', (request) => {
+    const { text } = z
+      .object({ text: z.string().trim().min(1).max(messageTextLimit) })
+      .strict()
+      .parse(request.body);
+    refuseCodeForAgents(text);
+    return editQueuedMessage(z.uuid().parse(request.params.id), text);
+  });
+  app.post<{ Params: { id: string } }>('/api/turns/:id/queued/move', (request) => {
+    const { index } = z
+      .object({ index: z.number().int().min(0).max(1000) })
+      .strict()
+      .parse(request.body);
+    return moveQueuedMessage(z.uuid().parse(request.params.id), index);
+  });
+  app.post<{ Params: { id: string } }>('/api/turns/:id/queued/now', (request) =>
+    audioMessages.pause(() => sendQueuedMessageNow(z.uuid().parse(request.params.id))),
+  );
   app.post('/api/thread/stop', () => {
     const capture = snapshotAnalytics(dependencies.analytics);
     return audioMessages.pause(async () => {
@@ -690,7 +791,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
                 }
               : event.type === 'trace' && event.ownerId === ownerId
                 ? { type: 'trace', turnId: event.turnId }
-                : undefined;
+                : event.type === 'queue_updated' && event.ownerId === ownerId
+                  ? { type: 'queue_updated', agentId: event.agentId }
+                  : event.type === 'task_updated' && event.ownerId === ownerId
+                    ? { type: 'task_updated', channelId: event.channelId, taskId: event.taskId }
+                    : event.type === 'attention_changed' && event.ownerId === ownerId
+                      ? { type: 'attention_changed' }
+                      : undefined;
       if (payload && !reply.raw.destroyed) reply.raw.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
     send({ type: 'refresh' });
@@ -804,7 +911,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     );
     return latest.rows[0]?.handoff_browser_id as string | undefined;
   }
-  const handoffClosed = 'The browser opens here when Nod hands it to you.';
+  const handoffClosed = 'The browser opens here when Mates hands it to you.';
   async function readBrowserScreen(reply: FastifyReply) {
     const thread = await activeThread(pool);
     const browserId = (await readCurrentBrowser())?.browserId ?? thread.id;
@@ -885,7 +992,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         return reply.code(409).send({
           error: timedOut
             ? 'The browser view did not start. Try opening it again.'
-            : "Nod's browser is not showing a page.",
+            : "Mates' browser is not showing a page.",
         });
       if ((await handoffBrowser(turnId)) !== browserId)
         return reply.code(423).send({ error: handoffClosed });

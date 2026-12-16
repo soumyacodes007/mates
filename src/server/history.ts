@@ -2,7 +2,32 @@ import { z } from 'zod';
 import type { Pool } from 'pg';
 import { withdrawnSql } from './turn-chain.ts';
 export function activeThreadSql(alias = 'm') {
-  return `${alias}.thread_id=(SELECT th.id FROM threads th WHERE th.owner_id=${alias}.owner_id AND th.archived_at IS NULL)`;
+  return `${alias}.thread_id=(SELECT th.id FROM threads th WHERE th.owner_id=${alias}.owner_id AND th.archived_at IS NULL AND th.kind='primary')`;
+}
+
+function scopedThreadSql(alias: string, scope: 'primary' | 'self' | 'workspace', agentId?: string) {
+  if (scope === 'primary') return activeThreadSql(alias);
+  if (scope === 'workspace') {
+    return `${alias}.thread_id IN (
+      SELECT th.id FROM threads th
+      LEFT JOIN agents ag ON ag.id=th.agent_id AND ag.owner_id=th.owner_id
+      LEFT JOIN agent_channels ch ON ch.id=th.agent_channel_id AND ch.owner_id=th.owner_id
+      WHERE th.owner_id=${alias}.owner_id AND th.archived_at IS NULL
+        AND COALESCE(ag.memory_scope,'shared_and_self')<>'isolated'
+        AND COALESCE(ch.isolated,false)=false
+    )`;
+  }
+  const safeAgent = z.uuid().parse(agentId);
+  return `${alias}.thread_id IN (
+    SELECT th.id FROM threads th
+    WHERE th.owner_id=${alias}.owner_id AND th.archived_at IS NULL
+      AND (
+        th.agent_id='${safeAgent}'::uuid
+        OR th.agent_channel_id IN (
+          SELECT cm.channel_id FROM agent_channel_members cm WHERE cm.agent_id='${safeAgent}'::uuid
+        )
+      )
+  )`;
 }
 
 const inputSchema = z
@@ -14,6 +39,7 @@ const inputSchema = z
     to: z.iso.date().optional(),
     around: z.uuid().optional(),
     order: z.enum(['relevance', 'newest']).default('relevance'),
+    scope: z.enum(['self', 'workspace']).optional(),
   })
   .refine((input) => input.query || input.around || input.from || input.to, {
     message: 'Search with query, from or to, or read around a result id.',
@@ -35,28 +61,42 @@ export function createHistorySearch({
   pool,
   ownerId,
   standing = false,
+  agentId,
 }: {
   pool: Pick<Pool, 'query'>;
   ownerId: string;
   standing?: boolean;
+  agentId?: string;
 }) {
   const kept = (alias: string) =>
     standing ? ` AND NOT (${alias}.role='user' AND ${withdrawnSql(alias)})` : '';
   return async function search(raw: unknown) {
-    const { query, before, cursor, from, to, around, order } = inputSchema.parse(raw);
+    const {
+      query,
+      before,
+      cursor,
+      from,
+      to,
+      around,
+      order,
+      scope: requestedScope,
+    } = inputSchema.parse(raw);
+    const effectiveScope: 'primary' | 'self' | 'workspace' =
+      requestedScope === 'workspace' ? 'workspace' : agentId ? 'self' : 'primary';
+    const threadFilter = (alias: string) => scopedThreadSql(alias, effectiveScope, agentId);
     if (around) {
       const { rows } = await pool.query<HistoryMessage>(
         `WITH target AS (
-           SELECT m.created_at,m.id FROM messages m WHERE m.id=$2 AND m.owner_id=$1 AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
+           SELECT m.created_at,m.id,m.thread_id FROM messages m WHERE m.id=$2 AND m.owner_id=$1 AND m.hidden_at IS NULL AND ${threadFilter('m')}
            UNION ALL
-           (SELECT m.created_at,m.id FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id AND m.thread_id=u.thread_id
-            WHERE u.id=$2 AND u.owner_id=$1 AND ${activeThreadSql('u')} AND m.hidden_at IS NULL
+           (SELECT m.created_at,m.id,m.thread_id FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id AND m.thread_id=u.thread_id
+            WHERE u.id=$2 AND u.owner_id=$1 AND ${threadFilter('u')} AND m.hidden_at IS NULL
             ORDER BY m.created_at,m.id LIMIT 1)),
-         hit AS (SELECT created_at,id FROM target LIMIT 1),
+         hit AS (SELECT created_at,id,thread_id FROM target LIMIT 1),
          nearby AS (
-           (SELECT m.* FROM messages m,hit WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND ${activeThreadSql('m')} AND (m.created_at,m.id)<(hit.created_at,hit.id) ORDER BY m.created_at DESC,m.id DESC LIMIT 5)
+           (SELECT m.* FROM messages m,hit WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND m.thread_id=hit.thread_id AND (m.created_at,m.id)<(hit.created_at,hit.id) ORDER BY m.created_at DESC,m.id DESC LIMIT 5)
            UNION ALL (SELECT m.* FROM messages m,hit WHERE m.id=hit.id)
-           UNION ALL (SELECT m.* FROM messages m,hit WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND ${activeThreadSql('m')} AND (m.created_at,m.id)>(hit.created_at,hit.id) ORDER BY m.created_at,m.id LIMIT 5))
+           UNION ALL (SELECT m.* FROM messages m,hit WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND m.thread_id=hit.thread_id AND (m.created_at,m.id)>(hit.created_at,hit.id) ORDER BY m.created_at,m.id LIMIT 5))
          SELECT id,role,CASE WHEN id=(SELECT id FROM hit) THEN text ELSE left(text,6000) END AS text,
            id<>(SELECT id FROM hit) AND length(text)>6000 AS shortened,turn_id,created_at FROM nearby ORDER BY created_at,id`,
         [ownerId, around],
@@ -67,8 +107,8 @@ export function createHistorySearch({
     const boundary = before
       ? (
           await pool.query<{ at: Date }>(
-            `SELECT m.created_at AS at FROM messages m WHERE m.id=$2 AND m.owner_id=$1 AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-           UNION ALL SELECT u.created_at FROM turns u WHERE u.id=$2 AND u.owner_id=$1 AND ${activeThreadSql('u')} LIMIT 1`,
+            `SELECT m.created_at AS at FROM messages m WHERE m.id=$2 AND m.owner_id=$1 AND m.hidden_at IS NULL AND ${threadFilter('m')}
+           UNION ALL SELECT u.created_at FROM turns u WHERE u.id=$2 AND u.owner_id=$1 AND ${threadFilter('u')} LIMIT 1`,
             [ownerId, before],
           )
         ).rows[0]
@@ -77,7 +117,7 @@ export function createHistorySearch({
     const terms = `WITH terms AS (SELECT replace(plainto_tsquery('english',coalesce($2,''))::text,'&','|')::tsquery AS q,
       coalesce((SELECT time_zone FROM preferences WHERE owner_id=$1),'UTC') AS zone)`;
     const scope = (alias: string) =>
-      `${alias}.owner_id=$1 AND ${activeThreadSql(alias)}
+      `${alias}.owner_id=$1 AND ${threadFilter(alias)}
        AND ($3::timestamptz IS NULL OR (${alias}.created_at,${alias}.id)<($3,$4::uuid))
        AND ($5::date IS NULL OR (${alias}.created_at AT TIME ZONE terms.zone)::date>=$5)
        AND ($6::date IS NULL OR (${alias}.created_at AT TIME ZONE terms.zone)::date<=$6)`;
@@ -132,7 +172,7 @@ export function createHistorySearch({
       `WITH terms AS (SELECT replace(plainto_tsquery('english',coalesce($4,''))::text,'&','|')::tsquery AS q),
        thread AS (
          SELECT m.id,m.owner_id,m.role,m.text,m.turn_id,m.created_at,row_number() OVER (ORDER BY m.created_at,m.id) AS n
-         FROM messages m WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND ${activeThreadSql('m')}),
+         FROM messages m WHERE m.owner_id=$1 AND m.hidden_at IS NULL AND ${threadFilter('m')}),
        picked AS (SELECT t.n,ids.place,t.id FROM unnest($2::uuid[]) WITH ORDINALITY ids(id,place) JOIN thread t ON t.id=ids.id),
        shown AS (
          SELECT t.*,bool_or(p.id=t.id) AS match,min(p.place) AS place FROM thread t

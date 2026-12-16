@@ -29,6 +29,7 @@ import type { QuestionAnswer } from '../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../shared/integrations';
 import { moreIdeasLine } from '../../shared/sender-apps';
 import { presentationText } from '../../shared/presentation';
+import { messageTextLimit } from '../../shared/message-limits';
 import { classifyVerificationReply, securityCodeIn } from '../../shared/verification-code';
 import { ChatTools } from '../components/chat-tools';
 import { ServiceLogo } from '../components/service-logo';
@@ -44,6 +45,7 @@ import { Button, Notice } from '../components/ui';
 import type { ModelSelection } from '../../shared/models';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { usePageData } from '../hooks/use-page-data';
+import { LineIcon } from '../components/line-icons';
 import { api, apiResponse, ApiError, errorMessage, post } from '../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../lib/analytics';
 import {
@@ -125,7 +127,7 @@ function Welcome() {
   return (
     <div className="welcome">
       <img src="/bots/orbkin-46.png" alt="" width={46} height={46} />
-      <h2>Nod is ready.</h2>
+      <h2>Mates is ready.</h2>
       <p>Ask, then watch it work.</p>
     </div>
   );
@@ -300,7 +302,7 @@ function TaskCards({
   return (
     <article
       className={`message message-assistant${grouped ? ' message-grouped' : ''}`}
-      aria-label="Nod"
+      aria-label="Mates"
       data-message-id={id}
       tabIndex={-1}
     >
@@ -338,7 +340,9 @@ export function Chat({
   onReturnToMemory,
   turnTraces = false,
   onReset,
+  agentName,
 }: {
+  agentName?: string;
   turnTraces?: boolean;
   onReset?(threadId: string): Promise<unknown>;
   ownerId: string;
@@ -946,8 +950,17 @@ export function Chat({
       return target ? [[target.id, request.kind] as const] : [];
     }),
   );
+  const queuedTurnIds = state.turns.some((turn) => turn.status === 'running')
+    ? state.turns
+        .filter((turn) => turn.status === 'queued' && turn.source === 'user')
+        .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+        .map((turn) => turn.id)
+    : [];
+  const queuedMessages = queuedTurnIds.flatMap((turnId) =>
+    allMessages.filter((message) => message.role === 'user' && message.turnId === turnId),
+  );
   const displayMessages: Message[] = [
-    ...allMessages.filter((message) => !message.cardAnswer),
+    ...allMessages.filter((message) => !message.cardAnswer && !queuedMessages.includes(message)),
     ...streamEntries.map(([id, value]): Message => {
       if (!streamTimes.current.has(id)) streamTimes.current.set(id, new Date().toISOString());
       return {
@@ -969,6 +982,20 @@ export function Chat({
           ...collapseScreenshotMessages(displayMessages.slice(unreadIndex)),
         ]
       : collapseScreenshotMessages(displayMessages);
+  const turnSteps = new Map<string, string>();
+  for (const turn of state.turns) {
+    if (!turn.steps || !turn.finishedAt) continue;
+    const last = visibleMessages.findLast(
+      (message) => message.turnId === turn.id && message.role === 'assistant' && message.text,
+    );
+    if (!last) continue;
+    const seconds = Math.max(
+      1,
+      Math.round((Date.parse(turn.finishedAt) - Date.parse(turn.createdAt)) / 1000),
+    );
+    const took = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+    turnSteps.set(last.id, `${turn.steps} ${turn.steps === 1 ? 'step' : 'steps'} · ${took}`);
+  }
   const fileKey = visibleMessages
     .map(
       (message) =>
@@ -2352,16 +2379,16 @@ export function Chat({
             >
               {visibleMessages.map((message, index) => (
                 <Fragment key={message.streamId ?? message.id}>
-                  {(!index ||
+                  {index > 0 &&
                     !isSameDay(
                       visibleMessages[index - 1].createdAt,
                       message.createdAt,
                       dateFormat,
-                    )) && (
-                    <div className="day-divider">
-                      <span>{formatDayLabel(message.createdAt, dateFormat)}</span>
-                    </div>
-                  )}
+                    ) && (
+                      <div className="day-divider">
+                        <span>{formatDayLabel(message.createdAt, dateFormat)}</span>
+                      </div>
+                    )}
                   {message.id === unreadBoundary && (
                     <div
                       className="unread-divider"
@@ -2404,6 +2431,14 @@ export function Chat({
                   ) : (
                     <MessageBubble
                       message={message}
+                      steps={
+                        turnSteps.has(message.id)
+                          ? {
+                              label: turnSteps.get(message.id)!,
+                              onOpen: turnTraces ? () => toggleTrace(true) : undefined,
+                            }
+                          : undefined
+                      }
                       work={startedTask(message) ? undefined : workOf(message)}
                       task={chipOf(message)}
                       onStopTask={
@@ -2716,7 +2751,7 @@ export function Chat({
           {spendingPaused && trust?.limit && (
             <Notice kind="info">
               You reached your {money(trust.limit.monthlyUsd)} monthly spending limit. Raise or
-              remove it in <a href="/usage">Usage</a>, or ask Nod here.
+              remove it in <a href="/usage">Usage</a>, or ask Mates here.
             </Notice>
           )}
           <div
@@ -2724,7 +2759,9 @@ export function Chat({
               unreadPositioned.current = currentUnreadVisit.current;
             }}
           >
+            {queuedMessages.length > 0 && <QueuedMessages messages={queuedMessages} />}
             <Composer
+              recipient={agentName}
               key={`${ownerId}.${threadId}`}
               active={visible}
               ref={composer}
@@ -2776,5 +2813,154 @@ export function Chat({
         </div>
       </ArtifactWorkspace>
     </PrivateEntryWorkspace>
+  );
+}
+
+function QueuedMessages({ messages }: { messages: Message[] }) {
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const act = async (message: Message, path: string, method: string, body?: unknown) => {
+    if (busy) return false;
+    setError('');
+    setBusy(true);
+    try {
+      await api(`/api/turns/${message.turnId}/${path}`, {
+        method,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return true;
+    } catch (cause) {
+      setError(errorMessage(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const move = (message: Message, index: number) => act(message, 'queued/move', 'POST', { index });
+  const editable = (message: Message) =>
+    !message.choiceAnswer && !message.cardAnswer && message.audioCaption === undefined;
+  return (
+    <section className="preview-queue chat-queue" aria-label="Message queue">
+      <ol>
+        {messages.map((message, index) => {
+          const text = message.displayText ?? message.text;
+          const current = editing?.id === message.id ? editing : null;
+          return (
+            <li
+              key={message.id}
+              draggable={!current && messages.length > 1}
+              data-over={over === message.id || undefined}
+              onDragStart={(event) => {
+                event.dataTransfer.setData('application/x-mates-chat-queue', message.id);
+                event.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes('application/x-mates-chat-queue')) return;
+                event.preventDefault();
+                setOver(message.id);
+              }}
+              onDragLeave={() => setOver(null)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setOver(null);
+                const dragged = messages.find(
+                  (item) =>
+                    item.id === event.dataTransfer.getData('application/x-mates-chat-queue'),
+                );
+                if (dragged && dragged.id !== message.id) void move(dragged, index);
+              }}
+            >
+              <span className="agent-queue-grip" aria-hidden="true">
+                <LineIcon name="grip" size={15} strokeWidth={2} />
+              </span>
+              {current ? (
+                <form
+                  className="agent-queue-edit"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const value = current.draft.trim();
+                    if (!value) return;
+                    void act(message, 'queued', 'PATCH', { text: value }).then((saved) => {
+                      if (saved) setEditing(null);
+                    });
+                  }}
+                >
+                  <span className="preview-queue-chip">Editing</span>
+                  <input
+                    aria-label={`Edit queued message ${index + 1}`}
+                    value={current.draft}
+                    maxLength={messageTextLimit}
+                    autoFocus
+                    disabled={busy}
+                    onChange={(event) => setEditing({ id: message.id, draft: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Escape') return;
+                      event.stopPropagation();
+                      setEditing(null);
+                    }}
+                  />
+                </form>
+              ) : (
+                <span className="preview-queue-text">{text}</span>
+              )}
+              <span className="preview-queue-actions">
+                {index > 0 && (
+                  <Tooltip content="Steer: Mates reads it after its current step">
+                    <button
+                      type="button"
+                      className="topbar-button"
+                      aria-label={`Steer queued message ${index + 1}`}
+                      disabled={busy}
+                      onClick={() => void move(message, 0)}
+                    >
+                      <LineIcon name="steer" size={16} />
+                    </button>
+                  </Tooltip>
+                )}
+                <Tooltip content="Stop and send now">
+                  <button
+                    type="button"
+                    className="topbar-button"
+                    aria-label={`Stop the agent and send queued message ${index + 1} now`}
+                    disabled={busy}
+                    onClick={() => void act(message, 'queued/now', 'POST')}
+                  >
+                    <LineIcon name="arrowup" size={16} />
+                  </button>
+                </Tooltip>
+                {editable(message) && (
+                  <button
+                    type="button"
+                    className="topbar-button"
+                    aria-label="Edit message"
+                    aria-pressed={Boolean(current)}
+                    disabled={busy}
+                    onClick={() => setEditing(current ? null : { id: message.id, draft: text })}
+                  >
+                    <LineIcon name="edit" size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="topbar-button"
+                  aria-label="Delete message"
+                  disabled={busy}
+                  onClick={() => void act(message, 'queued', 'DELETE')}
+                >
+                  <LineIcon name="trash" size={16} />
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {error && (
+        <p className="agent-queue-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }

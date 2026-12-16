@@ -226,7 +226,34 @@ export function createLearnedSkills(options: {
     remembered('forget', 'owner');
   }
 
-  return { learn, read, index, change, forget };
+  async function promoteToShared(name: string, targetMemory: MemoryService) {
+    const target = skillName.parse(name);
+    const source = (await memory.load()).skills.find((item) => item.name === target);
+    if (!source) fail('This skill is no longer in memory.', 404);
+    if (unsafe(source.description, source.body))
+      fail('Passwords, codes, card numbers and keys can’t be saved in a skill.');
+    await targetMemory.edit(
+      (tree) => {
+        const now = new Date().toISOString();
+        const existing = tree.skills.find((item) => item.name === target);
+        const promoted: Skill = {
+          name: source.name,
+          description: source.description,
+          body: source.body,
+          learned: existing?.learned ?? source.learned,
+          updated: now,
+          edited: now,
+        };
+        if (existing) Object.assign(existing, promoted);
+        else tree.skills.push(promoted);
+        makeRoom(tree, existing ?? promoted);
+      },
+      { allowDisabled: true },
+    );
+    remembered('save', 'owner');
+  }
+
+  return { learn, read, index, change, forget, promoteToShared };
 }
 
 export type LearnedSkills = ReturnType<typeof createLearnedSkills>;

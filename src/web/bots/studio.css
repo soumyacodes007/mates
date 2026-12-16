@@ -19,7 +19,9 @@ body,
 .studio-root {
   min-height: 100vh;
   font-family: var(--font-body);
-  transition: background-color 180ms ease, color 180ms ease;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
   display: flex;
   flex-direction: column;
 }
@@ -125,7 +127,9 @@ body,
   color: var(--text);
   cursor: pointer;
   box-shadow: var(--shadow);
-  transition: transform 140ms ease, border-color 140ms ease;
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease;
 }
 
 .header-btn:hover {
@@ -188,7 +192,9 @@ body,
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .tab-pill.is-active {
@@ -251,7 +257,10 @@ body,
   background: transparent;
   color: var(--text);
   cursor: pointer;
-  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease;
 }
 
 .bot-card:hover {
@@ -383,7 +392,9 @@ body,
   justify-content: center;
   cursor: pointer;
   box-shadow: var(--shadow);
-  transition: transform 140ms ease, border-color 140ms ease;
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease;
 }
 
 .nav-arrow:hover {
@@ -438,7 +449,9 @@ body,
   padding: 0;
   background: var(--border);
   cursor: pointer;
-  transition: width 180ms ease, background-color 180ms ease;
+  transition:
+    width 180ms ease,
+    background-color 180ms ease;
 }
 
 .dot-pill.is-group-break {
@@ -488,7 +501,10 @@ body,
   font-weight: 600;
   cursor: pointer;
   box-shadow: var(--shadow);
-  transition: transform 120ms ease, background-color 140ms ease, color 140ms ease;
+  transition:
+    transform 120ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .ctrl-btn:hover {
@@ -661,7 +677,9 @@ body,
   color: var(--text);
   cursor: pointer;
   text-align: left;
-  transition: border-color 140ms ease, transform 140ms ease;
+  transition:
+    border-color 140ms ease,
+    transform 140ms ease;
 }
 
 .sidebar-bot-chip:hover {
@@ -963,7 +981,9 @@ body,
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 120ms ease, border-color 120ms ease;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease;
 }
 
 .mockup-pick-chip:hover {

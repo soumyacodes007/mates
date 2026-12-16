@@ -7,7 +7,7 @@ import { suggestLoginName } from '../lib/vault-name';
 import { VaultTitle } from './vault-surface';
 
 export function formatCardExpiry(month: number, year: number) {
-  return `${String(month).padStart(2, '0')} / ${year}`;
+  return `${String(month).padStart(2, '0')}/${String(year % 100).padStart(2, '0')}`;
 }
 
 export function parseCardExpiry(value: FormDataEntryValue | null) {

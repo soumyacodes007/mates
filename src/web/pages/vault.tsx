@@ -34,7 +34,7 @@ export function vaultItems(entries: VaultListEntry[], sessions: VaultSession[]):
 
 function subtitle(item: VaultItem) {
   if (item.kind === 'card')
-    return `${item.brand} •••• ${item.last4} · ${formatCardExpiry(item.expiryMonth, item.expiryYear)}`;
+    return `${item.brand.charAt(0).toUpperCase()}${item.brand.slice(1)} •••• ${item.last4} · ${formatCardExpiry(item.expiryMonth, item.expiryYear)}`;
   if (item.kind === 'session') return `${originLabel(item.origin)} · ${sessionLabels[item.state]}`;
   if (item.unreadable) return 'Can’t be opened';
   return item.username || originLabel(item.origin);
@@ -86,9 +86,7 @@ export function Vault({ hidden = false, onAsk }: { hidden?: boolean; onAsk?(text
           .includes(search),
     )
     .sort((a, b) => a.label.localeCompare(b.label));
-  const selected =
-    items.find((item) => item.id === selectedId) ??
-    (selectedId === undefined && split && !adding ? visible[0] : undefined);
+  const selected = items.find((item) => item.id === selectedId);
   const pageMode = Boolean(adding || selected) && !split;
   const backToUsage = Boolean(fromUsage) && selected?.id === fromUsage;
 
@@ -342,7 +340,7 @@ export function Vault({ hidden = false, onAsk }: { hidden?: boolean; onAsk?(text
         {!pageMode && empty && (
           <div className="statement vault-start">
             <p className="statement-summary">
-              Nod has <b>no logins</b> and <b>no cards</b> yet.
+              Mates has <b>no logins</b> and <b>no cards</b> yet.
             </p>
             <div className="vault-doors">
               {[
@@ -355,7 +353,7 @@ export function Vault({ hidden = false, onAsk }: { hidden?: boolean; onAsk?(text
                 {
                   icon: 'keyround' as const,
                   label: 'Add a login',
-                  detail: 'Nod signs in when a task needs it',
+                  detail: 'Mates signs in when a task needs it',
                   run: () => start('login'),
                 },
                 {

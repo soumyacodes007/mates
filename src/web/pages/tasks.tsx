@@ -102,7 +102,7 @@ function TaskCommands({ id }: { id: string }) {
     <section className="task-commands" aria-label="Workspace commands">
       <p className="task-commands-where">
         <LockKeyhole size={14} aria-hidden="true" />
-        Nod runs these in its isolated workspace. You can view them here.
+        Mates runs these in its isolated workspace. You can view them here.
       </p>
       {data.error ? (
         <Notice>{data.error}</Notice>
@@ -411,6 +411,14 @@ export function Scheduled({
 }) {
   const schedules = usePageData<Schedule[]>('/api/schedules');
   const tasks = usePageData<Task[]>('/api/tasks');
+  const [focusId] = useState(() =>
+    window.location.pathname === '/tasks'
+      ? new URLSearchParams(window.location.search).get('schedule')
+      : null,
+  );
+  useEffect(() => {
+    if (focusId) window.history.replaceState(window.history.state, '', '/tasks');
+  }, [focusId]);
   const open = (tasks.data ?? []).filter((task) => !closed(task));
   const finished = (tasks.data ?? []).filter(closed);
   const upcoming = (schedules.data ?? [])
@@ -420,7 +428,10 @@ export function Scheduled({
   const inactiveGroup = useRef<HTMLDetailsElement>(null);
   const showInactiveByDefault = upcoming.length === 0;
   const hasActiveInactiveSchedule = inactive.some(
-    (schedule) => schedule.activeRun || activity.some((item) => item.scheduleId === schedule.id),
+    (schedule) =>
+      schedule.id === focusId ||
+      schedule.activeRun ||
+      activity.some((item) => item.scheduleId === schedule.id),
   );
   useEffect(() => {
     if (hasActiveInactiveSchedule && inactiveGroup.current) inactiveGroup.current.open = true;
@@ -487,6 +498,7 @@ export function Scheduled({
                   activity={activity}
                   onAsk={onAsk}
                   defaultOpen={upcoming.length === 1}
+                  focused={schedule.id === focusId}
                 />
               ))}
             </div>
@@ -497,8 +509,8 @@ export function Scheduled({
               </span>
               <h2 id="schedule-empty-title">Your first schedule</h2>
               <p>
-                Set up a reminder, a regular summary or a check-in. Nod will help you work out what
-                to do and when.
+                Set up a reminder, a regular summary or a check-in. Mates will help you work out
+                what to do and when.
               </p>
               <NewPlan onAsk={onAsk} />
               <span className="schedule-empty-note">Start with a conversation.</span>
@@ -520,6 +532,7 @@ export function Scheduled({
                     activity={activity}
                     onAsk={onAsk}
                     defaultOpen={!upcoming.length && inactive.length === 1}
+                    focused={schedule.id === focusId}
                   />
                 ))}
               </div>

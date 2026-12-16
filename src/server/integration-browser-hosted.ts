@@ -6,8 +6,9 @@ import {
   type IntegrationConnectionBrowser,
 } from '../ports/integrations.ts';
 import { logFailure } from './failure-log.ts';
+import { docsUrl } from '../shared/project-links.ts';
 
-export const integrationPrivacyNotice = `<p>Nod connects your apps through Composio. App data, like your emails, passes through it on the way to Nod.</p><p><a href="https://nod.n8n.io/docs/trust/privacy/#composio-zero-data-retention" target="_blank" rel="noopener noreferrer">How your data is handled</a></p>`;
+export const integrationPrivacyNotice = `<p>Mates connects your apps through Composio. App data, like your emails, passes through it on the way to Mates.</p><p><a href="${docsUrl('trust/privacy.md')}#composio-zero-data-retention" target="_blank" rel="noopener noreferrer">How your data is handled</a></p>`;
 
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const input = z
@@ -27,13 +28,13 @@ function page(
     '<',
     '\\u003c',
   );
-  return String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect your app · Nod</title><style nonce="${nonce}">:root{color-scheme:light dark}body{font:16px system-ui;margin:0;min-height:100svh;display:grid;place-items:center;background:light-dark(#fafafa,#191919);color:light-dark(#191919,#fafafa)}main{max-width:360px;padding:32px;text-align:center}h1{font-size:21px;font-weight:550;letter-spacing:-.4px}p{line-height:1.6;color:light-dark(#676767,#bfbfbf)}button{font:inherit;padding:12px 20px;border:0;border-radius:8px;background:light-dark(#191919,#fafafa);color:light-dark(#fafafa,#191919);cursor:pointer}button:disabled{opacity:.5;cursor:default}a{color:inherit;text-underline-offset:3px}</style></head><body><main><h1>Connect your app</h1>${integrationPrivacyNotice}<p id="status" role="status"></p><button id="connect" type="button">Continue to sign in</button></main><script nonce="${nonce}">
+  return String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect your app · Mates</title><style nonce="${nonce}">:root{color-scheme:light dark}body{font:16px system-ui;margin:0;min-height:100svh;display:grid;place-items:center;background:light-dark(#fafafa,#191919);color:light-dark(#191919,#fafafa)}main{max-width:360px;padding:32px;text-align:center}h1{font-size:21px;font-weight:550;letter-spacing:-.4px}p{line-height:1.6;color:light-dark(#676767,#bfbfbf)}button{font:inherit;padding:12px 20px;border:0;border-radius:8px;background:light-dark(#191919,#fafafa);color:light-dark(#fafafa,#191919);cursor:pointer}button:disabled{opacity:.5;cursor:default}a{color:inherit;text-underline-offset:3px}</style></head><body><main><h1>Connect your app</h1>${integrationPrivacyNotice}<p id="status" role="status"></p><button id="connect" type="button">Continue to sign in</button></main><script nonce="${nonce}">
 const {brokerOrigin,id,expiresAt,bridgeKey}=${values};
 const button=document.getElementById('connect');
 const status=document.getElementById('status');
 let popup,key,started=false,signed=false,deadline=expiresAt;
 const valid=()=>{if(Date.now()>=deadline)throw new Error();};
-const fail=(message)=>{button.disabled=true;status.textContent=message||'Sign-in could not be completed. Return to Nod and try again.';popup?.close();};
+const fail=(message)=>{button.disabled=true;status.textContent=message||'Sign-in could not be completed. Return to Mates and try again.';popup?.close();};
 const encoded=(bytes)=>btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 window.addEventListener('message',async(event)=>{
 if(!key||signed||event.origin!==brokerOrigin||event.source!==popup)return;
@@ -42,11 +43,11 @@ if(!value||value.type!=='nod:proxy-connect:challenge'||value.id!==id||typeof val
 const parts=value.challenge.split('\n');
 if(parts.length!==5||parts[0]!=='nod-proxy-connect-v2'||parts[1]!==id||parts[2]!==location.origin||!/^[a-f0-9]{64}$/.test(parts[3])||!/^[A-Za-z0-9_-]{43}$/.test(parts[4]))return;
 signed=true;
-try{valid();const signature=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(value.challenge)));valid();if(signature.length!==64)throw new Error();key=undefined;popup.postMessage({type:'nod:proxy-connect:proof',id,signature:encoded(signature)},brokerOrigin);status.textContent='Finish signing in in the other window. You can then return to Nod.';}catch{fail();}
+try{valid();const signature=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,new TextEncoder().encode(value.challenge)));valid();if(signature.length!==64)throw new Error();key=undefined;popup.postMessage({type:'nod:proxy-connect:proof',id,signature:encoded(signature)},brokerOrigin);status.textContent='Finish signing in in the other window. You can then return to Mates.';}catch{fail();}
 });
 button.addEventListener('click',async()=>{
 if(started)return;
-try{valid();popup=window.open('about:blank','_blank','popup,width=520,height=720');if(!popup){status.textContent='Allow popups for Nod, then select Continue to sign in.';return;}started=true;button.disabled=true;
+try{valid();popup=window.open('about:blank','_blank','popup,width=520,height=720');if(!popup){status.textContent='Allow popups for Mates, then select Continue to sign in.';return;}started=true;button.disabled=true;
 const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);valid();key=pair.privateKey;
 const response=await fetch(location.pathname,{method:'POST',credentials:'same-origin',headers:{'X-Nod-Bridge':bridgeKey,'Content-Type':'application/json'},body:JSON.stringify({browserKey:await crypto.subtle.exportKey('jwk',pair.publicKey)})});if(!response.ok){const reply=await response.json().catch(()=>({}));throw Object.assign(new Error(),{reply:typeof reply?.error==='string'?reply.error.slice(0,300):''});}
 const attempt=await response.json();const target=new URL(attempt.url);if(attempt.id!==id||!Number.isSafeInteger(attempt.expiresAt)||target.origin!==brokerOrigin||target.pathname!=='/v2/connect/pair'||target.searchParams.size!==1||!target.searchParams.get('ticket')||target.username||target.password||target.hash)throw new Error();deadline=Math.min(deadline,attempt.expiresAt);valid();if(popup.closed)throw new Error();popup.location.replace(target.href);status.textContent='Finish signing in in the other window.';
@@ -182,7 +183,7 @@ export function createHostedIntegrationBrowser(origin: string): IntegrationConne
               error:
                 error instanceof IntegrationConnectionError
                   ? error.message
-                  : 'The app connection could not be started. Return to Nod and try again.',
+                  : 'The app connection could not be started. Return to Mates and try again.',
             });
           }
         },

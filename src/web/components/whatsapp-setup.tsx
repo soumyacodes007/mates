@@ -147,12 +147,12 @@ export function WhatsAppSetup({
           }}
         >
           <p>
-            Scan the code with the phone whose WhatsApp Nod will use. Then write to Nod in{' '}
+            Scan the code with the phone whose WhatsApp Mates will use. Then write to Mates in{' '}
             <strong>Message yourself</strong>.
           </p>
           <p>
             WhatsApp doesn’t officially support this connection, so there’s a small risk of account
-            restrictions. Nod only messages you. A separate number keeps your own chats safe.
+            restrictions. Mates only messages you. A separate number keeps your own chats safe.
           </p>
           <label className="channel-policy">
             <Checkbox
@@ -210,7 +210,7 @@ export function WhatsAppSetup({
                   ) : (
                     'Open WhatsApp'
                   )}
-                  , select <strong>Message yourself</strong>, and send Nod a message.
+                  , select <strong>Message yourself</strong>, and send Mates a message.
                 </p>
                 {phoneUrl && waitingPhone ? (
                   <div className="whatsapp-setup-phone">
@@ -258,7 +258,7 @@ export function WhatsAppSetup({
                       size={196}
                       marginSize={4}
                       level="M"
-                      title="Link WhatsApp to Nod"
+                      title="Link WhatsApp to Mates"
                     />
                   </div>
                 ) : (
@@ -269,7 +269,7 @@ export function WhatsAppSetup({
               <p>
                 {state === 'connecting'
                   ? 'Connecting to WhatsApp…'
-                  : (link?.error ?? 'WhatsApp is disconnected. Nod is trying to connect again.')}
+                  : (link?.error ?? 'WhatsApp is disconnected. Mates is trying to connect again.')}
               </p>
             ) : (
               <Notice>

@@ -10,6 +10,7 @@ import {
   subscribeDesktopUpdateStatus,
   type DesktopUpdateStatus,
 } from '../lib/desktop';
+import { docsUrl } from '../../shared/project-links';
 
 export function DesktopUpdateToast() {
   const [status, setStatus] = useState<DesktopUpdateStatus>();
@@ -36,15 +37,15 @@ export function DesktopUpdateToast() {
   if (!status || (!failure && (!version || version === status.dismissedVersion))) return null;
   const title = failure
     ? {
-        checking: 'Nod could not check for updates',
-        preparing: 'Nod could not prepare the update',
-        downloading: 'Nod could not download the update',
-        restart: 'Nod could not restart to update',
+        checking: 'Mates could not check for updates',
+        preparing: 'Mates could not prepare the update',
+        downloading: 'Mates could not download the update',
+        restart: 'Mates could not restart to update',
       }[failure.phase]
-    : `Nod ${version} is ready`;
+    : `Mates ${version} is ready`;
 
   return (
-    <aside className="desktop-update-toast" role="status" aria-label="Nod update">
+    <aside className="desktop-update-toast" role="status" aria-label="Mates update">
       <span className="desktop-update-toast-icon" aria-hidden="true">
         <ArrowUp size={14} />
       </span>
@@ -53,13 +54,13 @@ export function DesktopUpdateToast() {
         {failure ? (
           <>
             <p role="alert">{failure.message}</p>
-            <p>You can keep using Nod.</p>
+            <p>You can keep using Mates.</p>
           </>
         ) : (
           <p>
-            Nod will update when you quit. You can also restart now.{' '}
+            Mates will update when you quit. You can also restart now.{' '}
             <a
-              href={`https://github.com/n8n-io/nod/releases/tag/nod-v${encodeURIComponent(version)}`}
+              href={`https://github.com/soumyacodes007/mates/releases/tag/nod-v${encodeURIComponent(version)}`}
               target="_blank"
               rel="noreferrer"
             >
@@ -92,7 +93,7 @@ export function DesktopUpdateToast() {
           {failure && (
             <Button asChild variant="outline" size="sm">
               <a
-                href="https://nod.n8n.io/docs/get-started/install-desktop/"
+                href={docsUrl('get-started/install-desktop.mdx')}
                 target="_blank"
                 rel="noreferrer"
                 onClick={(event) => {
@@ -102,7 +103,7 @@ export function DesktopUpdateToast() {
                   );
                 }}
               >
-                Download Nod
+                Download Mates
               </a>
             </Button>
           )}

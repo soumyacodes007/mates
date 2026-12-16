@@ -12,7 +12,7 @@ import type {
   ScheduleRun,
   TurnStatus,
 } from '../shared/contracts.ts';
-import { abortTurns, cancelTurns, lockThread, type enqueueTurn } from './thread.ts';
+import { abortTurns, cancelTurns, lockOpenThread, lockThread, type enqueueTurn } from './thread.ts';
 import { modelSelectionInput } from './models.ts';
 import {
   canReuseWorkCost,
@@ -21,7 +21,6 @@ import {
   type ModelSelection,
   type WorkUsage,
 } from '../shared/models.ts';
-import { activeThreadSql } from './history.ts';
 import { waitingTurnSql } from './turn-chain.ts';
 import type { WorkConsumers } from './work-admission.ts';
 import { snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
@@ -95,7 +94,7 @@ const historySchema = z
   })
   .strict();
 const columns =
-  'id,title,prompt,kind,cron,run_at AS "runAt",time_zone AS "timeZone",enabled,revision,next_run_at AS "nextRun",job_id AS "jobId",authority,baseline_observation AS "baselineObservation",watch,watch_marker AS "watchMarker",model';
+  'id,title,prompt,kind,cron,run_at AS "runAt",time_zone AS "timeZone",enabled,revision,next_run_at AS "nextRun",job_id AS "jobId",authority,baseline_observation AS "baselineObservation",watch,watch_marker AS "watchMarker",model,target_id AS "agentId"';
 
 export interface ScheduleDependencies {
   analytics?: CaptureAnalytics;
@@ -109,6 +108,7 @@ export interface ScheduleDependencies {
   stopConsumer?: (id: string) => Promise<void>;
   enqueueTurn: typeof enqueueTurn;
   ownerChannel?(client: PoolClient): Promise<string>;
+  agentThread?(agentId: string, client: PoolClient): Promise<string>;
   refresh(): void;
   clearBrowser?(id: string): Promise<void>;
   retireScheduleConfirmations?(client: PoolClient, id: string, waitForSend: boolean): Promise<void>;
@@ -124,6 +124,7 @@ export interface ScheduleDependencies {
   validateModel?(choice: ModelSelection): ModelSelection;
   sessionUsage?(sessionIds: string[]): Promise<Record<string, WorkUsage & { unpriced: boolean }>>;
   workPricing?(own: ModelSelection | null): WorkPrice | undefined;
+  preWarmSandbox?(scopeKey: string): Promise<unknown>;
 }
 
 type WorkPrice = {
@@ -150,6 +151,7 @@ interface ScheduleRow {
   watch: string[] | null;
   watchMarker: string | null;
   model: ModelSelection | null;
+  agentId: string | null;
 }
 
 interface ScheduleJob {
@@ -178,6 +180,7 @@ interface RunRow {
   messageId: string | null;
   messageText: string | null;
   attachmentMessageId: string | null;
+  chatAgentId: string | null;
   cursorAt: string;
   observation: ScheduleObservation | null;
   observedAt: Date | null;
@@ -226,6 +229,7 @@ function runValue(row: RunRow): ScheduleRun {
     messagePreview: row.messageText && preview(row.messageText),
     messageText: row.messageText,
     attachmentMessageId: row.attachmentMessageId,
+    chatAgentId: row.chatAgentId,
   };
 }
 
@@ -367,7 +371,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       `SELECT u.id AS "turnId",u.status,
           (SELECT m.id FROM messages m WHERE u.status='waiting'
             AND m.owner_id=u.owner_id AND m.thread_id=u.thread_id AND m.turn_id=u.id
-            AND m.role='assistant' AND m.text<>'' AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
+            AND m.role='assistant' AND m.text<>'' AND m.hidden_at IS NULL AND EXISTS(SELECT 1 FROM threads th WHERE th.id=m.thread_id AND th.owner_id=m.owner_id AND th.archived_at IS NULL)
             ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS "questionMessageId"
           FROM schedule_runs r
          JOIN turns u ON u.owner_id=r.owner_id AND u.session_id=r.turn_id
@@ -394,6 +398,10 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         source: 'schedule',
         channel: (await dependencies.ownerChannel?.(client)) ?? 'web',
         background: true,
+        agentId: row.agentId ?? undefined,
+        ...(row.agentId && dependencies.agentThread
+          ? { threadId: await dependencies.agentThread(row.agentId, client) }
+          : {}),
         client,
       },
     );
@@ -477,17 +485,18 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     z.uuid().parse(turnId);
     const capture = snapshotAnalytics(dependencies.analytics);
     const cancelled = await cancellationTransaction(async (client) => {
-      const thread = await lockThread(client, ownerId);
-      const run = (
-        await client.query<{ sessionId: string }>(
-          `SELECT r.turn_id AS "sessionId" FROM schedule_runs r
+      const found = (
+        await client.query<{ sessionId: string; threadId: string }>(
+          `SELECT r.turn_id AS "sessionId",u.thread_id AS "threadId" FROM schedule_runs r
            JOIN turns u ON u.session_id=r.turn_id AND u.owner_id=r.owner_id
-           WHERE r.owner_id=$1 AND r.schedule_id=$2 AND u.id=$3 AND u.thread_id=$4`,
-          [ownerId, id, turnId, thread.id],
+           WHERE r.owner_id=$1 AND r.schedule_id=$2 AND u.id=$3`,
+          [ownerId, id, turnId],
         )
       ).rows[0];
-      if (!run) throw Object.assign(new Error('Schedule run not found.'), { statusCode: 404 });
-      return cancelTurns(client, thread.id, { sessionId: run.sessionId }, capture, 'owner');
+      const thread = found && (await lockOpenThread(client, found.threadId, ownerId));
+      if (!found || !thread)
+        throw Object.assign(new Error('Schedule run not found.'), { statusCode: 404 });
+      return cancelTurns(client, thread.id, { sessionId: found.sessionId }, capture, 'owner');
     }, pool);
     abortTurns(cancelled.ids);
     await Promise.allSettled(cancelled.browsers.map((id) => dependencies.clearBrowser?.(id)));
@@ -498,20 +507,22 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   async function cancelWaitingRun(id: string) {
     const capture = snapshotAnalytics(dependencies.analytics);
     const cancelled = await cancellationTransaction(async (client) => {
-      const thread = await lockThread(client, ownerId);
+      await lockThread(client, ownerId);
       const run = await activeRun(client, id);
-      const session =
+      const found =
         run?.status === 'waiting'
           ? (
-              await client.query<{ sessionId: string }>(
-                `SELECT r.turn_id AS "sessionId" FROM schedule_runs r
+              await client.query<{ sessionId: string; threadId: string }>(
+                `SELECT r.turn_id AS "sessionId",u.thread_id AS "threadId" FROM schedule_runs r
                  JOIN turns u ON u.session_id=r.turn_id AND u.owner_id=r.owner_id
-                 WHERE r.owner_id=$1 AND r.schedule_id=$2 AND u.id=$3 AND u.thread_id=$4`,
-                [ownerId, id, run.turnId, thread.id],
+                 WHERE r.owner_id=$1 AND r.schedule_id=$2 AND u.id=$3`,
+                [ownerId, id, run.turnId],
               )
-            ).rows[0]?.sessionId
+            ).rows[0]
           : undefined;
-      if (!session) return { ids: [], browsers: [] };
+      const thread = found && (await lockOpenThread(client, found.threadId, ownerId));
+      const session = found?.sessionId;
+      if (!session || !thread) return { ids: [], browsers: [] };
       await client.query(
         `UPDATE approvals a SET status='expired' FROM turns u
          WHERE u.id=a.turn_id AND u.owner_id=a.owner_id AND a.owner_id=$1 AND u.session_id=$2 AND a.status='pending'`,
@@ -651,6 +662,10 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       ALTER TABLE schedules ADD COLUMN IF NOT EXISTS watch jsonb, ADD COLUMN IF NOT EXISTS watch_marker text;
       ALTER TABLE schedules ADD COLUMN IF NOT EXISTS model jsonb;
       ALTER TABLE schedules ADD COLUMN IF NOT EXISTS skipped jsonb NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE schedules ADD COLUMN IF NOT EXISTS target_kind text NOT NULL DEFAULT 'agent';
+      ALTER TABLE schedules ADD COLUMN IF NOT EXISTS target_id uuid;
+      ALTER TABLE schedules ADD COLUMN IF NOT EXISTS quiet_if_unchanged boolean NOT NULL DEFAULT false;
+      ALTER TABLE schedules ADD COLUMN IF NOT EXISTS missed_policy text NOT NULL DEFAULT 'skip';
       ALTER TABLE schedules DROP COLUMN IF EXISTS delivery_channel, DROP COLUMN IF EXISTS channel_source_id;
       ALTER TABLE schedule_runs ADD COLUMN IF NOT EXISTS skipped jsonb NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS notice_shown boolean NOT NULL DEFAULT true;
@@ -717,18 +732,20 @@ export function createSchedules(dependencies: ScheduleDependencies) {
            r.scheduled_for AS "scheduledFor",r.time_zone AS "timeZone",r.created_at AS "createdAt",
            u.status,u.error,r.observation,r.observed_at AS "observedAt",
            m.id AS "messageId",m.text AS "messageText",files.id AS "attachmentMessageId",
+           (SELECT th.agent_id FROM threads th WHERE th.id=u.thread_id AND th.owner_id=u.owner_id
+             AND th.kind='agent_dm') AS "chatAgentId",
            to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"
          FROM schedule_runs r ${runTurn}
          LEFT JOIN LATERAL (
            SELECT m.id,left(m.text,4000) AS text FROM messages m
            WHERE m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='assistant'
-             AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
+             AND m.hidden_at IS NULL AND EXISTS(SELECT 1 FROM threads th WHERE th.id=m.thread_id AND th.owner_id=m.owner_id AND th.archived_at IS NULL)
            ORDER BY (m.text<>'') DESC,m.created_at DESC,m.id DESC LIMIT 1
          ) m ON true
          LEFT JOIN LATERAL (
            SELECT m.id FROM messages m
            WHERE m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='assistant'
-             AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
+             AND m.hidden_at IS NULL AND EXISTS(SELECT 1 FROM threads th WHERE th.id=m.thread_id AND th.owner_id=m.owner_id AND th.archived_at IS NULL)
              AND jsonb_array_length(m.attachments)>0
            ORDER BY m.created_at DESC,m.id DESC LIMIT 1
          ) files ON true
@@ -936,6 +953,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       baselineObservation: row.baselineObservation,
       watch: row.watch,
       model: row.model,
+      agentId: row.agentId ?? null,
       monthlyUsd: (monthly ?? (await monthlyCosts([row], turnId))).get(row.id) ?? null,
     };
   }
@@ -1324,6 +1342,30 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     return value(await read(id, shared));
   }
 
+  async function setAgent(id: string, agentId: string | null, shared?: PoolClient) {
+    z.uuid().parse(id);
+    z.uuid().nullable().parse(agentId);
+    await transaction(async (client) => {
+      const agent = agentId
+        ? (
+            await client.query<{ is_default: boolean }>(
+              'SELECT is_default FROM agents WHERE owner_id=$1 AND id=$2 AND archived_at IS NULL',
+              [ownerId, agentId],
+            )
+          ).rows[0]
+        : undefined;
+      if (agentId && !agent)
+        throw Object.assign(new Error('Agent not found.'), { statusCode: 404 });
+      const { rowCount } = await client.query(
+        "UPDATE schedules SET target_kind='agent',target_id=$3 WHERE id=$1 AND owner_id=$2",
+        [id, ownerId, agent?.is_default ? null : agentId],
+      );
+      if (!rowCount) await read(id, client);
+      afterCommit(client, refresh);
+    }, shared);
+    return value(await read(id, shared));
+  }
+
   function modelChanged(client: object, actor: 'owner' | 'agent', choice: ModelSelection | null) {
     afterCommit(client, () => {
       refresh();
@@ -1387,7 +1429,16 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           })?.toISOString() ?? null,
       };
     });
-    app.post('/api/schedules', (request) => create(request.body));
+    app.post('/api/schedules', async (request) => {
+      const { agentId, ...body } = z
+        .looseObject({ agentId: z.uuid().optional() })
+        .parse(request.body ?? {});
+      if (!agentId) return create(body);
+      return transaction(async (client) => {
+        const created = await create(body, undefined, client);
+        return setAgent(created.id, agentId, client);
+      });
+    });
     app.patch<{ Params: { id: string } }>('/api/schedules/:id', (request) => {
       const { expectedRevision, ...body } = updateSchema
         .extend({ expectedRevision: z.number().int().nonnegative().optional() })
@@ -1401,10 +1452,36 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         .parse(request.body);
       return setModel(request.params.id, model, 'owner');
     });
+    app.put<{ Params: { id: string } }>('/api/schedules/:id/agent', (request) => {
+      const { agentId } = z.object({ agentId: z.uuid().nullable() }).strict().parse(request.body);
+      return setAgent(request.params.id, agentId);
+    });
     app.delete<{ Params: { id: string } }>('/api/schedules/:id', (request) =>
       remove(request.params.id),
     );
     app.get('/api/schedule-runs', (request) => history(request.query));
+  }
+
+  async function preWarmDue(windowMs = 2 * 60_000): Promise<string[]> {
+    if (!dependencies.preWarmSandbox) return [];
+    const horizon = new Date(now().getTime() + windowMs);
+    const { rows } = await pool.query<{
+      id: string;
+      target_kind: string;
+      target_id: string | null;
+    }>(
+      `SELECT id, target_kind, target_id FROM schedules
+       WHERE owner_id=$1 AND enabled=true AND next_run_at IS NOT NULL
+         AND next_run_at <= $2 AND next_run_at >= $3`,
+      [ownerId, horizon, now()],
+    );
+    const warmed: string[] = [];
+    for (const row of rows) {
+      const scopeKey = row.target_id ? `${row.target_kind}:${row.target_id}` : `schedule:${row.id}`;
+      await dependencies.preWarmSandbox(scopeKey).catch(() => {});
+      warmed.push(scopeKey);
+    }
+    return warmed;
   }
 
   return {
@@ -1422,5 +1499,6 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     validateUpdate,
     prepareChange,
     recordObservation,
+    preWarmDue,
   };
 }
