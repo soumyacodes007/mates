@@ -465,7 +465,13 @@ test('N8ND-ADAPTER: real updater reads broker routes, a long release list and an
     );
   };
   const updater = createDesktopUpdater({
-    source: createUpdateSource({ sourceUrl: base, arch: 'arm64', fetch: request }),
+    source: createUpdateSource({
+      sourceUrl: base,
+      os: 'darwin',
+      arch: 'arm64',
+      repository: 'n8n-io/nod',
+      fetch: request,
+    }),
     currentVersion: '0.1.0',
     native,
     prepareRuntime: async (candidate) => {

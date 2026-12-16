@@ -1,0 +1,80 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mates}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-mates}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-mates} -d ${POSTGRES_DB:-mates}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mates:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NOD_ENVIRONMENT: production
+      PORT: '3000'
+      HOST: '0.0.0.0'
+      PUBLIC_ORIGIN: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN in .env}
+      DATABASE_URL: postgres://${POSTGRES_USER:-mates}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mates}
+      NOD_DATA_ROOT: /data/mates
+      AUTH_TOKEN: ${AUTH_TOKEN:?Set AUTH_TOKEN in .env}
+      DAYTONA_API_KEY: ${DAYTONA_API_KEY:-}
+      DAYTONA_API_URL: ${DAYTONA_API_URL:-https://app.daytona.io/api}
+      DAYTONA_TARGET: ${DAYTONA_TARGET:-}
+      DAYTONA_SNAPSHOT: ${DAYTONA_SNAPSHOT:-}
+      BOAT_API_KEY: ${BOAT_API_KEY:-}
+      BOAT_API_URL: ${BOAT_API_URL:-}
+      INFISICAL_PROXY_URL: ${INFISICAL_PROXY_URL:-}
+      INFISICAL_API_URL: ${INFISICAL_API_URL:-}
+      INFISICAL_TOKEN: ${INFISICAL_TOKEN:-}
+      INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
+      AGENTPHONE_URL: ${AGENTPHONE_URL:-}
+      AGENTPHONE_API_KEY: ${AGENTPHONE_API_KEY:-}
+      MATES_AGENTPHONE_JWT_SECRET: ${MATES_AGENTPHONE_JWT_SECRET:-}
+      AGENTPHONE_WEBHOOK_SECRET: ${AGENTPHONE_WEBHOOK_SECRET:-}
+      MATES_OWNER_PHONES: ${MATES_OWNER_PHONES:-}
+      MATES_DEMO_MODE: ${MATES_DEMO_MODE:-false}
+    volumes:
+      - mates_data:/data/mates
+    expose:
+      - '3000'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      mates:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  postgres_data:
+  mates_data:
+  caddy_data:
+  caddy_config:
