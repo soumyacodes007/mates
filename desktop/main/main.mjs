@@ -29,6 +29,7 @@ import { homedir, uptime } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  behaviorDefaults,
   createSettingsStore,
   desktopContentPolicy,
   serverOrigin,
@@ -53,6 +54,7 @@ import { saveArtifactDownload } from './downloads.mjs';
 import { createDesktopLifecycle, startupErrorDetails } from './lifecycle.mjs';
 import { createMacEncryption } from './mac-encryption.mjs';
 import {
+  automaticUpdates,
   createDesktopUpdater,
   createUpdateSource,
   macInstallerRunning,
@@ -178,7 +180,6 @@ const settings = createSettingsStore(
     : safeStorage,
 );
 const analyticsConfiguration = createDesktopAnalytics(join(profileRoot, 'analytics-id'), {
-  packaged: app.isPackaged,
   env: process.env,
 });
 let appOpeningAt;
@@ -257,6 +258,8 @@ let engineBound = false;
 let authToken = '';
 let remoteConnection;
 let awakeBlocker;
+let engineWorking = false;
+let stopIdleInstall;
 let connectionSettingsOpen = false;
 let onboardingSetupOpen = false;
 let connectionReturnsToOnboarding = false;
@@ -264,14 +267,25 @@ let clientPartition = 'persist:nod-app';
 let replayingProductOnboarding = process.argv.includes('--onboarding');
 let stopNotifications;
 let unreadBadge;
-let preferences = { theme: 'system', notifications: false, launchAtLogin: false };
+let preferences = {
+  theme: 'system',
+  notifications: false,
+  launchAtLogin: false,
+  ...behaviorDefaults,
+};
+const preferenceKeys = [
+  'theme',
+  'notifications',
+  'launchAtLogin',
+  ...Object.keys(behaviorDefaults),
+];
 const displayedNotifications = new Set();
 let status = {
   platform: process.platform,
   unlockingKeys: false,
   phase: 'idle',
   stage: 'computer',
-  message: 'Set up Nod on your computer.',
+  message: 'Set up Mates on your computer.',
   runtime: {
     phase: 'idle',
     stage: 'computer',
@@ -414,7 +428,7 @@ const readinessNotice = createReadinessNotice({
     if (!eligible() || quitting || !preferences.notifications || foregroundWindow()) return false;
     if (!Notification.isSupported() || isQuietTime(saved.preferences)) return true;
     const notification = new Notification({
-      title: 'Nod is ready',
+      title: 'Mates is ready',
       icon: notificationIcon,
       body: onboardingCompleted
         ? 'Your workspace and browser are ready.'
@@ -489,7 +503,7 @@ function update(value) {
     delete status.details;
   for (const window of [setupWindow, engineWindow])
     if (window && !window.isDestroyed()) window.webContents.send('nod:status', status);
-  if (tray) tray.setToolTip(`Nod — ${status.phase === 'ready' ? 'Running' : status.message}`);
+  if (tray) tray.setToolTip(`Mates — ${status.phase === 'ready' ? 'Running' : status.message}`);
   showDownloadProgress();
   updateReadinessNotice();
   captureLocalSetup();
@@ -547,12 +561,12 @@ function publishPreferences() {
 }
 
 function applyPreferences(saved) {
-  preferences = {
-    theme: saved.theme,
-    notifications: saved.notifications,
-    launchAtLogin: saved.launchAtLogin,
-  };
+  const previous = preferences;
+  preferences = Object.fromEntries(preferenceKeys.map((key) => [key, saved[key]]));
   nativeTheme.themeSource = saved.theme;
+  refreshAwake();
+  if (preferences.downloadUpdates && !previous.downloadUpdates && updates)
+    void checkForUpdates(false).catch(() => {});
   publishPreferences();
   synchronizeNotifications();
   updateReadinessNotice();
@@ -705,7 +719,7 @@ async function notifyAssistantMessage(message, threadId) {
   )
     return;
   const notification = new Notification({
-    title: 'Nod',
+    title: 'Mates',
     icon: notificationIcon,
     body: assistantNotificationPreview(message, knownSecrets),
   });
@@ -738,7 +752,7 @@ async function notifyAssistantMessage(message, threadId) {
 function showNotificationConfirmation() {
   if (!preferences.notifications || quitting || !Notification.isSupported()) return;
   const notification = new Notification({
-    title: 'Nod',
+    title: 'Mates',
     icon: notificationIcon,
     body: 'Notifications are on.',
   });
@@ -893,7 +907,7 @@ function saveEngineDownload(event, item, sender, frame) {
     onError: async (recoveryPath) => {
       const { response } = await dialog.showMessageBox({
         type: 'warning',
-        message: 'Nod could not save the file to Downloads.',
+        message: 'Mates could not save the file to Downloads.',
         detail: recoveryPath
           ? 'The downloaded file is available in a temporary folder.'
           : 'Try downloading the file again.',
@@ -1066,7 +1080,7 @@ function showSettings(section = 'general', loading = false) {
     ...bounds,
     minWidth: Math.min(700, bounds.width),
     minHeight: Math.min(600, bounds.height),
-    title: 'Nod',
+    title: 'Mates',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : '#fafafa',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 20, y: 17 } } : {}),
@@ -1086,11 +1100,11 @@ function showSettings(section = 'general', loading = false) {
   const failed = () => {
     if (quitting || window.isDestroyed() || !pendingRenderers.has(window)) return;
     window.destroy();
-    update({ windowError: 'Nod could not open setup. Try again.' });
+    update({ windowError: 'Mates could not open setup. Try again.' });
     void dialog.showMessageBox({
       type: 'error',
-      message: 'Nod could not open setup.',
-      detail: 'Close and reopen Nod to try again. Your progress is saved.',
+      message: 'Mates could not open setup.',
+      detail: 'Close and reopen Mates to try again. Your progress is saved.',
       buttons: ['OK'],
     });
   };
@@ -1206,7 +1220,7 @@ function showEngine({ focus = true } = {}) {
     ...bounds,
     minWidth: Math.min(700, bounds.width),
     minHeight: Math.min(600, bounds.height),
-    title: 'Nod',
+    title: 'Mates',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#191919' : '#fafafa',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 20, y: 17 } } : {}),
@@ -1228,7 +1242,7 @@ function showEngine({ focus = true } = {}) {
       `Window renderer stopped (${details.reason}, code ${details.exitCode}).`,
     ).catch(() => {});
     window.destroy();
-    update({ windowError: 'Nod’s window stopped unexpectedly. Try again or report the bug.' });
+    update({ windowError: 'Mates’ window stopped unexpectedly. Try again or report the bug.' });
     void showSettings('general', true);
   });
   const failed = () => {
@@ -1236,7 +1250,7 @@ function showEngine({ focus = true } = {}) {
     welcomeNavigation ||= initialWelcome;
     replayingProductOnboarding ||= initialReplay;
     window.destroy();
-    update({ windowError: 'Nod could not open. Try again.' });
+    update({ windowError: 'Mates could not open. Try again.' });
     if (!setupWindow && (!previousSetup || engineFocusRequested))
       void showSettings('general', true);
   };
@@ -1270,6 +1284,9 @@ function showEngine({ focus = true } = {}) {
   window.webContents.on('did-finish-load', () => {
     deliverFeedbackRequest(window);
     deliverAppLink(window);
+  });
+  engineWindow.on('close', () => {
+    if (!quitting && !preferences.keepRunning) setTimeout(() => app.quit(), 0);
   });
   engineWindow.on('closed', () => {
     pendingRenderers.delete(window);
@@ -1444,7 +1461,7 @@ function openOnePassword(owner) {
           .map((key) => [key, process.env[key]]),
       ),
       stdio: 'ignore',
-      serviceName: 'Nod 1Password',
+      serviceName: 'Mates 1Password',
       allowLoadingUnsignedLibraries: true,
     },
   );
@@ -1718,7 +1735,7 @@ function captureLocalSetup() {
 }
 
 async function engineRequest(path, options = {}) {
-  if (!engineBound) throw new Error('Nod is not ready.');
+  if (!engineBound) throw new Error('Mates is not ready.');
   return fetch(`${engineOrigin}${path}`, {
     ...options,
     headers: { ...options.headers, ...authenticationHeaders() },
@@ -1827,7 +1844,7 @@ async function checkRemoteConnection(connection) {
     throw new Error(
       response.status === 401 || response.status === 403
         ? 'Your server rejected this token. Check its address and authentication token.'
-        : `This address did not respond as a Nod server (HTTP ${response.status}).`,
+        : `This address did not respond as a Mates server (HTTP ${response.status}).`,
     );
   }
   let account;
@@ -1841,7 +1858,7 @@ async function checkRemoteConnection(connection) {
     account.user.id.length > 200 ||
     typeof account.settings?.onboardingCompleted !== 'boolean'
   )
-    throw new Error('This address did not respond as a Nod server.');
+    throw new Error('This address did not respond as a Mates server.');
   const revision = account.settings.usageDataRevision;
   const usageDataRevision =
     typeof revision === 'string' && /^(?:0|[1-9]\d{0,18})$/.test(revision) ? revision : null;
@@ -1920,7 +1937,7 @@ async function startRemote(connection) {
 }
 
 async function saveConnection(input) {
-  if (quitting) throw new Error('Nod is closing.');
+  if (quitting) throw new Error('Mates is closing.');
   if (input !== null) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
       throw new Error('Enter your server address and authentication token.');
@@ -1936,9 +1953,22 @@ async function saveConnection(input) {
 }
 
 function stayAwake(working) {
-  if (working && awakeBlocker === undefined)
+  engineWorking = working;
+  refreshAwake();
+}
+
+function refreshAwake() {
+  const awake =
+    !quitting &&
+    (engineWorking ||
+      (Boolean(engine) &&
+        engineRuntimeReady &&
+        !closingEngine &&
+        preferences.keepAwake &&
+        (preferences.keepAwakeOnBattery || !powerMonitor.isOnBatteryPower())));
+  if (awake && awakeBlocker === undefined)
     awakeBlocker = powerSaveBlocker.start('prevent-app-suspension');
-  if (!working && awakeBlocker !== undefined) {
+  if (!awake && awakeBlocker !== undefined) {
     powerSaveBlocker.stop(awakeBlocker);
     awakeBlocker = undefined;
   }
@@ -1946,9 +1976,9 @@ function stayAwake(working) {
 
 async function stopEngine() {
   void computerHelper.cancel().catch(() => {});
-  stayAwake(false);
   enginePreferencesReady = false;
   engineRuntimeReady = false;
+  stayAwake(false);
   stopNotifications?.();
   stopNotifications = undefined;
   unreadBadge?.stop();
@@ -1966,7 +1996,7 @@ async function stopEngine() {
       }
       finalTimeout = setTimeout(
         () =>
-          reject(new Error('The previous Nod process has not stopped. Quit and reopen the app.')),
+          reject(new Error('The previous Mates process has not stopped. Quit and reopen the app.')),
         5000,
       );
     }, 20_000);
@@ -1998,12 +2028,12 @@ async function transferWelcome() {
         const failure = await response.json().catch(() => undefined);
         const reason = typeof failure?.error === 'string' ? failure.error.trim() : '';
         throw new Error(
-          `Nod could not save your choice (HTTP ${response.status})${reason ? `: ${reason.replace(/[.\s]+$/, '')}` : ''}. Try again.`,
+          `Mates could not save your choice (HTTP ${response.status})${reason ? `: ${reason.replace(/[.\s]+$/, '')}` : ''}. Try again.`,
         );
       }
       const result = await response.json();
       if (result.settings?.usageData !== saved.welcome.usageData)
-        throw new Error('Nod could not confirm your choice. Try again.');
+        throw new Error('Mates could not confirm your choice. Try again.');
       await settings.acknowledgeWelcome(saved.welcome);
     }
     if (engineFailure) throw new Error(engineFailure);
@@ -2012,7 +2042,7 @@ async function transferWelcome() {
     welcomeTransferError = undefined;
     update({
       phase: engineRuntimeReady ? 'ready' : 'preparing',
-      message: engineRuntimeReady ? 'Nod is running on your computer.' : status.runtime.message,
+      message: engineRuntimeReady ? 'Mates is running on your computer.' : status.runtime.message,
       error: undefined,
     });
     if (pendingFeedback || foregroundWindow()) showEngine();
@@ -2031,8 +2061,8 @@ async function transferWelcome() {
 
 async function saveRendererSettings(event, value) {
   if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
-  if (quitting) throw new Error('Nod is closing.');
-  const allowed = ['theme', 'notifications', 'launchAtLogin'];
+  if (quitting) throw new Error('Mates is closing.');
+  const allowed = ['theme', 'notifications', 'launchAtLogin', ...Object.keys(behaviorDefaults)];
   if (isEngine(event) && value?.onboardingCompleted === true && Object.keys(value).length === 1) {
     if (!remoteConnection) await reconcileLocalSetup(true);
     else if (!(await accountSetupComplete()))
@@ -2057,7 +2087,7 @@ async function saveRendererSettings(event, value) {
       setOpenAtLogin(value.launchAtLogin);
       if (opensAtLogin() !== value.launchAtLogin)
         throw new Error(
-          'Open at login could not be updated. Check Nod in your computer’s login items, then try again.',
+          'Open at login could not be updated. Check Mates in your computer’s login items, then try again.',
         );
     } catch (error) {
       if (value.onboardingPreferenceStep !== 'complete' || value.launchAtLogin !== true)
@@ -2098,7 +2128,7 @@ async function accountSetupComplete() {
   const response = await engineRequest('/api/session');
   if (!response.ok)
     throw new Error(
-      `Nod could not read account setup: ${response.status} ${bounded(await response.text()) || response.statusText}`,
+      `Mates could not read account setup: ${response.status} ${bounded(await response.text()) || response.statusText}`,
     );
   return (await response.json()).settings?.onboardingCompleted === true;
 }
@@ -2129,17 +2159,18 @@ async function reconcileLocalSetup(required = false) {
 
 async function finishEnginePreparation(pending = false) {
   await appPreferences.sync();
-  if (quitting || !engine) throw new Error(engineFailure || 'Nod is closing.');
+  if (quitting || !engine) throw new Error(engineFailure || 'Mates is closing.');
   await reconcileLocalSetup();
-  if (quitting || !engine) throw new Error(engineFailure || 'Nod is closing.');
+  if (quitting || !engine) throw new Error(engineFailure || 'Mates is closing.');
   if (!pending && !engineRuntimeReady) {
     engine.postMessage({ type: 'nod-runtime-ready' });
     engineRuntimeReady = true;
+    refreshAwake();
   }
   update({
     phase: pending ? 'preparing' : 'ready',
     stage: pending ? status.runtime.stage : 'ready',
-    message: pending ? status.runtime.message : 'Nod is running on your computer.',
+    message: pending ? status.runtime.message : 'Mates is running on your computer.',
     progress: pending ? status.runtime.progress : undefined,
     secondsLeft: pending ? status.runtime.secondsLeft : undefined,
     engineReady: true,
@@ -2174,6 +2205,8 @@ function reportUpdateStatus(phase, progress) {
 
 function publicUpdateStatus() {
   return {
+    available: Boolean(updates),
+    version: app.getVersion(),
     phase: updatePhase,
     checking: Boolean(checkingUpdates),
     ...(updateProgress === undefined ? {} : { progress: updateProgress }),
@@ -2268,19 +2301,165 @@ function updateFailureDetails(error) {
   return parts.join(' ').slice(0, 2000);
 }
 
+async function startAutomaticUpdates() {
+  const { nodBuild } = JSON.parse(await readFile(join(desktopRoot, 'package.json'), 'utf8'));
+  if (
+    !automaticUpdates({
+      packaged: app.isPackaged,
+      testInstall,
+      platform: process.platform,
+      build: nodBuild,
+    })
+  )
+    return false;
+  const windows = process.platform === 'win32';
+  if (windows) await clearInstalledWindowsUpdates(windowsUpdates, app.getVersion()).catch(() => {});
+  updateSource = createUpdateSource({
+    sourceUrl: nodBuild?.updateSourceUrl,
+    fetch: chromiumFetch,
+  });
+  updates = createDesktopUpdater({
+    source: updateSource,
+    currentVersion: app.getVersion(),
+    native: windows ? undefined : autoUpdater,
+    prepareRuntime: async (candidate, signal, report) => {
+      const { version } = candidate;
+      void updateEvent('offered', {
+        version,
+        commit: candidate.source,
+        installer_bytes: candidate.installer?.bytes,
+        runtime_bytes: candidate.runtime?.bytes ?? candidate.runtime?.archive?.bytes,
+      });
+      const saved = await settings.get();
+      const includeRuntime =
+        !saved.serverUrl &&
+        (saved.onboardingPreferenceStep === 'complete' || saved.welcome?.continued === true);
+      if (windows) {
+        const { stageWindowsUpdate } = await import(
+          pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
+        );
+        void updateEvent('download-started', {
+          version,
+          target: 'installer',
+          with_runtime: includeRuntime,
+        });
+        const staged = await stageWindowsUpdate(candidate, {
+          directory: windowsUpdates,
+          resourcesPath: engineRoot,
+          signal,
+          fetch: chromiumFetch,
+          includeRuntime,
+          onProgress: (progress) => report('downloading', progress),
+        });
+        void updateEvent('download-finished', {
+          version,
+          target: 'installer',
+          verified: true,
+        });
+        return staged;
+      }
+      if (!includeRuntime) return;
+      void updateEvent('download-started', { version, target: 'runtime' });
+      const { prepareRuntimeUpdate } = await import(
+        pathToFileURL(join(engineRoot, 'desktop/runtime/assets.mjs')).href
+      );
+      const assets = await prepareRuntimeUpdate(candidate.runtime, {
+        resourcesPath: engineRoot,
+        downloadUrl: candidate.downloadUrl,
+        signal,
+        fetch: chromiumFetch,
+        onStatus: ({ progress }) => {
+          if (Number.isFinite(progress)) report('downloading', progress);
+        },
+      });
+      void updateEvent('download-finished', { version, target: 'runtime', verified: true });
+      report('preparing');
+      if (!engine || closingEngine) pendingPreload = assets;
+      else await preloadUpdateImages(assets, signal);
+    },
+    restart: restartForUpdate,
+    onStatus: reportUpdateStatus,
+  });
+  if (!windows) {
+    for (const name of [
+      'checking-for-update',
+      'update-available',
+      'update-not-available',
+      'before-quit-for-update',
+    ])
+      autoUpdater.on(name, () => void updateEvent(`native-${name}`));
+    autoUpdater.on(
+      'update-downloaded',
+      (_event, _notes, name) => void updateEvent('native-update-downloaded', { name }),
+    );
+    autoUpdater.on(
+      'error',
+      (error) =>
+        void updateEvent('native-error', {
+          message: updateFailureDetails(error),
+        }),
+    );
+  }
+  stopUpdateChecks = startDesktopUpdateChecks({
+    check: async () => {
+      if ((await settings.get()).downloadUpdates !== false) await checkForUpdates(false);
+    },
+    powerMonitor,
+    defer: macInstallerBusy,
+  });
+  let idleTimer;
+  const scheduleIdleInstall = () => {
+    idleTimer = setTimeout(async () => {
+      await installWhenIdle();
+      if (!quitting) scheduleIdleInstall();
+    }, 10 * 60_000);
+    idleTimer.unref?.();
+  };
+  scheduleIdleInstall();
+  stopIdleInstall = () => clearTimeout(idleTimer);
+  return true;
+}
+
+async function installWhenIdle() {
+  if (
+    !preferences.installUpdates ||
+    !updates?.ready ||
+    quitting ||
+    checkingUpdates ||
+    macInstallerBusy ||
+    foregroundWindow()
+  )
+    return;
+  if (engine) {
+    try {
+      const response = await engineRequest('/api/desktop/status');
+      if (!response.ok) return;
+      const { running } = await response.json();
+      if (!Array.isArray(running) || running.length) return;
+    } catch {
+      return;
+    }
+  }
+  if (quitting || foregroundWindow() || !updates?.ready || checkingUpdates) return;
+  void updateEvent('idle-install', { version: updates.ready.version });
+  await checkForUpdates(true, true, true).catch(() => {});
+}
+
 async function openUpdateDownload() {
   while (!installingUpdate) {
     try {
-      await shell.openExternal('https://nod.n8n.io/docs/get-started/install-desktop/');
+      await shell.openExternal(
+        'https://github.com/soumyacodes007/mates/blob/main/docs/src/content/docs/get-started/install-desktop.mdx',
+      );
       return;
     } catch (error) {
       const detail = updateFailureDetails(error);
       await updateEvent('download-page-failed', { message: detail });
       const { response } = await dialog.showMessageBox({
         type: 'info',
-        message: 'Nod could not open the download page.',
-        detail: `${detail}\n\nhttps://nod.n8n.io/docs/get-started/install-desktop/`,
-        buttons: ['Try again', quitting ? 'Quit Nod' : 'Not now'],
+        message: 'Mates could not open the download page.',
+        detail: `${detail}\n\nhttps://github.com/soumyacodes007/mates/blob/main/docs/src/content/docs/get-started/install-desktop.mdx`,
+        buttons: ['Try again', quitting ? 'Quit Mates' : 'Not now'],
         defaultId: 1,
         cancelId: 1,
         noLink: true,
@@ -2349,7 +2528,7 @@ function refreshUpdateMenu() {
   if (tray)
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Open Nod', click: showEngine },
+        { label: 'Open Mates', click: showEngine },
         { label: 'Settings…', click: () => showSettings() },
         { label: 'Report bug…', click: showFeedback },
         {
@@ -2367,7 +2546,7 @@ function refreshUpdateMenu() {
           ? [{ label: 'Replay onboarding…', click: replayOnboarding }]
           : []),
         { type: 'separator' },
-        { label: 'Quit Nod', click: () => app.quit() },
+        { label: 'Quit Mates', click: () => app.quit() },
       ]),
     );
   publishUpdateStatus();
@@ -2431,7 +2610,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         if (quitting) return;
         if (!candidate) {
           if (updateRequestedManually)
-            await dialog.showMessageBox({ message: 'Nod is up to date.', buttons: ['OK'] });
+            await dialog.showMessageBox({ message: 'Mates is up to date.', buttons: ['OK'] });
           return;
         }
         if (!updateRequestedManually) {
@@ -2440,7 +2619,7 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         }
         if (!updateRestartConfirmed) {
           const { response } = await dialog.showMessageBox({
-            message: `Nod ${candidate.version} is ready.`,
+            message: `Mates ${candidate.version} is ready.`,
             buttons: ['Restart', 'Later'],
             defaultId: 1,
             cancelId: 1,
@@ -2474,9 +2653,9 @@ async function checkForUpdates(manual = true, restartReady = false, confirmed = 
         if (!updateRequestedManually && !restarting) throw error;
         const { response } = await dialog.showMessageBox({
           type: 'info',
-          message: restarting ? 'Couldn’t restart Nod' : 'Couldn’t update Nod',
-          detail: `${message}\n\nYou can keep using Nod.`,
-          buttons: [restarting ? 'Retry restart' : 'Try again', 'Download Nod', 'Not now'],
+          message: restarting ? 'Couldn’t restart Mates' : 'Couldn’t update Mates',
+          detail: `${message}\n\nYou can keep using Mates.`,
+          buttons: [restarting ? 'Retry restart' : 'Try again', 'Download Mates', 'Not now'],
           defaultId: 2,
           cancelId: 2,
           noLink: true,
@@ -2509,9 +2688,9 @@ async function notifyUpdate(candidate) {
   )
     return true;
   const notification = new Notification({
-    title: `Nod ${candidate.version} is ready`,
+    title: `Mates ${candidate.version} is ready`,
     icon: notificationIcon,
-    body: 'Restart Nod to use the new version.',
+    body: 'Restart Mates to use the new version.',
   });
   displayedNotifications.add(notification);
   notification.on('show', () => {
@@ -2555,10 +2734,10 @@ async function restartForUpdate() {
   await quit(installUpdate, undefined, true);
 }
 
-async function rememberState(window) {
+async function rememberState(window, version = updates?.ready?.version) {
   session.fromPartition(clientPartition).flushStorageData();
   const state = JSON.stringify({
-    version: updates?.ready?.version,
+    version,
     path: URL.parse(window?.webContents.getURL() ?? '')?.pathname,
     bounds: window?.getNormalBounds(),
     maximized: window?.isMaximized(),
@@ -2639,9 +2818,9 @@ async function confirmRestart() {
     : [];
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    message: work.length ? 'Nod is still working.' : 'Nod could not check its current work.',
+    message: work.length ? 'Mates is still working.' : 'Mates could not check its current work.',
     detail: work.length
-      ? `Restarting now stops ${new Intl.ListFormat('en').format(work)}. You can ask Nod to continue afterwards.`
+      ? `Restarting now stops ${new Intl.ListFormat('en').format(work)}. You can ask Mates to continue afterwards.`
       : 'Restarting now may stop a task in progress.',
     buttons: ['Restart now', 'Later'],
     defaultId: 1,
@@ -2695,12 +2874,14 @@ async function installUpdate({ relaunch = true } = {}) {
 }
 
 async function quitApp() {
+  if (preferences.restoreWorkspace && engineWindow && !engineWindow.isDestroyed())
+    await rememberState(engineWindow, null);
   if (installUpdateOnQuit && process.platform === 'win32' && updates?.ready)
     await quit(() => installUpdate({ relaunch: false }), undefined, true);
   else await quit(() => app.exit());
 }
 
-async function quit(complete, failure = 'Nod could not finish shutting down.', update = false) {
+async function quit(complete, failure = 'Mates could not finish shutting down.', update = false) {
   quitting = true;
   startupFeedback.close();
   stayAwake(false);
@@ -2709,6 +2890,7 @@ async function quit(complete, failure = 'Nod could not finish shutting down.', u
   );
   await zoomPersistence;
   stopUpdateChecks?.();
+  stopIdleInstall?.();
   const stoppingUpdates = updates?.dispose();
   updateReadinessNotice();
   stopNotifications?.();
@@ -2745,7 +2927,7 @@ async function removeAllData() {
     await removeProfile({ dataRoot: profileRoot, resourcesPath: engineRoot });
     app.relaunch();
     app.exit();
-  }, 'Nod could not remove all its data.');
+  }, 'Mates could not remove all its data.');
 }
 
 async function finishQuit(complete, failure, update = false) {
@@ -2762,10 +2944,10 @@ async function finishQuit(complete, failure, update = false) {
       await writeDiagnostic(detail).catch(() => {});
       const { response } = await dialog.showMessageBox({
         type: 'warning',
-        message: installing ? 'Nod could not install the update.' : failure,
-        detail: `${detail}\n\n${installing ? 'Nod has stopped. Try the installation again or download Nod.' : 'Try again to finish quitting.'}`,
+        message: installing ? 'Mates could not install the update.' : failure,
+        detail: `${detail}\n\n${installing ? 'Mates has stopped. Try the installation again or download Mates.' : 'Try again to finish quitting.'}`,
         buttons: installing
-          ? ['Retry installation', 'Download Nod', 'Quit without updating']
+          ? ['Retry installation', 'Download Mates', 'Quit without updating']
           : ['Try again', 'Quit anyway'],
         defaultId: installing ? 2 : 0,
         cancelId: installing ? 2 : 0,
@@ -2786,7 +2968,7 @@ async function finishQuit(complete, failure, update = false) {
 
 async function validateStart() {
   await settings.get();
-  if (quitting) throw new Error('Nod is closing.');
+  if (quitting) throw new Error('Mates is closing.');
 }
 
 async function startEngine({ runtime, signal, pending = false }) {
@@ -2797,19 +2979,19 @@ async function startEngine({ runtime, signal, pending = false }) {
   if (engine && enginePreferencesReady) return finishEnginePreparation(pending);
   if (engine) {
     if (!(await confirmRestart()))
-      throw Object.assign(new Error('Restart Nod when it finishes its current work.'), {
+      throw Object.assign(new Error('Restart Mates when it finishes its current work.'), {
         code: 'NOD_RESTART_DEFERRED',
       });
     await stopEngine();
   }
-  if (quitting) throw new Error('Nod is closing.');
+  if (quitting) throw new Error('Mates is closing.');
   const startup = setupWindow;
   if (startup && pendingRenderers.has(startup)) await setupWindowLoaded;
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error('Mates is closing.');
   if (startup?.isDestroyed() || status.windowError)
-    throw new Error('Nod could not open setup. Reopen the window, then try again.');
+    throw new Error('Mates could not open setup. Reopen the window, then try again.');
   const port = await availablePort(resumePort).catch(() => availablePort());
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error('Mates is closing.');
   engineBound = false;
   authToken = randomBytes(32).toString('base64url');
   knownSecrets.add(authToken);
@@ -2821,7 +3003,7 @@ async function startEngine({ runtime, signal, pending = false }) {
     unlockingKeys: true,
   });
   await new Promise((accept) => setTimeout(accept, 50));
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error('Mates is closing.');
   const providerEnvironment = await settings.environment();
   const owner = await profileOwner();
   if (providerEnvironment.NOD_VAULT_KEY) knownSecrets.add(providerEnvironment.NOD_VAULT_KEY);
@@ -2858,10 +3040,10 @@ async function startEngine({ runtime, signal, pending = false }) {
     ...(tracesToken ? { NOD_TRACES_TOKEN: tracesToken } : {}),
     PI_CODING_AGENT_DIR: join(profileRoot, 'pi'),
   };
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error('Mates is closing.');
   update({
     phase: 'starting',
-    message: 'Starting Nod.',
+    message: 'Starting Mates.',
     needsRuntimeArchive: false,
     unlockingKeys: false,
   });
@@ -2871,7 +3053,7 @@ async function startEngine({ runtime, signal, pending = false }) {
     cwd: engineRoot,
     env: environment,
     stdio: 'pipe',
-    serviceName: 'Nod engine',
+    serviceName: 'Mates engine',
   });
   engine = child;
   child.on('message', (message) => {
@@ -2926,7 +3108,7 @@ async function startEngine({ runtime, signal, pending = false }) {
         (status.phase === 'error' && status.error) ||
         (status.runtime.phase === 'error' && status.runtime.message) ||
         failure ||
-        `Nod’s background service stopped${enginePreferencesReady ? '' : ' before it was ready'}${Number.isInteger(code) ? ` (code ${code})` : ''}. Try again to restart it.`;
+        `Mates’ background service stopped${enginePreferencesReady ? '' : ' before it was ready'}${Number.isInteger(code) ? ` (code ${code})` : ''}. Try again to restart it.`;
     stopNotifications?.({ clear: closingEngine || quitting });
     stopNotifications = undefined;
     if (!closingEngine)
@@ -2944,6 +3126,7 @@ async function startEngine({ runtime, signal, pending = false }) {
     engineBound = false;
     authToken = '';
     engineRuntimeReady = false;
+    refreshAwake();
     update({ engineReady: false });
     if (status.phase !== 'updating') {
       void persistCurrentZoomFactor().catch(
@@ -2970,7 +3153,7 @@ async function startEngine({ runtime, signal, pending = false }) {
   while (Date.now() < deadline && engine === child && !signal.aborted) {
     if (!slow && Date.now() - started > 20_000) {
       slow = true;
-      update({ message: 'Starting Nod. This can take a few minutes.' });
+      update({ message: 'Starting Mates. This can take a few minutes.' });
     }
     try {
       const response = await engineRequest('/api/health');
@@ -3003,7 +3186,7 @@ async function startEngine({ runtime, signal, pending = false }) {
   if (!ready || engine !== child || signal.aborted) {
     await stopEngine();
     throw new Error(
-      failure || 'Nod’s background service did not respond. Try again to restart it.',
+      failure || 'Mates’ background service did not respond. Try again to restart it.',
     );
   }
   enginePreferencesReady = true;
@@ -3094,7 +3277,7 @@ async function chooseComputerDirectory() {
   if (process.platform !== 'win32' || lifecycle.busy || quitting || !status.runtime.needsStorage)
     throw new Error('This setup action is unavailable.');
   const chosen = await dialog.showOpenDialog(setupWindow, {
-    title: 'Choose a folder for Nod’s private computer',
+    title: 'Choose a folder for Mates’ private computer',
     buttonLabel: 'Use this folder',
     properties: ['openDirectory', 'createDirectory'],
   });
@@ -3106,21 +3289,22 @@ async function chooseComputerDirectory() {
       index ? directory.toLowerCase().startsWith(path) : directory.toLowerCase() === path,
     )
   )
-    throw new Error('Choose a folder outside Nod’s own data.');
+    throw new Error('Choose a folder outside Mates’ own data.');
   await settings.save({ computerDirectory: directory });
   return prepare({ retry: true });
 }
 
 async function importRuntime() {
-  if (lifecycle.busy || quitting) throw new Error('Wait for Nod to finish its current setup step.');
+  if (lifecycle.busy || quitting)
+    throw new Error('Wait for Mates to finish its current setup step.');
   const chosen = await dialog.showOpenDialog(setupWindow, {
-    title: 'Choose the Nod Runtime pack',
+    title: 'Choose the Mates Runtime pack',
     buttonLabel: 'Install runtime',
     properties: ['openFile'],
-    filters: [{ name: 'Nod Runtime pack', extensions: ['gz', 'tgz'] }],
+    filters: [{ name: 'Mates Runtime pack', extensions: ['gz', 'tgz'] }],
   });
   if (chosen.canceled || !chosen.filePaths[0] || quitting) return status;
-  if (lifecycle.busy) throw new Error('Wait for Nod to finish its current setup step.');
+  if (lifecycle.busy) throw new Error('Wait for Mates to finish its current setup step.');
   try {
     await lifecycle.install(async ({ signal, onStatus }) => {
       const { installRuntimeArchive } = await import(
@@ -3199,8 +3383,8 @@ else {
         !app.isInApplicationsFolder()
       ) {
         const { response } = await dialog.showMessageBox({
-          message: 'Move Nod to your Applications folder?',
-          detail: 'Nod can update itself only from Applications.',
+          message: 'Move Mates to your Applications folder?',
+          detail: 'Mates can update itself only from Applications.',
           buttons: ['Move to Applications', 'Not Now'],
           defaultId: 0,
           cancelId: 1,
@@ -3214,104 +3398,10 @@ else {
           }
         }
       }
-      if (app.isPackaged && !testInstall && ['darwin', 'win32'].includes(process.platform)) {
-        const { nodBuild } = JSON.parse(await readFile(join(desktopRoot, 'package.json'), 'utf8'));
-        const windows = process.platform === 'win32';
-        if (windows)
-          await clearInstalledWindowsUpdates(windowsUpdates, app.getVersion()).catch(() => {});
-        updateSource = createUpdateSource({
-          sourceUrl: nodBuild?.updateSourceUrl,
-          fetch: chromiumFetch,
-        });
-        updates = createDesktopUpdater({
-          source: updateSource,
-          currentVersion: app.getVersion(),
-          native: windows ? undefined : autoUpdater,
-          prepareRuntime: async (candidate, signal, report) => {
-            const { version } = candidate;
-            void updateEvent('offered', {
-              version,
-              commit: candidate.source,
-              installer_bytes: candidate.installer?.bytes,
-              runtime_bytes: candidate.runtime?.bytes ?? candidate.runtime?.archive?.bytes,
-            });
-            const saved = await settings.get();
-            const includeRuntime =
-              !saved.serverUrl &&
-              (saved.onboardingPreferenceStep === 'complete' || saved.welcome?.continued === true);
-            if (windows) {
-              const { stageWindowsUpdate } = await import(
-                pathToFileURL(join(engineRoot, 'desktop/runtime/windows.mjs')).href
-              );
-              void updateEvent('download-started', {
-                version,
-                target: 'installer',
-                with_runtime: includeRuntime,
-              });
-              const staged = await stageWindowsUpdate(candidate, {
-                directory: windowsUpdates,
-                resourcesPath: engineRoot,
-                signal,
-                fetch: chromiumFetch,
-                includeRuntime,
-                onProgress: (progress) => report('downloading', progress),
-              });
-              void updateEvent('download-finished', {
-                version,
-                target: 'installer',
-                verified: true,
-              });
-              return staged;
-            }
-            if (!includeRuntime) return;
-            void updateEvent('download-started', { version, target: 'runtime' });
-            const { prepareRuntimeUpdate } = await import(
-              pathToFileURL(join(engineRoot, 'desktop/runtime/assets.mjs')).href
-            );
-            const assets = await prepareRuntimeUpdate(candidate.runtime, {
-              resourcesPath: engineRoot,
-              downloadUrl: candidate.downloadUrl,
-              signal,
-              fetch: chromiumFetch,
-              onStatus: ({ progress }) => {
-                if (Number.isFinite(progress)) report('downloading', progress);
-              },
-            });
-            void updateEvent('download-finished', { version, target: 'runtime', verified: true });
-            report('preparing');
-            if (!engine || closingEngine) pendingPreload = assets;
-            else await preloadUpdateImages(assets, signal);
-          },
-          restart: restartForUpdate,
-          onStatus: reportUpdateStatus,
-        });
-        if (!windows) {
-          for (const name of [
-            'checking-for-update',
-            'update-available',
-            'update-not-available',
-            'before-quit-for-update',
-          ])
-            autoUpdater.on(name, () => void updateEvent(`native-${name}`));
-          autoUpdater.on(
-            'update-downloaded',
-            (_event, _notes, name) => void updateEvent('native-update-downloaded', { name }),
-          );
-          autoUpdater.on(
-            'error',
-            (error) =>
-              void updateEvent('native-error', {
-                message: updateFailureDetails(error),
-              }),
-          );
-        }
-        stopUpdateChecks = startDesktopUpdateChecks({
-          check: () => checkForUpdates(false),
-          powerMonitor,
-          defer: macInstallerBusy,
-        });
-      }
+      await startAutomaticUpdates();
       nativeTheme.on('updated', publishPreferences);
+      powerMonitor.on('on-ac', refreshAwake);
+      powerMonitor.on('on-battery', refreshAwake);
       configureAppSession();
       const image = nativeImage.createFromPath(join(desktopRoot, 'main', 'trayTemplate.png'));
       image.setTemplateImage(true);
@@ -3320,7 +3410,7 @@ else {
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
           {
-            label: 'Nod',
+            label: 'Mates',
             submenu: [
               { role: 'about' },
               { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => showSettings() },
@@ -3418,6 +3508,24 @@ else {
         const restart = updateFailure.phase === 'restart';
         await checkForUpdates(true, restart, restart);
       });
+      ipcMain.handle('nod:updates:check', async (event) => {
+        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!updates) throw new Error('Updates are unavailable in this build of Mates.');
+        if (quitting) throw new Error('Mates is closing.');
+        await checkForUpdates(true);
+      });
+      ipcMain.handle('nod:app:restart', async (event) => {
+        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (quitting) throw new Error('Mates is closing.');
+        if (!(await confirmRestart())) return false;
+        if (preferences.restoreWorkspace && engineWindow && !engineWindow.isDestroyed())
+          await rememberState(engineWindow, null);
+        await quit(() => {
+          app.relaunch();
+          app.exit();
+        });
+        return true;
+      });
       ipcMain.handle('nod:updates:restart', async (event) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
         if ((!updates?.ready && !checkingUpdates) || quitting)
@@ -3443,6 +3551,18 @@ else {
         event.sender.setZoomFactor(factor);
         await persistZoomFactor(event.sender);
         return event.sender.getZoomFactor();
+      });
+      ipcMain.handle('nod:pin:get', (event) => {
+        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        return BrowserWindow.fromWebContents(event.sender)?.isAlwaysOnTop() ?? false;
+      });
+      ipcMain.handle('nod:pin:set', (event, pinned) => {
+        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (typeof pinned !== 'boolean') throw new Error('Choose whether to keep Mates on top.');
+        const window = BrowserWindow.fromWebContents(event.sender);
+        if (!window) throw new Error('The Mates window is no longer open.');
+        window.setAlwaysOnTop(pinned);
+        return window.isAlwaysOnTop();
       });
       ipcMain.handle('nod:connection:get', (event) => {
         allowSetup(event);
@@ -3561,7 +3681,7 @@ else {
       });
       ipcMain.handle('nod:preferences:theme', async (event, theme) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
-        if (quitting) throw new Error('Nod is closing.');
+        if (quitting) throw new Error('Mates is closing.');
         applyPreferences(await settings.save({ theme }));
         return publicPreferences();
       });
@@ -3572,9 +3692,7 @@ else {
           !value ||
           typeof value !== 'object' ||
           Array.isArray(value) ||
-          Object.keys(value).some(
-            (key) => !['theme', 'notifications', 'launchAtLogin'].includes(key),
-          )
+          Object.keys(value).some((key) => !preferenceKeys.includes(key))
         )
           throw new Error('These preferences are not supported.');
         await saveRendererSettings(event, value);
@@ -3631,7 +3749,7 @@ else {
           type: 'question',
           message: 'Install Windows Subsystem for Linux?',
           detail:
-            'Windows will ask for administrator approval. Restart your PC after installation, then open Nod again.',
+            'Windows will ask for administrator approval. Restart your PC after installation, then open Mates again.',
           buttons: ['Install WSL', 'Cancel'],
           defaultId: 0,
           cancelId: 1,
@@ -3644,8 +3762,8 @@ else {
         await lifecycle.install(installWsl, { warmup: false });
         update({
           phase: 'error',
-          message: 'Restart your PC, then open Nod again.',
-          error: 'Restart your PC, then open Nod again.',
+          message: 'Restart your PC, then open Mates again.',
+          error: 'Restart your PC, then open Mates again.',
           needsWsl: false,
         });
         return status;
@@ -3662,7 +3780,7 @@ else {
       });
       ipcMain.handle('nod:chat-read:set', async (event, ownerId, threadId, cursor) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
-        if (quitting) throw new Error('Nod is closing.');
+        if (quitting) throw new Error('Mates is closing.');
         if (remoteConnection && ownerId !== remoteConnection.owner)
           throw new Error('This chat does not belong to your server.');
         await chatReadCursors.set(remoteConnection?.cursorOwner || ownerId, threadId, cursor);

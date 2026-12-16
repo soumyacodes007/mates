@@ -70,7 +70,7 @@ if (signed && process.env.NOD_RELEASE_PLAN) await checkRelease(root, version);
 else if (signed && version !== configuration.version)
   throw new Error('Prepare the desktop package version before its signed release.');
 configuration.version = version;
-const repository = process.env.GITHUB_REPOSITORY || 'n8n-io/nod';
+const repository = process.env.GITHUB_REPOSITORY || 'soumyacodes007/mates';
 if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository))
   throw new Error('The desktop release repository is invalid.');
 const buildOptions = desktopBuildOptions();
@@ -148,6 +148,7 @@ configuration.nodBuild = {
   modified: Boolean(await run('/usr/bin/git', ['-C', root, 'status', '--porcelain'])),
   ...(release ? { runtime: release.id } : {}),
   ...(updateSourceUrl ? { updateSourceUrl } : {}),
+  ...(signing?.mode === 'developer-id' ? { signed: true } : {}),
   ...buildOptions,
 };
 delete configuration.devDependencies;
