@@ -77,6 +77,7 @@ configuration.nodBuild = {
   builtAt: new Date().toISOString(),
   platform: 'win32-x64',
   ...(updateSourceUrl ? { updateSourceUrl } : {}),
+  ...(signed ? { signed: true } : {}),
   ...buildOptions,
 };
 delete configuration.devDependencies;

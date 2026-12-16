@@ -77,6 +77,8 @@ contextBridge.exposeInMainWorld('nodDesktop', {
   retryUpdate: (id) => invoke('nod:updates:retry', id),
   downloadUpdate: () => invoke('nod:updates:download'),
   restartUpdate: () => invoke('nod:updates:restart'),
+  checkUpdates: () => invoke('nod:updates:check'),
+  restartApp: () => invoke('nod:app:restart'),
   onUpdateStatus: (listener) => {
     const receive = (_event, value) => listener(value);
     ipcRenderer.on('nod:updates:status', receive);
@@ -99,6 +101,8 @@ contextBridge.exposeInMainWorld('nodDesktop', {
   savePreferences: (input) => invoke('nod:preferences:save', input),
   getZoomFactor: () => invoke('nod:zoom:get'),
   setZoomFactor: (factor) => invoke('nod:zoom:set', factor),
+  getPinned: () => invoke('nod:pin:get'),
+  setPinned: (pinned) => invoke('nod:pin:set', pinned),
   removeAllData: () => invoke('nod:data:remove'),
   onOpenSettings: (listener) => {
     if (typeof listener !== 'function') throw new TypeError('A settings listener is required.');
