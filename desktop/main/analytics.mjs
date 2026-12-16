@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function createDesktopAnalytics(path, { packaged = false, env = process.env } = {}) {
+export function createDesktopAnalytics(path, { env = process.env } = {}) {
   let configuration;
   return () => {
     configuration ??= (async () => {
@@ -25,9 +25,7 @@ export function createDesktopAnalytics(path, { packaged = false, env = process.e
         if (!uuid.test(id)) throw new Error('The analytics installation ID is invalid.');
       }
       return {
-        enabled:
-          env.NOD_ANALYTICS_ENABLED === 'true' ||
-          (env.NOD_ANALYTICS_ENABLED !== 'false' && packaged),
+        enabled: env.NOD_ANALYTICS_ENABLED === 'true',
         distinctId: `local:${id.toLowerCase()}`,
       };
     })();

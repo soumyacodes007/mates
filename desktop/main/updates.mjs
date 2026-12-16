@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-const defaultRepository = 'n8n-io/nod';
+const defaultRepository = 'soumyacodes007/mates';
 const hash = /^[a-f0-9]{64}$/;
 const sourceHash = /^[a-f0-9]{40}$/;
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -113,6 +113,12 @@ async function githubReleaseTag(repository, name, request, signal) {
     throw new Error('The latest desktop release is invalid.');
   versionParts(tag.slice(5));
   return tag;
+}
+
+export function automaticUpdates({ packaged, testInstall, platform, build }) {
+  return (
+    packaged && !testInstall && build?.signed === true && ['darwin', 'win32'].includes(platform)
+  );
 }
 
 export function createUpdateSource({
@@ -424,8 +430,8 @@ export function createDesktopUpdater({
       return ready;
     },
     check() {
-      if (disposed) return Promise.reject(new Error('Nod is closing.'));
-      if (restarting) return Promise.reject(new Error('Nod is restarting.'));
+      if (disposed) return Promise.reject(new Error('Mates is closing.'));
+      if (restarting) return Promise.reject(new Error('Mates is restarting.'));
       if (checking) return checking;
       checking = (async () => {
         onStatus('checking');
@@ -459,7 +465,7 @@ export function createDesktopUpdater({
               );
             const unavailable = () =>
               finish(new Error('The selected desktop update is unavailable.'));
-            const aborted = () => finish(new Error('Nod is closing.'));
+            const aborted = () => finish(new Error('Mates is closing.'));
             const timeout = setTimeout(
               () => finish(new Error('The desktop update download timed out.')),
               downloadTimeout,

@@ -35,6 +35,7 @@ import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { build } from 'esbuild';
 import {
+  behaviorDefaults,
   createSettingsStore,
   desktopContentPolicy,
   serverOrigin,
@@ -109,6 +110,7 @@ test('external app links can only open named screens without action data', () =>
     assert.equal(appOpenPath(value, appPages), null);
 });
 import {
+  automaticUpdates,
   createDesktopUpdater,
   createUpdateSource,
   startDesktopUpdateChecks,
@@ -602,7 +604,15 @@ async function runningDesktop(
     }
     return appSessions.get(partition);
   };
+  const startedUpdates = [];
   const context = {
+    automaticUpdates,
+    createUpdateSource: (options) => (startedUpdates.push(['source', options.sourceUrl]), {}),
+    createDesktopUpdater: () => (startedUpdates.push(['updater']), {}),
+    startDesktopUpdateChecks: () => (startedUpdates.push(['checks']), () => {}),
+    clearInstalledWindowsUpdates: async () => startedUpdates.push(['cleared']),
+    chromiumFetch: () => assert.fail('Starting updates must not fetch.'),
+    powerMonitor: new EventEmitter(),
     readFileSync: (path) =>
       JSON.stringify(path.endsWith('posthog-host.json') ? posthogHost : appPages),
     appOpenPath,
@@ -752,6 +762,7 @@ async function runningDesktop(
       }
       return response;
     },
+    behaviorDefaults,
     createSettingsStore: () => storage.store,
     createMacEncryption,
     serverOrigin,
@@ -1065,6 +1076,7 @@ async function runningDesktop(
       setReady: (ready) => { status.phase = ready ? 'ready' : 'starting'; },
       status: () => status,
       notifyReady: updateReadinessNotice,
+      startUpdates: () => startAutomaticUpdates(),
       checkUpdates: (updater, manual = true, restartReady = false) => { updates = updater; return checkForUpdates(manual, restartReady); },
       detectInstaller: async () => { const restart = await openedDuringUpdateRestart(); refreshUpdateMenu(); return restart; },
       installerBusy: () => macInstallerBusy,
@@ -1084,6 +1096,7 @@ async function runningDesktop(
   initialized = true;
   return {
     ...context.running,
+    startedUpdates,
     openLink: (value) => appEvents.emit('open-url', { preventDefault() {} }, value),
     secondInstance: (argv) => appEvents.emit('second-instance', {}, argv),
     windows,
@@ -1185,6 +1198,7 @@ test('fresh packaged Welcome captures one bounded opening and preserves an uncer
           initialState: 'fresh',
           allowStart: true,
           packaged: true,
+          environment: { NOD_ANALYTICS_ENABLED: 'true' },
           buildMetadata: { release: true },
           version: '0.1.17',
           nativeAnalyticsResponse: accepted
@@ -1312,6 +1326,7 @@ test('opting out on Welcome stops later startup path events', async (t) => {
   const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
     initialState: 'fresh',
     packaged: true,
+    environment: { NOD_ANALYTICS_ENABLED: 'true' },
     buildMetadata: { release: true },
     version: '0.1.17',
   });
@@ -1350,6 +1365,7 @@ test('native local setup observes early runtime failure and recovery without pri
     initialState: 'fresh',
     allowStart: true,
     packaged: true,
+    environment: { NOD_ANALYTICS_ENABLED: 'true' },
     buildMetadata: { release: true },
     version: '0.1.17',
     prepareRuntime: async ({ onStatus, onStorageReady }) => {
@@ -1462,7 +1478,7 @@ test('queued native local setup observations stop after consent or path changes 
         packaged: true,
         buildMetadata: { release: true },
         version: '0.1.17',
-        environment: action === 'disabled' ? { NOD_ANALYTICS_ENABLED: 'false' } : {},
+        environment: { NOD_ANALYTICS_ENABLED: action === 'disabled' ? 'false' : 'true' },
         nativeMetadataRead: () => {
           if (!hold) return;
           loading.resolve();
@@ -1523,6 +1539,7 @@ test(
             initialState: 'fresh',
             allowStart: true,
             packaged: true,
+            environment: { NOD_ANALYTICS_ENABLED: 'true' },
             buildMetadata: { release: true },
             version: '0.1.17',
             existingProfileRoot: event === 'startup_path_selected',
@@ -1582,6 +1599,7 @@ test('a later local choice replaces an earlier remote startup path under the sam
   const options = {
     initialState: 'fresh',
     packaged: true,
+    environment: { NOD_ANALYTICS_ENABLED: 'true' },
     buildMetadata: { release: true },
     version: '0.1.17',
   };
@@ -1744,7 +1762,7 @@ test('a first Windows setup without disk space offers another folder and retries
   const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   const choose = f.handlers.get('nod:runtime:choose-folder');
   chosen = join(f.profileRoot, 'synthetic-inside');
-  await assert.rejects(choose(event), /outside Nod/);
+  await assert.rejects(choose(event), /outside Mates/);
   assert.equal(await f.storage.store.computerDirectory(), undefined);
   assert.equal(attempts, 1);
   chosen = join(dirname(f.profileRoot), 'synthetic-other-drive');
@@ -3653,7 +3671,7 @@ test('quit requests install once, skip installer conflicts, and still close afte
         assert.match(options.detail, /Synthetic PowerShell launch failure/);
         assert.deepEqual(Array.from(options.buttons), [
           'Retry installation',
-          'Download Nod',
+          'Download Mates',
           'Quit without updating',
         ]);
         return { response: 2 };
@@ -4780,7 +4798,7 @@ test('the engine reaches 1Password only through a separate helper that may load 
   const [helper] = f.helpers;
   assert.match(helper.file, /[\\/]desktop[\\/]main[\\/]onepassword\.mjs$/);
   assert.equal(helper.options.allowLoadingUnsignedLibraries, true);
-  assert.equal(helper.options.serviceName, 'Nod 1Password');
+  assert.equal(helper.options.serviceName, 'Mates 1Password');
   assert.deepEqual(JSON.parse(JSON.stringify(helper.options.env)), { HOME: '/Users/synthetic' });
   assert.deepEqual(JSON.parse(JSON.stringify(helper.args)), ['0.0.0-test']);
   assert.deepEqual(JSON.parse(JSON.stringify(helper.sent)), [
@@ -5032,6 +5050,7 @@ test('verified server connections use the desktop ID and require both sharing ga
         {
           initialState: 'fresh',
           packaged: true,
+          environment: { NOD_ANALYTICS_ENABLED: 'true' },
           buildMetadata: { release: true },
           version: '0.1.17',
           prepareRuntime: () => assert.fail('A remote client must not prepare a local runtime.'),
@@ -5147,6 +5166,7 @@ test('server consent changes during native capture suppress a verified connectio
         {
           initialState: 'fresh',
           packaged: true,
+          environment: { NOD_ANALYTICS_ENABLED: 'true' },
           buildMetadata: { release: true },
           version: '0.1.17',
           prepareRuntime: () => assert.fail('A remote client must not prepare a local runtime.'),
@@ -6117,6 +6137,30 @@ test('startup reads preserve older settings for rollback until an owner preferen
   assert.deepEqual(await f.reopen().environment(), expected);
 });
 
+test('app behavior settings default for older files and persist only boolean choices', async (t) => {
+  const f = await fixture(t);
+  await f.store.save({ theme: 'dark', notifications: true, launchAtLogin: true });
+  const saved = await f.reopen().get();
+  assert.equal(saved.keepRunning, true);
+  assert.equal(saved.keepAwake, false);
+  assert.equal(saved.keepAwakeOnBattery, false);
+  assert.equal(saved.restoreWorkspace, false);
+  assert.equal(saved.downloadUpdates, true);
+  assert.equal(saved.installUpdates, false);
+  await f.store.save({ keepAwake: true, keepRunning: false, downloadUpdates: false });
+  const reopened = await f.reopen().get();
+  assert.equal(reopened.keepAwake, true);
+  assert.equal(reopened.keepRunning, false);
+  assert.equal(reopened.downloadUpdates, false);
+  assert.equal(reopened.theme, 'dark');
+  const before = await readFile(f.path, 'utf8');
+  await assert.rejects(f.store.save({ keepAwake: 'yes' }), /preferences/);
+  await assert.rejects(f.store.save({ dockSize: 'large' }), /not supported/);
+  assert.equal(await readFile(f.path, 'utf8'), before);
+  await writeFile(f.path, JSON.stringify({ ...JSON.parse(before), installUpdates: 'later' }));
+  await assert.rejects(f.reopen().get(), /could not open its saved settings/);
+});
+
 test('macOS settings unlock asynchronously without rewriting existing ciphertext or calling synchronous storage', async (t) => {
   for (const platform of ['darwin', 'win32', 'linux']) {
     await t.test(platform, async (t) => {
@@ -7023,9 +7067,10 @@ function updateReleaseFixture(sourceUrl, arch = 'arm64', redirectAssets = false)
     runtime,
     update: { file: `nod-${arch}.zip`, bytes: 1000, sha256: 'e'.repeat(64) },
   };
-  const base = sourceUrl || 'https://github.com/n8n-io/nod/releases';
-  const direct = (tag, file) => `https://github.com/n8n-io/nod/releases/download/${tag}/${file}`;
-  const alias = `https://github.com/n8n-io/nod/releases/latest/download/${name('release')}`;
+  const base = sourceUrl || 'https://github.com/soumyacodes007/mates/releases';
+  const direct = (tag, file) =>
+    `https://github.com/soumyacodes007/mates/releases/download/${tag}/${file}`;
+  const alias = `https://github.com/soumyacodes007/mates/releases/latest/download/${name('release')}`;
   const redirects = new Map([[alias, direct(release.tag_name, name('release'))]]);
   const feed = { url: direct(release.tag_name, `nod-${arch}.zip`), name: 'Nod 0.2.0' };
   const assetPath = (owner, entry) =>
@@ -7086,6 +7131,55 @@ function updateReleaseFixture(sourceUrl, arch = 'arm64', redirectAssets = false)
   return { source, calls, values, release, pack, runtime, manifest, base, alias, redirects, feed };
 }
 
+test('only signed Mac and Windows release builds check for updates on their own', () => {
+  const signed = { signed: true };
+  const checks = (overrides) =>
+    automaticUpdates({
+      packaged: true,
+      testInstall: false,
+      platform: 'darwin',
+      build: signed,
+      ...overrides,
+    });
+  assert.equal(checks({}), true);
+  assert.equal(checks({ platform: 'win32' }), true);
+  assert.equal(checks({ build: {} }), false);
+  assert.equal(checks({ build: { signed: 'true' } }), false);
+  assert.equal(checks({ build: undefined }), false);
+  assert.equal(checks({ platform: 'linux' }), false);
+  assert.equal(checks({ packaged: false }), false);
+  assert.equal(checks({ testInstall: true }), false);
+});
+
+test('an unsigned desktop build starts no update checks, and a signed one starts them once', async (t) => {
+  for (const [platform, buildMetadata, expected] of [
+    ['darwin', { release: true }, []],
+    ['win32', { release: true }, []],
+    ['darwin', { release: true, signed: true }, [['source', undefined], ['updater'], ['checks']]],
+    [
+      'win32',
+      { release: true, signed: true },
+      [['cleared'], ['source', undefined], ['updater'], ['checks']],
+    ],
+    ['linux', { release: true, signed: true }, []],
+  ]) {
+    await t.test(`${platform} ${buildMetadata.signed ? 'signed' : 'unsigned'}`, async (t) => {
+      const f = await runningDesktop(t, async () => Response.json({}), {
+        initialState: 'fresh',
+        packaged: true,
+        platform,
+        buildMetadata,
+      });
+      try {
+        assert.equal(await f.startUpdates(), expected.length > 0);
+        assert.deepEqual(f.startedUpdates, expected);
+      } finally {
+        await f.close();
+      }
+    });
+  }
+});
+
 test('desktop updates bind newer published releases and both source adapters to exact app and runtime assets', async () => {
   for (const suffix of ['?', '#'])
     assert.throws(() =>
@@ -7100,13 +7194,13 @@ test('desktop updates bind newer published releases and both source adapters to 
       candidate.downloadUrl,
       sourceUrl
         ? `${sourceUrl}/releases/18/assets/201/${f.runtime.archive.file}`
-        : `https://github.com/n8n-io/nod/releases/download/nod-v0.1.9/${f.runtime.archive.file}`,
+        : `https://github.com/soumyacodes007/mates/releases/download/nod-v0.1.9/${f.runtime.archive.file}`,
     );
     assert.equal(
       candidate.feedUrl,
       sourceUrl
         ? `${sourceUrl}/releases/12/feed/103?version=0.1.0&platform=darwin-arm64`
-        : 'https://github.com/n8n-io/nod/releases/download/nod-v0.2.0/update.json',
+        : 'https://github.com/soumyacodes007/mates/releases/download/nod-v0.2.0/update.json',
     );
     assert.equal(await f.source.latest('0.2.0'), undefined);
     f.manifest.runtime = { ...f.runtime, id: 'f'.repeat(64) };
@@ -7150,7 +7244,9 @@ test('public GitHub metadata redirects resolve to verified Mac runtime and Windo
   const macUpdate = await mac.source.latest('0.1.0');
   assert(mac.calls.includes(mac.alias));
   assert(
-    mac.calls.includes('https://github.com/n8n-io/nod/releases/download/nod-v0.2.0/release.json'),
+    mac.calls.includes(
+      'https://github.com/soumyacodes007/mates/releases/download/nod-v0.2.0/release.json',
+    ),
   );
   assert(
     mac.calls.some((url) =>
@@ -7159,7 +7255,7 @@ test('public GitHub metadata redirects resolve to verified Mac runtime and Windo
   );
   assert.equal(
     macUpdate.downloadUrl,
-    `https://github.com/n8n-io/nod/releases/download/nod-v0.1.9/${mac.runtime.archive.file}`,
+    `https://github.com/soumyacodes007/mates/releases/download/nod-v0.1.9/${mac.runtime.archive.file}`,
   );
   assert.equal(macUpdate.runtime.archive.bytes, mac.runtime.archive.bytes);
   assert.equal(macUpdate.runtime.archive.sha256, mac.runtime.archive.sha256);
@@ -7179,10 +7275,10 @@ test('public GitHub metadata redirects resolve to verified Mac runtime and Windo
   mac.feed.name = 'nod 0.2.0';
   assert.equal((await mac.source.latest('0.1.0')).version, '0.2.0');
   for (const redirect of [
-    'https://attacker.invalid/n8n-io/nod/releases/download/nod-v0.2.0/release.json',
+    'https://attacker.invalid/soumyacodes007/mates/releases/download/nod-v0.2.0/release.json',
     'https://github.com/other/nod/releases/download/nod-v0.2.0/release.json',
-    'https://github.com/n8n-io/nod/releases/download/other-v0.2.0/release.json',
-    'https://github.com/n8n-io/nod/releases/download/nod-v0.2.0/update.json',
+    'https://github.com/soumyacodes007/mates/releases/download/other-v0.2.0/release.json',
+    'https://github.com/soumyacodes007/mates/releases/download/nod-v0.2.0/update.json',
   ]) {
     mac.redirects.set(mac.alias, redirect);
     await assert.rejects(mac.source.latest('0.1.0'), /latest desktop release is invalid/);
@@ -7192,7 +7288,7 @@ test('public GitHub metadata redirects resolve to verified Mac runtime and Windo
   assert(intel.calls.includes(intel.alias));
   assert(intel.alias.endsWith('/release-darwin-x64.json'));
 
-  const base = 'https://github.com/n8n-io/nod/releases';
+  const base = 'https://github.com/soumyacodes007/mates/releases';
   const tag = 'nod-v0.5.2';
   const sha = 'e'.repeat(64);
   const alias = `${base}/latest/download/release-win32-x64.json`;
@@ -7972,7 +8068,7 @@ test('ShipIt waiting promotes a confirmed request and checks current work after 
       installerRunning: async () => active,
       quitAndInstall: () => installs++,
       prompt: (options) => {
-        assert.equal(options.message, 'Nod is still working.');
+        assert.equal(options.message, 'Mates is still working.');
         events.push('work question');
         return { response: 1 };
       },
@@ -8117,7 +8213,7 @@ test('ShipIt waiting preserves staged restart intent through later state changes
           installerRunning: async () => active,
           quitAndInstall: () => installs++,
           prompt: (options) => {
-            assert.equal(options.message, 'Nod is still working.');
+            assert.equal(options.message, 'Mates is still working.');
             events.push('work question');
             return { response: 1 };
           },
@@ -8250,7 +8346,7 @@ test('first installation resolves its exact published runtime without a newer ap
       await f.source.runtimeDownloadUrl(f.runtime),
       sourceUrl
         ? `${sourceUrl}/releases/18/assets/201/${f.runtime.archive.file}`
-        : `https://github.com/n8n-io/nod/releases/download/nod-v0.1.9/${f.runtime.archive.file}`,
+        : `https://github.com/soumyacodes007/mates/releases/download/nod-v0.1.9/${f.runtime.archive.file}`,
     );
     for (const change of [
       (runtime) => (runtime.fingerprint = '../other'),
@@ -8589,11 +8685,8 @@ async function updatePreparation({
   runtime,
 }) {
   const source = await readFile(new URL('../main/main.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf('          prepareRuntime: async (candidate, signal, report) => {');
-  const callback = source.slice(
-    start,
-    source.indexOf('          restart: restartForUpdate,', start),
-  );
+  const start = source.indexOf('prepareRuntime: async (candidate, signal, report) => {');
+  const callback = source.slice(start, source.indexOf('restart: restartForUpdate,', start));
   return runInNewContext(
     `({${callback.replaceAll('await import(', 'await loadRuntime(')}}).prepareRuntime`,
     {
@@ -9235,7 +9328,9 @@ test('manual update failures offer only the official download page without anoth
     },
   });
   assert.equal(checks, 1);
-  assert.deepEqual(f.externalURLs, ['https://nod.n8n.io/docs/get-started/install-desktop/']);
+  assert.deepEqual(f.externalURLs, [
+    'https://github.com/soumyacodes007/mates/blob/main/docs/src/content/docs/get-started/install-desktop.mdx',
+  ]);
 });
 
 test('update release lookup and metadata failures keep their HTTP status', async () => {
@@ -9436,7 +9531,11 @@ test('native update installation failures show the reason and retry or open the 
       assert.equal(exits, platform === 'win32' || choice !== 0 ? 1 : 0);
       assert.deepEqual(
         f.externalURLs,
-        choice === 1 ? ['https://nod.n8n.io/docs/get-started/install-desktop/'] : [],
+        choice === 1
+          ? [
+              'https://github.com/soumyacodes007/mates/blob/main/docs/src/content/docs/get-started/install-desktop.mdx',
+            ]
+          : [],
       );
     }
 });
@@ -9498,14 +9597,14 @@ test('a failed browser open keeps an explicit retry and lets a stopped app quit'
         exits++;
       },
       prompt: (options) => {
-        if (options.message === 'Nod could not open the download page.') {
+        if (options.message === 'Mates could not open the download page.') {
           openingPrompts++;
           assert.match(options.detail, /EACCES/);
           assert.match(
             options.detail,
-            /https:\/\/nod\.n8n\.io\/docs\/get-started\/install-desktop\//,
+            /https:\/\/github\.com\/soumyacodes007\/mates\/blob\/main\/docs\/src\/content\/docs\/get-started\/install-desktop\.mdx/,
           );
-          assert.equal(options.buttons[1], stopped ? 'Quit Nod' : 'Not now');
+          assert.equal(options.buttons[1], stopped ? 'Quit Mates' : 'Not now');
           return { response: openingPrompts === 1 ? 0 : 1 };
         }
         return { response: 1 };
@@ -9601,7 +9700,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
   assert.match(document.querySelector('[role="alert"]').textContent, /timed out/);
   assert.equal(
     document.querySelector('a').href,
-    'https://nod.n8n.io/docs/get-started/install-desktop/',
+    'https://github.com/soumyacodes007/mates/blob/main/docs/src/content/docs/get-started/install-desktop.mdx',
   );
   view.flushSync(() => document.querySelector('a').click());
   assert.equal(downloads, 1);
@@ -9614,7 +9713,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.match(document.body.textContent, /failure has changed/);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
-  assert.match(document.body.textContent, /Nod 0.5.1 is ready/);
+  assert.match(document.body.textContent, /Mates 0.5.1 is ready/);
   assert.equal(document.body.textContent.includes('failure has changed'), false);
   view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
   assert.equal(document.body.textContent.includes('failure has changed'), false);
@@ -9622,9 +9721,9 @@ test('the update notice shows failure recovery and keeps newer status after a la
   view.flushSync(() => button('Dismiss').click());
   assert.deepEqual(dismissals, [2]);
   view.flushSync(() => listener({ ...failed, failure: { ...failed.failure, dismissed: true } }));
-  assert.match(document.body.textContent, /Nod 0.5.1 is ready/);
+  assert.match(document.body.textContent, /Mates 0.5.1 is ready/);
   view.flushSync(() => listener({ phase: 'ready', checking: false, readyVersion: '0.5.2' }));
-  assert.match(document.body.textContent, /Nod 0.5.2 is ready/);
+  assert.match(document.body.textContent, /Mates 0.5.2 is ready/);
   assert.equal(document.body.textContent.includes('failure has changed'), false);
   assert.equal(button('Restart to update').disabled, false);
   view.flushSync(() => button('Later').click());

@@ -4,6 +4,15 @@ import { access, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/pro
 import { dirname, isAbsolute, resolve } from 'node:path';
 
 const preferenceFields = ['launchAtLogin', 'notifications'];
+export const behaviorDefaults = {
+  keepRunning: true,
+  keepAwake: false,
+  keepAwakeOnBattery: false,
+  restoreWorkspace: false,
+  downloadUpdates: true,
+  installUpdates: false,
+};
+const behaviorFields = Object.keys(behaviorDefaults);
 const onboardingPreferenceSteps = ['notifications', 'launchAtLogin', 'complete'];
 
 export function desktopContentPolicy(posthogHost) {
@@ -125,6 +134,9 @@ export function createSettingsStore(path, encryption, platform = process.platfor
         ![1, 2].includes(value.version) ||
         !['system', 'light', 'dark'].includes(value.theme) ||
         preferenceFields.some((field) => typeof value[field] !== 'boolean') ||
+        behaviorFields.some(
+          (field) => value[field] !== undefined && typeof value[field] !== 'boolean',
+        ) ||
         (value.version === 1
           ? typeof value.onboardingCompleted !== 'boolean'
           : value.onboardingCompleted !== undefined) ||
@@ -154,7 +166,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
       )
         throw new Error();
     } catch (error) {
-      if (error.code !== 'ENOENT') throw new Error('Nod could not open its saved settings.');
+      if (error.code !== 'ENOENT') throw new Error('Mates could not open its saved settings.');
     }
     if (value?.onboardingCompleted) value.onboardingPreferenceStep = 'complete';
     current = value ?? {
@@ -171,7 +183,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
   }
   const keyStoreMessage =
     platform === 'darwin'
-      ? 'Unlock your Mac keychain, then quit and reopen Nod.'
+      ? 'Unlock your Mac keychain, then quit and reopen Mates.'
       : 'Unlock your system key store, then try again.';
   async function available() {
     try {
@@ -246,7 +258,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
         failure ??
         new Error(
           platform === 'darwin'
-            ? 'Nod could not read its saved key. Please quit and reopen Nod. If this error continues, contact support.'
+            ? 'Mates could not read its saved key. Please quit and reopen Mates. If this error continues, contact support.'
             : 'The system key store could not unlock your saved keys.',
         )
       );
@@ -257,6 +269,9 @@ export function createSettingsStore(path, encryption, platform = process.platfor
       launchAtLogin: value.launchAtLogin,
       notifications: value.notifications,
       theme: value.theme,
+      ...Object.fromEntries(
+        behaviorFields.map((field) => [field, value[field] ?? behaviorDefaults[field]]),
+      ),
       zoomFactor: value.zoomFactor ?? 1,
       ...(value.serverUrl ? { serverUrl: value.serverUrl } : {}),
       ...(value.welcome ? { welcome: { ...value.welcome } } : {}),
@@ -284,7 +299,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
             'serverToken',
             Object.assign(
               new Error(
-                'Nod could not unlock your saved server token. Reconnect with your server’s authentication token.',
+                'Mates could not unlock your saved server token. Reconnect with your server’s authentication token.',
               ),
               { code: 'NOD_SERVER_TOKEN_UNAVAILABLE' },
             ),
@@ -327,6 +342,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
                 'zoomFactor',
                 'computerDirectory',
                 ...preferenceFields,
+                ...behaviorFields,
                 'onboardingPreferenceStep',
                 'welcome',
               ].includes(key),
@@ -376,7 +392,7 @@ export function createSettingsStore(path, encryption, platform = process.platfor
             throw new Error('Welcome has already finished or its choices are invalid.');
           value.welcome = { ...input.welcome };
         }
-        for (const field of preferenceFields) {
+        for (const field of [...preferenceFields, ...behaviorFields]) {
           if (input[field] === undefined) continue;
           if (typeof input[field] !== 'boolean') throw new Error('Check your preferences.');
           value[field] = input[field];
