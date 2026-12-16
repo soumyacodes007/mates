@@ -88,7 +88,10 @@ type AnalyticsEvents = {
       | 'voice'
       | 'memory'
       | 'computer'
-      | 'privacy';
+      | 'privacy'
+      | 'keyboard'
+      | 'limits'
+      | 'channels';
   };
   chat_message_sent: {
     has_attachments: boolean;
@@ -250,6 +253,9 @@ const eventProperties: Record<keyof AnalyticsEvents, Record<string, readonly unk
       'memory',
       'computer',
       'privacy',
+      'keyboard',
+      'limits',
+      'channels',
     ],
   },
   chat_message_sent: {

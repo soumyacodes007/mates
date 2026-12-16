@@ -7,6 +7,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { api } from '../lib/api';
 import { formatClockTime, useDateFormat } from '../lib/date-format';
 import { readSchedule } from '../../shared/schedule-timing';
+import { botImage, openChatMessage, useAgents } from '../lib/agents';
 import type { Schedule, ScheduleHistory, ScheduleRun } from '../../shared/contracts';
 
 const HOUR = 58;
@@ -21,12 +22,11 @@ type Chip = {
   tone: number;
   state: 'done' | 'failed' | 'running' | 'upcoming';
   sub?: string;
+  scheduleId: string;
   messageId?: string | null;
+  chatAgentId?: string | null;
   turnId?: string;
 };
-
-const focusMessage = (messageId: string) =>
-  window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
 
 function startOfWeek(at: number) {
   const day = new Date(at);
@@ -73,21 +73,83 @@ function upcomingTimes(schedule: Schedule, from: number, to: number, now: number
     return at >= from && at < to ? [at] : [];
   }
   const [hour, minute] = time.split(':').map(Number);
+  const zone = validZone(schedule.timeZone);
+  const start = wallDate(from - 86_400_000, zone);
   const times: number[] = [];
-  for (let index = 0; index < 7; index++) {
-    const date = new Date(addDays(from, index));
-    const weekday = date.getDay();
+  for (let index = 0; index < 9; index++) {
+    const date = new Date(Date.UTC(start.year, start.month, start.day + index));
+    const weekday = date.getUTCDay();
     const runs =
       frequency === 'daily' ||
       (frequency === 'weekdays' && weekday >= 1 && weekday <= 5) ||
       (frequency === 'weekends' && (weekday === 0 || weekday === 6)) ||
       (frequency === 'weekly' && weekday === Number(day)) ||
-      (frequency === 'monthly' && date.getDate() === Number(day));
+      (frequency === 'monthly' && date.getUTCDate() === Number(day));
     if (!runs) continue;
-    date.setHours(hour!, minute!, 0, 0);
-    if (date.getTime() > now) times.push(date.getTime());
+    const at = zonedInstant(
+      date.getUTCFullYear(),
+      date.getUTCMonth(),
+      date.getUTCDate(),
+      hour!,
+      minute!,
+      zone,
+    );
+    if (at > now && at >= from && at < to) times.push(at);
   }
   return times;
+}
+
+function validZone(timeZone: string) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
+function wallParts(at: number, timeZone?: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, Number(part.value)]),
+  ) as Record<string, number>;
+  return parts;
+}
+
+function wallDate(at: number, timeZone?: string) {
+  const parts = wallParts(at, timeZone);
+  return { year: parts.year!, month: parts.month! - 1, day: parts.day! };
+}
+
+function zoneOffset(at: number, timeZone?: string) {
+  const parts = wallParts(at, timeZone);
+  return (
+    Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!, parts.second!) -
+    Math.floor(at / 1000) * 1000
+  );
+}
+
+function zonedInstant(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone?: string,
+) {
+  const wall = Date.UTC(year, month, day, hour, minute);
+  const guess = wall - zoneOffset(wall, timeZone);
+  return wall - zoneOffset(guess, timeZone);
 }
 
 function useRuns(week: number) {
@@ -121,12 +183,29 @@ function useRuns(week: number) {
   return { runs, loading: first.loading && !first.data };
 }
 
-function timeZoneLabel(timeZone: string) {
-  const place = timeZone.split('/').pop()?.replaceAll('_', ' ') ?? timeZone;
-  const short =
-    new Intl.DateTimeFormat(undefined, { timeZone, timeZoneName: 'short' })
+function zoneName(timeZone: string, timeZoneName: 'short' | 'longGeneric') {
+  return (
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName })
       .formatToParts(new Date())
-      .find((part) => part.type === 'timeZoneName')?.value ?? '';
+      .find((part) => part.type === 'timeZoneName')?.value ?? ''
+  );
+}
+
+function timeZoneLabel(timeZone: string) {
+  const generic = zoneName(timeZone, 'longGeneric');
+  const region = / Standard Time$/.test(generic) ? generic.replace(/ Standard Time$/, '') : '';
+  const place =
+    region && !region.includes(' ')
+      ? region
+      : (timeZone.split('/').pop()?.replaceAll('_', ' ') ?? timeZone);
+  const offset = zoneName(timeZone, 'short');
+  const short =
+    /^GMT[+-]/.test(offset) && / Time$/.test(generic)
+      ? generic
+          .split(' ')
+          .map((word) => word[0])
+          .join('')
+      : offset;
   return short ? `Times in ${place} (${short})` : `Times in ${place}`;
 }
 
@@ -138,6 +217,22 @@ export function ScheduleCalendar({
   traces?: boolean;
 }) {
   const dateFormat = useDateFormat();
+  const { agents } = useAgents();
+  const main = agents.find((agent) => agent.isDefault);
+  const agentFor = (scheduleId: string) =>
+    agents.find(
+      (agent) => agent.id === schedules.find((schedule) => schedule.id === scheduleId)?.agentId,
+    ) ?? main;
+  const openRun = (messageId: string, chatAgentId?: string | null) =>
+    openChatMessage(
+      messageId,
+      agents.find((agent) => agent.id === chatAgentId),
+    );
+  const nameFor = (scheduleId: string) => agentFor(scheduleId)?.name ?? 'Mates';
+  const openSchedule = (scheduleId: string) =>
+    onNavigate(`/tasks?schedule=${encodeURIComponent(scheduleId)}`);
+  const face = (size: number, scheduleId: string) =>
+    botImage(agentFor(scheduleId)?.avatar.species, size);
   const [trace, setTrace] = useState<string>();
   const body = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<{
@@ -155,13 +250,8 @@ export function ScheduleCalendar({
   const schedules = usePageData<Schedule[]>('/api/schedules').data ?? [];
   const { runs } = useRuns(week);
   const end = addDays(week, 7);
-  const tones = useMemo(() => {
-    const map = new Map<string, number>();
-    schedules.forEach((schedule, index) => map.set(schedule.id, index % TONES));
-    return map;
-  }, [schedules]);
-  const toneOf = (id: string) => tones.get(id) ?? 0;
-  const chips = useMemo(() => {
+  const tones = new Map(schedules.map((schedule, index) => [schedule.id, index % TONES]));
+  const chips = (() => {
     const list: Chip[] = [];
     for (const run of runs) {
       const at = Date.parse(run.scheduledFor);
@@ -169,10 +259,11 @@ export function ScheduleCalendar({
       const date = new Date(at);
       list.push({
         key: run.id,
+        scheduleId: run.scheduleId,
         title: run.title,
         day: Math.round((startOfDay(at) - week) / DAY),
         minutes: date.getHours() * 60 + date.getMinutes(),
-        tone: toneOf(run.scheduleId),
+        tone: tones.get(run.scheduleId) ?? 0,
         state:
           run.status === 'failed'
             ? 'failed'
@@ -181,6 +272,7 @@ export function ScheduleCalendar({
               : 'done',
         sub: run.messagePreview?.trim() || undefined,
         messageId: run.messageId,
+        chatAgentId: run.chatAgentId,
         turnId: run.turnId,
       });
     }
@@ -189,12 +281,13 @@ export function ScheduleCalendar({
         const date = new Date(at);
         list.push({
           key: `${schedule.id}-${at}`,
+          scheduleId: schedule.id,
           title: schedule.title,
           day: Math.round((startOfDay(at) - week) / DAY),
           minutes: date.getHours() * 60 + date.getMinutes(),
-          tone: toneOf(schedule.id),
+          tone: tones.get(schedule.id) ?? 0,
           state: 'upcoming',
-          sub: `${clock(date)} · Nod`,
+          sub: clock(date),
         });
       }
     list.sort((a, b) => a.day - b.day || a.minutes - b.minutes);
@@ -204,7 +297,7 @@ export function ScheduleCalendar({
         ? { ...chip, sub: undefined }
         : chip;
     });
-  }, [runs, schedules, week, end, now, tones]);
+  })();
   const scroller = useRef<HTMLDivElement>(null);
   const earliest = Math.min(7, ...chips.map((chip) => Math.floor(chip.minutes / 60)));
   useLayoutEffect(() => {
@@ -219,7 +312,17 @@ export function ScheduleCalendar({
     day: 'numeric',
     year: 'numeric',
   }).formatRange(new Date(week), new Date(addDays(week, 6)));
-  const weekRuns = chips.filter((chip) => chip.state !== 'upcoming').length;
+  const weekAgents = [
+    ...chips
+      .reduce((counts, chip) => {
+        const agent = agentFor(chip.scheduleId);
+        const key = agent?.id ?? '';
+        const entry = counts.get(key) ?? { scheduleId: chip.scheduleId, runs: 0 };
+        entry.runs++;
+        return counts.set(key, entry);
+      }, new Map<string, { scheduleId: string; runs: number }>())
+      .values(),
+  ];
   const upcoming = schedules
     .filter((schedule) => schedule.enabled && schedule.nextRun)
     .sort((a, b) => a.nextRun!.localeCompare(b.nextRun!))
@@ -267,7 +370,7 @@ export function ScheduleCalendar({
             setDraft({
               day,
               minutes: Math.min(23, new Date(now).getHours() + 1) * 60,
-              left: Math.max(8, width - 313 - 360 - 16),
+              left: Math.max(8, width - 312 - 360 - 16),
               top: 8,
             });
           }}
@@ -338,7 +441,7 @@ export function ScheduleCalendar({
                       const content = (
                         <>
                           <span className="schedule-chip-top">
-                            <img src="/bots/orbkin-16.png" alt="" width={14} height={14} />
+                            <img src={face(16, chip.scheduleId)} alt="" width={14} height={14} />
                             <span className="schedule-chip-title">{chip.title}</span>
                             {chip.state === 'done' && (
                               <LineIcon name="check" size={13} strokeWidth={3} aria-label="Ran" />
@@ -347,14 +450,34 @@ export function ScheduleCalendar({
                               <LineIcon name="x" size={13} strokeWidth={3} aria-label="Failed" />
                             )}
                           </span>
-                          {chip.sub && <span className="schedule-chip-sub">{chip.sub}</span>}
+                          {chip.sub && (
+                            <span className="schedule-chip-sub">
+                              {chip.state === 'upcoming'
+                                ? `${chip.sub} · ${nameFor(chip.scheduleId)}`
+                                : chip.sub}
+                            </span>
+                          )}
                         </>
                       );
                       const style = {
                         top: (chip.minutes / 60) * HOUR + 2,
                       } as CSSProperties;
                       const traced = traces && chip.turnId;
-                      return chip.messageId || traced ? (
+                      return chip.state === 'upcoming' ? (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          className="schedule-chip"
+                          data-state={chip.state}
+                          data-tone={chip.tone}
+                          data-tall={chip.sub ? true : undefined}
+                          style={style}
+                          aria-label={`Open ${chip.title} on Scheduled`}
+                          onClick={() => openSchedule(chip.scheduleId)}
+                        >
+                          {content}
+                        </button>
+                      ) : chip.messageId || traced ? (
                         <button
                           key={chip.key}
                           type="button"
@@ -365,7 +488,9 @@ export function ScheduleCalendar({
                           data-selected={traced && trace === chip.turnId ? true : undefined}
                           style={style}
                           onClick={() =>
-                            traced ? setTrace(chip.turnId) : focusMessage(chip.messageId!)
+                            traced
+                              ? setTrace(chip.turnId)
+                              : openRun(chip.messageId!, chip.chatAgentId)
                           }
                         >
                           {content}
@@ -401,11 +526,21 @@ export function ScheduleCalendar({
           <section>
             <h2>Agents this week</h2>
             <ul className="schedule-calendar-agents">
-              <li>
-                <img src="/bots/orbkin-62.png" alt="" width={22} height={22} />
-                <span>Nod</span>
-                <span>{weekRuns} runs</span>
-              </li>
+              {weekAgents.length ? (
+                weekAgents.map((entry) => (
+                  <li key={entry.scheduleId}>
+                    <img src={face(62, entry.scheduleId)} alt="" width={22} height={22} />
+                    <span>{nameFor(entry.scheduleId)}</span>
+                    <span>{entry.runs} runs</span>
+                  </li>
+                ))
+              ) : (
+                <li>
+                  <img src={botImage(main?.avatar.species, 62)} alt="" width={22} height={22} />
+                  <span>{main?.name ?? 'Mates'}</span>
+                  <span>0 runs</span>
+                </li>
+              )}
             </ul>
           </section>
           {upcoming.length > 0 && (
@@ -414,15 +549,20 @@ export function ScheduleCalendar({
               {upcoming.map((schedule) => {
                 const at = Date.parse(schedule.nextRun!);
                 return (
-                  <div key={schedule.id} className="schedule-calendar-upcoming">
-                    <img src="/bots/orbkin-62.png" alt="" width={32} height={32} />
+                  <button
+                    key={schedule.id}
+                    type="button"
+                    className="schedule-calendar-upcoming"
+                    onClick={() => openSchedule(schedule.id)}
+                  >
+                    <img src={face(62, schedule.id)} alt="" width={32} height={32} />
                     <span>
                       <strong>{schedule.title}</strong>
                       <span>
-                        Nod · {dayName(at, now)} at {clock(new Date(at))}
+                        {nameFor(schedule.id)} · {dayName(at, now)} at {clock(new Date(at))}
                       </span>
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </section>
@@ -451,7 +591,7 @@ export function ScheduleCalendar({
                       type="button"
                       data-failed={failed || undefined}
                       disabled={!run.messageId}
-                      onClick={() => run.messageId && focusMessage(run.messageId)}
+                      onClick={() => run.messageId && openRun(run.messageId, run.chatAgentId)}
                     >
                       <LineIcon
                         name={failed ? 'x' : 'check'}
@@ -459,11 +599,11 @@ export function ScheduleCalendar({
                         strokeWidth={3}
                         className="schedule-calendar-recent-state"
                       />
-                      <img src="/bots/orbkin-62.png" alt="" width={24} height={24} />
+                      <img src={face(62, run.scheduleId)} alt="" width={24} height={24} />
                       <span>
                         <strong>{run.title}</strong>
                         <span>
-                          Nod · {dayName(at, now)}
+                          {nameFor(run.scheduleId)} · {dayName(at, now)}
                           {failed ? ' · Failed' : ` ${clock(new Date(at))}`}
                         </span>
                       </span>

@@ -10,11 +10,12 @@ import {
 } from 'react';
 import { ArrowLeft } from './components/icons';
 import { LineIcon } from './components/line-icons';
-import { modelProviderNames } from '../shared/models';
+import { modelProviderNames, type ModelEffort, type ModelsResponse } from '../shared/models';
 import { Chat } from './pages/chat';
 import { Credentials, Payment } from './pages/credentials';
 import { useAppState } from './hooks/use-app-state';
 import { useChatUnread } from './hooks/use-chat-unread';
+import { PinButton } from './components/pin-button';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
 import { prefetchPageData } from './hooks/use-page-data';
 import { Button, Notice } from './components/ui';
@@ -24,17 +25,40 @@ import { ServerAccess } from './components/server-access';
 import { Sidebar } from './components/sidebar';
 import { DesktopToolbar } from './components/desktop-toolbar';
 import { DesktopUpdateToast } from './components/desktop-update-toast';
+import { AgentToasts } from './components/agent-toasts';
 import { AgentList, type AgentPresence } from './components/agent-list';
 import {
-  PreviewHeader,
-  PreviewScreen,
-  PreviewToasts,
-  isPreviewPath,
-} from './components/preview-screens';
-import { AgentPanel, AgentPanelBar, AgentPanelToggle } from './components/agent-panel';
+  AgentPanel,
+  AgentPanelBar,
+  AgentPanelToggle,
+  useAgentPanelOpen,
+} from './components/agent-panel';
+import { previewMode } from './lib/preview-mode';
+import {
+  agentPath,
+  agentSlugFromPath,
+  computerSlugFromPath,
+  botImage,
+  isAgentsPath,
+  roomIdFromPath,
+  useAgents,
+  useAttention,
+  useRooms,
+  stopAgent,
+} from './lib/agents';
+import { AgentDmPage, CreateAgentPage } from './pages/agent-pages';
+import { NewRoomDialog, RoomPage, RoomPanel } from './pages/room-pages';
+import { CloudComputerPage } from './pages/cloud-computer';
+import { AgentSwitcher } from './components/agent-switcher';
 import { FeedbackDialog } from './components/feedback';
 import { createFeedbackCapture } from './lib/feedback-capture';
-import { navigate, replaceNavigation, sidebarItems, subscribeNavigation } from './lib/navigation';
+import {
+  isEditingTarget,
+  navigate,
+  replaceNavigation,
+  sidebarItems,
+  subscribeNavigation,
+} from './lib/navigation';
 import { appPagePath, preparedWorkId } from '../shared/app-links';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
 import type { AccountPreferences, AccountUpdate, SessionResponse } from '../shared/account';
@@ -78,6 +102,16 @@ const Privacy = lazy(() => import('./pages/privacy').then((page) => ({ default: 
 const Onboarding = lazy(() =>
   import('./pages/onboarding').then((page) => ({ default: page.Onboarding })),
 );
+
+const effortNames: Record<ModelEffort, string> = {
+  off: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+};
 
 function replayingOnboarding(path: string) {
   return (import.meta.env?.DEV === true || desktopSettingsAvailable()) && path === '/onboarding';
@@ -225,26 +259,126 @@ function Workspace({
   function toggleSidebar() {
     setAgentsHidden((value) => !value);
   }
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"],dialog[open]')) return;
+      const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+      const key = event.key.toLowerCase();
+      const desktop = desktopSettingsAvailable();
+      if (desktop && event.altKey && !mod && !event.shiftKey && key.startsWith('arrow')) {
+        if (key === 'arrowleft' || key === 'arrowright') {
+          event.preventDefault();
+          if (key === 'arrowleft') window.history.back();
+          else window.history.forward();
+          return;
+        }
+      }
+      if (
+        mod &&
+        !event.shiftKey &&
+        event.code === 'KeyN' &&
+        (event.altKey || (desktop && !isEditingTarget(event.target)))
+      ) {
+        event.preventDefault();
+        navigate('/agents/new');
+        return;
+      }
+      if (mod && event.shiftKey && !event.altKey && event.code === 'Period') {
+        event.preventDefault();
+        void stopAgent(null).catch(() => {});
+        return;
+      }
+      if (isEditingTarget(event.target)) return;
+      if (mod && !event.altKey && !event.shiftKey && key === 'b') {
+        event.preventDefault();
+        setAgentsHidden((value) => !value);
+        return;
+      }
+      if (
+        (!mod && !event.altKey && key === '/') ||
+        (desktop && mod && !event.altKey && key === 'l')
+      ) {
+        const box = [
+          ...document.querySelectorAll<HTMLElement>(
+            '.agent-page-composer input, .composer-wrap [contenteditable="true"], .composer-wrap textarea',
+          ),
+        ].find((element) => element.offsetParent !== null);
+        if (!box) return;
+        event.preventDefault();
+        box.focus();
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
   const presence: AgentPresence | undefined = !connected
     ? undefined
     : state?.turns[0]?.status === 'waiting' ||
         state?.tasks?.some((task) => task.status === 'needs_you')
       ? 'waiting'
-      : state?.activity?.some((item) => !item.background)
+      : state?.activity?.length
         ? 'working'
         : undefined;
+  const {
+    agents,
+    loaded: agentsLoaded,
+    refresh: refreshAgents,
+    remember: rememberAgent,
+  } = useAgents();
+  const { rooms, refresh: refreshRooms } = useRooms();
+  const attention = useAttention();
+  const panelOpen = useAgentPanelOpen();
+  const [newRoomOpen, setNewRoomOpen] = useState(false);
+  const mainAgent = agents.find((agent) => agent.isDefault);
+  const computerSlug = computerSlugFromPath(path);
+  const agentSlug = agentSlugFromPath(path);
+  const currentAgent =
+    (agentSlug ?? computerSlug)
+      ? agents.find((agent) => agent.slug === (agentSlug ?? computerSlug))
+      : path === '/'
+        ? mainAgent
+        : undefined;
+  const roomId = roomIdFromPath(path);
+  const currentRoom = roomId ? rooms.find((room) => room.id === roomId) : undefined;
+  const agentsRoute = isAgentsPath(path);
+  const headerTitle =
+    path === '/agents/new'
+      ? 'Create a new agent'
+      : computerSlug && currentAgent
+        ? `${currentAgent.name}’s computer`
+        : (currentRoom?.name ?? currentAgent?.name ?? mainAgent?.name ?? 'Mates');
+  const headerFace = currentRoom
+    ? agents.find(
+        (agent) => agent.id === (currentRoom.leadAgentId ?? currentRoom.memberAgentIds[0]),
+      )?.avatar.species
+    : (currentAgent ?? mainAgent)?.avatar.species;
   const lastMessage = state?.messages.at(-1);
   const preview = (lastMessage?.displayText ?? lastMessage?.text ?? '')
     .replace(/[#*_`>[\]]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 120);
+  const models = usePageData<ModelsResponse>('/api/models').data;
+  const chosen = models?.selection
+    ? models.connections
+        .find((connection) => connection.id === models.selection!.connectionId)
+        ?.models.find((model) => model.id === models.selection!.modelId)
+    : undefined;
+  const agentModel =
+    currentAgent && !currentAgent.isDefault && currentAgent.defaultModel
+      ? models?.connections
+          .find((connection) => connection.id === currentAgent.defaultModel!.connectionId)
+          ?.models.find((model) => model.id === currentAgent.defaultModel!.modelId)
+      : undefined;
   const desktop = desktopSettingsAvailable();
-  const chatHeader = !desktop && !mobileHeader && path === '/';
-  const previewHeader = !desktop && !mobileHeader && isPreviewPath(path);
+  const chatHeader = !desktop && !mobileHeader && agentsRoute;
   const providerName = state
     ? (modelProviderNames[state.configuration.provider as keyof typeof modelProviderNames] ??
       state.configuration.provider)
+    : '';
+  const modelLabel = state
+    ? `${chosen?.name ?? state.configuration.model} · ${chosen ? effortNames[models!.selection!.effort] : providerName}`
     : '';
   return (
     <div
@@ -266,7 +400,7 @@ function Workspace({
         onHelp={onFeedback}
       />
       <div className="workspace-frame">
-        {(chatHeader || previewHeader) && (
+        {chatHeader && (
           <div className="app-topbar">
             <div className="agent-list-bar">
               {!agentsHidden && (
@@ -299,97 +433,165 @@ function Workspace({
                 <LineIcon name="panelL" size={16} />
               </button>
             </div>
-            {previewHeader ? (
-              <PreviewHeader path={path} />
-            ) : (
-              <>
-                <header className="chat-header">
-                  <span className="agent-tab">
-                    <img src="/bots/orbkin-18.png" alt="" width={18} height={18} />
-                    Nod
-                  </span>
-                  <div className="chat-header-end">
-                    <div className="chat-header-actions" ref={setHeaderActions} />
-                    {state && (
-                      <button
-                        type="button"
-                        className="topbar-model"
-                        onClick={(event) => account.onSettings('Models', event.currentTarget)}
-                      >
-                        <LineIcon name="spark" size={14} strokeWidth={1.8} fill="currentColor" />
-                        <span className="topbar-model-name">{state.configuration.model}</span>
-                        <span className="topbar-model-provider">· {providerName}</span>
-                        <LineIcon name="chev" size={14} />
-                      </button>
-                    )}
-                    <AgentPanelToggle />
-                  </div>
-                </header>
-                <AgentPanelBar />
-              </>
-            )}
+            <>
+              <header className="chat-header">
+                <span className="agent-tab">
+                  <img src={botImage(headerFace, 18)} alt="" width={18} height={18} />
+                  {headerTitle}
+                </span>
+                <AgentSwitcher path={path} agents={agents} rooms={rooms} current={currentAgent} />
+                <div className="chat-header-end">
+                  <div className="chat-header-actions" ref={setHeaderActions} />
+                  {state && !currentRoom && (
+                    <button
+                      type="button"
+                      className="topbar-model"
+                      onClick={(event) => account.onSettings('Models', event.currentTarget)}
+                    >
+                      <LineIcon name="spark" size={14} strokeWidth={1.8} fill="currentColor" />
+                      <span className="topbar-model-name">
+                        {agentModel?.name ?? chosen?.name ?? state.configuration.model}
+                      </span>
+                      <span className="topbar-model-provider">
+                        ·{' '}
+                        {agentModel
+                          ? effortNames[currentAgent!.defaultModel!.effort]
+                          : chosen
+                            ? effortNames[models!.selection!.effort]
+                            : providerName}
+                      </span>
+                      <LineIcon name="chev" size={14} />
+                    </button>
+                  )}
+                  <PinButton />
+                  {currentAgent && <AgentPanelToggle />}
+                  {currentRoom && <AgentPanelToggle label="Channel settings" />}
+                </div>
+              </header>
+              {currentAgent && <AgentPanelBar />}
+              {currentRoom && <AgentPanelBar label="Channel settings" />}
+            </>
           </div>
         )}
         <div className="workspace-body">
           <main id="workspace" className="main-workspace" tabIndex={-1}>
-            <div className="chat-route" hidden={path !== '/'}>
+            <div className="chat-route" hidden={!agentsRoute}>
               {!agentsHidden && (
                 <AgentList
-                  onNewChat={() => navigate('/agents/new')}
-                  preview={preview}
+                  path={path}
+                  agents={agents}
+                  rooms={rooms}
+                  onNewAgent={() => navigate('/agents/new')}
+                  onNewRoom={() => setNewRoomOpen(true)}
+                  attention={attention}
+                  preview={
+                    (presence === 'working' &&
+                      (state?.activity?.find((item) => item.title)?.title ?? undefined)) ||
+                    preview
+                  }
                   updatedAt={lastMessage?.createdAt}
                   presence={presence}
                   unread={unread.count}
                 />
               )}
-              {state ? (
-                <Chat
-                  turnTraces={session.capabilities.turnTraces === true}
-                  onReset={
-                    session.capabilities.turnTraces === true
-                      ? (threadId) => resetConversation(threadId, true)
-                      : undefined
-                  }
-                  ownerId={session.user!.id}
-                  state={state}
-                  streams={streams}
-                  connected={connected}
-                  refresh={refresh}
-                  initialFocusMessageId={pendingMessageFocus}
-                  onReturnToMemory={onReturnToMemory}
-                  toolbarActions={
-                    path !== '/'
-                      ? null
-                      : desktop
-                        ? toolbarActions
-                        : mobileHeader
-                          ? mobileActions
-                          : headerActions
-                  }
-                  visible={path === '/'}
-                  readCursor={unread.cursor}
-                  readUnavailable={unread.unavailable}
-                  onReadLatest={unread.markRead}
-                  onFeedback={mobileHeader ? onFeedback : undefined}
-                  onDismissFeedbackDiscovery={onDismissFeedbackDiscovery}
-                  requestedMessage={chatRequests[0]}
-                  onRequestHandled={(id) =>
-                    setChatRequests((current) => current.filter((request) => request.id !== id))
-                  }
+              <div className="chat-slot" hidden={path !== '/' && path !== '/rooms/new'}>
+                {state ? (
+                  <Chat
+                    agentName={mainAgent?.name}
+                    turnTraces={session.capabilities.turnTraces === true}
+                    onReset={
+                      session.capabilities.turnTraces === true
+                        ? (threadId) => resetConversation(threadId, true)
+                        : undefined
+                    }
+                    ownerId={session.user!.id}
+                    state={state}
+                    streams={streams}
+                    connected={connected}
+                    refresh={refresh}
+                    initialFocusMessageId={pendingMessageFocus}
+                    onReturnToMemory={onReturnToMemory}
+                    toolbarActions={
+                      path !== '/'
+                        ? null
+                        : desktop
+                          ? toolbarActions
+                          : mobileHeader
+                            ? mobileActions
+                            : headerActions
+                    }
+                    visible={path === '/'}
+                    readCursor={unread.cursor}
+                    readUnavailable={unread.unavailable}
+                    onReadLatest={unread.markRead}
+                    onFeedback={mobileHeader ? onFeedback : undefined}
+                    onDismissFeedbackDiscovery={onDismissFeedbackDiscovery}
+                    requestedMessage={chatRequests[0]}
+                    onRequestHandled={(id) =>
+                      setChatRequests((current) => current.filter((request) => request.id !== id))
+                    }
+                  />
+                ) : error ? (
+                  <div className="initial-loading">
+                    <Notice>{error}</Notice>
+                    <Button variant="outline" onClick={() => void refresh()}>
+                      Try again
+                    </Button>
+                  </div>
+                ) : (
+                  <ChatSkeleton />
+                )}
+              </div>
+              {path === '/agents/new' && (
+                <CreateAgentPage
+                  model={state ? modelLabel : undefined}
+                  onCreated={(agent) => {
+                    rememberAgent(agent);
+                    navigate(agentPath(agent));
+                    void refreshAgents();
+                  }}
                 />
-              ) : error ? (
-                <div className="initial-loading">
-                  <Notice>{error}</Notice>
-                  <Button variant="outline" onClick={() => void refresh()}>
-                    Try again
+              )}
+              {agentSlug && currentAgent && <AgentDmPage agent={currentAgent} />}
+              {computerSlug && currentAgent && <CloudComputerPage agent={currentAgent} />}
+              {currentRoom && <RoomPage room={currentRoom} agents={agents} />}
+              {(path === '/rooms/new' || newRoomOpen) && (
+                <NewRoomDialog
+                  agents={agents}
+                  onClose={() => {
+                    setNewRoomOpen(false);
+                    if (path === '/rooms/new') navigate('/');
+                  }}
+                  onCreated={(room) => {
+                    setNewRoomOpen(false);
+                    void refreshRooms().then(() => navigate(`/rooms/${room.id}`));
+                  }}
+                />
+              )}
+              {chatHeader && currentRoom && panelOpen && (
+                <RoomPanel
+                  key={currentRoom.id + currentRoom.updatedAt}
+                  room={currentRoom}
+                  agents={agents}
+                  onChanged={() => void refreshRooms()}
+                />
+              )}
+              {(((agentSlug ?? computerSlug) && agentsLoaded && !currentAgent) ||
+                (roomId && !currentRoom)) && (
+                <div className="empty-state">
+                  <h1>{roomId ? 'This channel isn’t here.' : 'This agent isn’t here.'}</h1>
+                  <Button variant="outline" onClick={() => navigate('/')}>
+                    <ArrowLeft size={16} />
+                    Back to chat
                   </Button>
                 </div>
-              ) : (
-                <ChatSkeleton />
               )}
-              {chatHeader && (
+              {chatHeader && currentAgent && (
                 <AgentPanel
-                  model={state ? `${state.configuration.model} · ${providerName}` : undefined}
+                  key={currentAgent.id}
+                  agent={currentAgent}
+                  onChanged={() => void refreshAgents()}
+                  model={state ? modelLabel : undefined}
                   onSettings={account.onSettings}
                   onNavigate={navigate}
                 />
@@ -410,10 +612,6 @@ function Workspace({
                 />
               )}
               {path === '/channels' && <Channels />}
-              {isPreviewPath(path) && <PreviewScreen path={path} />}
-              {path === '/' && new URLSearchParams(location.search).get('preview') === 'toasts' && (
-                <PreviewToasts />
-              )}
               {path === '/tasks' && (
                 <Scheduled
                   onAsk={askInChat}
@@ -427,13 +625,15 @@ function Workspace({
                   traces={session.capabilities.turnTraces === true}
                 />
               )}
-              {preparedWorkId(path) && <PreparedWork key={path} id={preparedWorkId(path)!} />}
+              {preparedWorkId(path) && (
+                <PreparedWork key={path} id={preparedWorkId(path)!} onAsk={askInChat} />
+              )}
             </Suspense>
             {settings}
             {!settingsPage(path) &&
               !preparedWorkId(path) &&
               path !== '/schedule' &&
-              !isPreviewPath(path) &&
+              !agentsRoute &&
               !sidebarItems.some((item) => item.path === path) && (
                 <div className="empty-state">
                   <h1>This page isn’t here.</h1>
@@ -448,6 +648,18 @@ function Workspace({
                 <Notice kind={error ? 'error' : 'info'}>{error || 'Reconnecting…'}</Notice>
               </div>
             )}
+            <AgentToasts
+              path={path}
+              agents={agents}
+              agentsLoaded={agentsLoaded}
+              rooms={rooms}
+              mainUnread={state ? unread.count : undefined}
+              mainLatest={
+                lastMessage?.role === 'assistant'
+                  ? (lastMessage.displayText ?? lastMessage.text) || undefined
+                  : undefined
+              }
+            />
           </main>
         </div>
       </div>
@@ -647,7 +859,6 @@ function AuthenticatedApp({
     return () => document.removeEventListener('click', openAppLink);
   }, []);
   useEffect(() => {
-    if (!desktopSettingsAvailable()) return;
     const shortcut = (event: KeyboardEvent) => {
       const modifier = /Mac|iPhone|iPad/.test(navigator.platform)
         ? event.metaKey && !event.ctrlKey
@@ -687,7 +898,7 @@ function AuthenticatedApp({
   const allowed = path !== '/browser' || session.capabilities.developer;
   const match = /^\/(vault|credentials|payments)\/([^/]+)\/?$/.exec(path);
   return (
-    <Suspense fallback={<SetupProgress title="Opening Nod…" />}>
+    <Suspense fallback={<SetupProgress title="Opening Mates…" />}>
       {!allowed ? (
         <main className="empty-state">
           <h1>This page isn’t here.</h1>
@@ -869,14 +1080,14 @@ function AccountApp({
     else
       return (
         <main className="empty-state">
-          <p>Open Nod in the desktop app.</p>
+          <p>Open Mates in the desktop app.</p>
         </main>
       );
-  if (sessionState.loading) return <SetupProgress title="Opening Nod…" />;
+  if (sessionState.loading) return <SetupProgress title="Opening Mates…" />;
   if (!session?.user || !session.settings)
     return (
       <main className="initial-loading">
-        <Notice>{sessionState.error || 'Nod could not be opened.'}</Notice>
+        <Notice>{sessionState.error || 'Mates could not be opened.'}</Notice>
         <Button variant="outline" onClick={() => void sessionState.refresh()}>
           Try again
         </Button>
@@ -928,9 +1139,9 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
     <>
       {desktopSettingsAvailable() && <div className="desktop-titlebar" aria-hidden="true" />}
       {updating ? (
-        <SetupProgress title="Updating Nod…" description="Nod reopens when it’s done." />
+        <SetupProgress title="Updating Mates…" description="Mates reopens when it’s done." />
       ) : /^\/privacy\/?$/.test(path) ? (
-        <Suspense fallback={<SetupProgress title="Opening Nod…" />}>
+        <Suspense fallback={<SetupProgress title="Opening Mates…" />}>
           <Privacy />
         </Suspense>
       ) : (

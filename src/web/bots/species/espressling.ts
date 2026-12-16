@@ -1,4 +1,10 @@
-import type { BotAction, BotSpecies, MaterialRamp, MonsterPose, PartTransform } from '../engine/types.ts';
+import type {
+  BotAction,
+  BotSpecies,
+  MaterialRamp,
+  MonsterPose,
+  PartTransform,
+} from '../engine/types.ts';
 import { computeBaseMotion } from '../engine/pose-helpers.ts';
 import { FLAG_EMISSIVE, VoxelVolumeBuilder } from '../engine/voxel-builder.ts';
 

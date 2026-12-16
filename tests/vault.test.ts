@@ -1562,7 +1562,7 @@ test(
         );
       });
 
-      await t.test('Nod never keeps a security code', async () => {
+      await t.test('Mates never keeps a security code', async () => {
         for (const response of [
           await app.inject({
             method: 'POST',
@@ -4621,7 +4621,7 @@ window.nodDesktop.onPreferences=()=>()=>{};
 const account={user:session.user,theme:'system',usageData:false,saving:false,onSettings(){},async onTheme(){},async onUsageData(){},async onTraces(){}};
 root=createRoot(document.getElementById('root'));
 await act(async()=>root.render(createElement(AccountSettings,{account,open:true,initialTab:'General',openRequest:0,onOpenChange(){}})));
-const login=()=>document.querySelector('[role="switch"][aria-label="Open at login"]');
+const login=()=>document.querySelector('[role="switch"][aria-label="Launch Mates at login"]');
 const notices=()=>document.querySelector('[role="switch"][aria-label="Notifications"]');
 await waitFor(()=>login()&&notices()&&!login().disabled&&!notices().disabled);
 assert.equal(login().getAttribute('aria-checked'),'true');
@@ -5879,14 +5879,14 @@ const {BrowserHandoff}=await import('./src/web/components/browser-handoff.tsx');
 const handoff=()=>createElement(BrowserHandoff,{turnId:'00000000-0000-4000-8000-000000000712'});
 await remount(handoff());
 const startHandoff=count('browser_handoff_action');
-await click(button('Return to Nod'));check('BH1-rejected',count('browser_handoff_action')===startHandoff);
-handoffMode='hold';await click(button('Return to Nod'));await waitFor(()=>releaseHandoff);
+await click(button('Return to Mates'));check('BH1-rejected',count('browser_handoff_action')===startHandoff);
+handoffMode='hold';await click(button('Return to Mates'));await waitFor(()=>releaseHandoff);
 check('BH1-pending',count('browser_handoff_action')===startHandoff);
 await act(async()=>releaseHandoff());check('BH1-success',count('browser_handoff_action')===startHandoff+1);
-await remount(handoff());await click(button('Return to Nod'));await waitFor(()=>releaseHandoff);
+await remount(handoff());await click(button('Return to Mates'));await waitFor(()=>releaseHandoff);
 configureAnalytics(undefined);configureAnalytics(config,'web');await act(async()=>releaseHandoff());
 check('BH2-consent-fence',count('browser_handoff_action')===startHandoff+1);
-await remount(handoff());await click(button('Return to Nod'));await waitFor(()=>releaseHandoff);
+await remount(handoff());await click(button('Return to Mates'));await waitFor(()=>releaseHandoff);
 setRequestAccount('synthetic-another-owner');await act(async()=>releaseHandoff());
 check('BH2-owner-fence',count('browser_handoff_action')===startHandoff+1);restore();
 await remount(handoff());await click(document.querySelector('button[aria-label="Enlarge browser"]'));

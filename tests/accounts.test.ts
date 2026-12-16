@@ -7144,8 +7144,12 @@ async function notificationPage(t: import('node:test').TestContext) {
     async render(element: import('react').ReactNode) {
       await act(async () => root.render(element));
     },
-    async click(index: number) {
-      const button = dom.window.document.querySelectorAll('button')[index];
+    async click(action: 'enable' | 'dismiss') {
+      const button = [...dom.window.document.querySelectorAll('button')].find((candidate) =>
+        action === 'dismiss'
+          ? candidate.textContent === 'Not now'
+          : candidate.textContent !== 'Not now',
+      );
       assert.ok(button);
       await act(async () => button.click());
     },
@@ -7165,7 +7169,7 @@ test('browser notification permission requires an explicit owned choice and reje
   await render();
   assert.equal(f.permissionRequests(), 0);
   assert.equal(f.notifications.length, 0);
-  await f.click(1);
+  await f.click('dismiss');
   assert.equal(f.permissionRequests(), 0);
   assert.equal(browserNotificationStatus(f.owner()).choice, 'dismissed');
   await f.render(null);
@@ -7175,12 +7179,12 @@ test('browser notification permission requires an explicit owned choice and reje
   await render();
   assert.equal(f.document.querySelectorAll('button').length, 2);
   f.respondPermission(async () => 'default');
-  await f.click(0);
+  await f.click('enable');
   assert.equal(f.permissionRequests(), 1);
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
   f.respondPermission(async () => 'denied');
-  await f.click(0);
+  await f.click('enable');
   assert.equal(f.permissionRequests(), 2);
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
@@ -7189,7 +7193,7 @@ test('browser notification permission requires an explicit owned choice and reje
   let answer: (permission: NotificationPermission) => void = () => {};
   f.respondPermission(() => new Promise((resolve) => (answer = resolve)));
   await render();
-  await f.click(0);
+  await f.click('enable');
   f.setOwner('notification-owner-four');
   await render();
   await f.act(async () => answer('granted'));
@@ -7197,12 +7201,12 @@ test('browser notification permission requires an explicit owned choice and reje
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
   f.failConstruction(true);
-  await f.click(0);
+  await f.click('enable');
   assert.equal(browserNotificationStatus(f.owner()).enabled, false);
   assert.equal(f.notifications.length, 0);
   assert.ok(f.document.querySelector('[role="alert"]'));
   f.failConstruction(false);
-  await f.click(0);
+  await f.click('enable');
   assert.equal(f.permissionRequests(), 3);
   assert.equal(browserNotificationStatus(f.owner()).enabled, true);
   assert.equal(f.notifications.length, 1);
@@ -7356,7 +7360,7 @@ test('native notification introduction waits for the owner choice and keeps dism
   await render();
   assert.deepEqual(writes, []);
   assert.equal(f.permissionRequests(), 0);
-  await f.click(1);
+  await f.click('dismiss');
   await f.render(null);
   await render();
   assert.equal(f.document.querySelectorAll('button').length, 0);
@@ -7364,7 +7368,7 @@ test('native notification introduction waits for the owner choice and keeps dism
   f.setOwner('notification-native-owner-next');
   await render();
   assert.equal(f.document.querySelectorAll('button').length, 2);
-  await f.click(0);
+  await f.click('enable');
   assert.deepEqual(writes, [{ notifications: true }]);
   assert.equal(f.document.querySelectorAll('button').length, 0);
   assert.equal(f.permissionRequests(), 0);
@@ -7438,7 +7442,7 @@ test('browser notifications close after delayed display when consent or their ow
   const prompt = () =>
     f.render(f.createElement(BrowserNotificationPrompt, { key: f.owner(), ownerId: f.owner() }));
   await prompt();
-  await f.click(0);
+  await f.click('enable');
   await f.act(async () => f.window.dispatchEvent(new f.window.Event('focus')));
   await f.act(async () => grant('granted'));
   assert.equal(f.permissionRequests(), 1);
@@ -7453,7 +7457,7 @@ test('browser notifications close after delayed display when consent or their ow
   const confirmationVisibility = [disabledConfirmation.visible, reenabledConfirmation.visible];
   f.setOwner('notification-delayed-owner');
   await prompt();
-  await f.click(0);
+  await f.click('enable');
   const retiredConfirmation = f.notifications.at(-1)!;
   await f.render(null);
   assert.equal(retiredConfirmation.closed, 0);
@@ -7461,7 +7465,7 @@ test('browser notifications close after delayed display when consent or their ow
   assert.equal(retiredConfirmation.visible, false);
   f.setOwner('notification-active-owner');
   await prompt();
-  await f.click(0);
+  await f.click('enable');
   const activeConfirmation = f.notifications.at(-1)!;
   activeConfirmation.show();
   assert.equal(activeConfirmation.visible, true);
@@ -7614,11 +7618,11 @@ test('native notification introduction recovers settings-read failures before sa
   assert.ok(f.document.querySelector('[role="alert"]'));
   assert.equal(reads, 1);
   assert.deepEqual(writes, []);
-  await f.click(0);
+  await f.click('enable');
   assert.equal(reads, 2);
   assert.deepEqual(writes, []);
   assert.equal(f.document.querySelector('[role="alert"]'), null);
-  await f.click(0);
+  await f.click('enable');
   assert.deepEqual(writes, [{ notifications: true }]);
   assert.equal(f.permissionRequests(), 0);
 });

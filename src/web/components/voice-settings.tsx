@@ -325,7 +325,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
           microphoneHelp ? (
             <span role={recorder.microphoneFailure ? 'alert' : undefined}>{microphoneHelp}</span>
           ) : (
-            'The microphone Nod listens to when you dictate.'
+            'The microphone Mates listens to when you dictate.'
           )
         }
       >
@@ -385,7 +385,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
                       Your saved voice is unavailable. Check its connection or choose another voice.
                     </span>
                   ) : (
-                    'The voice Nod uses for spoken replies.'
+                    'The voice Mates uses for spoken replies.'
                   )}
                 </span>
               </div>
@@ -458,7 +458,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             className="voice-spoken-row"
             title="Spoken replies"
             titleId={`${id}-replies`}
-            hint="Choose when Nod answers with audio."
+            hint="Choose when Mates answers with audio."
           >
             <div className="voice-reply-options" role="group" aria-labelledby={`${id}-replies`}>
               {(
@@ -578,8 +578,8 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
           <p id={`${id}-permission-help`} className="field-hint">
             {desktopSettingsAvailable()
               ? /Mac/.test(navigator.platform)
-                ? 'Allow Nod in System Settings → Privacy & Security → Microphone.'
-                : 'Allow microphone access for Nod in your device’s privacy settings.'
+                ? 'Allow Mates in System Settings → Privacy & Security → Microphone.'
+                : 'Allow microphone access for Mates in your device’s privacy settings.'
               : 'Allow Microphone in this site’s browser permissions, then return here.'}
           </p>
           <div className="dialog-actions">

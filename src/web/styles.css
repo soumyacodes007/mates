@@ -37,6 +37,7 @@
 }
 :root {
   font-family: var(--font-sans);
+  line-height: normal;
   color: var(--foreground);
   background: var(--canvas);
   font-synthesis: none;
@@ -805,7 +806,7 @@ input[type='range']:disabled {
   }
   :root:not([data-desktop='true']) .workspace-body {
     border-start-start-radius: var(--workspace-radius);
-    background: var(--canvas);
+    background: var(--chat-background, var(--canvas));
     overflow: hidden;
   }
 }
@@ -827,6 +828,9 @@ input[type='range']:disabled {
   display: flex;
   min-height: 0;
   flex: 1;
+}
+:root[data-desktop='true'] .workspace-body {
+  background: var(--chat-background);
 }
 .main-workspace {
   min-width: 0;

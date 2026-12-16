@@ -224,6 +224,10 @@ test(
         assert.equal(month.daily.length, 20, now);
         assert.equal(month.daily[19], 1, now);
         assert.equal(month.spentUsd, 1, now);
+        const week = await ledger.periodUsage({ days: '7' });
+        assert.equal(week.daily.at(-1)?.day, '2027-03-20', now);
+        assert.equal(week.daily.at(-1)?.providers[0]?.costUsd, 1, now);
+        assert.equal(week.costUsd, 1, now);
       }
     } finally {
       await thread.boss.stop?.().catch(() => {});

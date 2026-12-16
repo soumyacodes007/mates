@@ -5,7 +5,7 @@ const installers = {
   'linux-x64': { guide: '#linux', label: 'Install for Linux' },
   mobile: { label: 'Install on your computer' },
 };
-const release = 'https://github.com/n8n-io/nod/releases/latest/download';
+const release = 'https://github.com/soumyacodes007/mates/releases/latest/download';
 
 async function detectPlatform(nav) {
   const agent = nav.userAgent || '';

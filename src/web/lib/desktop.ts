@@ -1,12 +1,21 @@
 import type { ChatReadCursor } from './chat-unread';
 import type { StartupStage } from '../../shared/desktop-startup';
 
+export type DesktopBehavior = {
+  keepRunning: boolean;
+  keepAwake: boolean;
+  keepAwakeOnBattery: boolean;
+  restoreWorkspace: boolean;
+  downloadUpdates: boolean;
+  installUpdates: boolean;
+};
+
 export type DesktopPreferences = {
   theme: 'system' | 'light' | 'dark';
   resolvedTheme: 'light' | 'dark';
   notifications: boolean;
   launchAtLogin: boolean;
-};
+} & Partial<DesktopBehavior>;
 
 export type DesktopSettings = DesktopPreferences;
 
@@ -44,6 +53,8 @@ export type DesktopStatus = {
 };
 
 export type DesktopUpdateStatus = {
+  available?: boolean;
+  version?: string;
   phase: 'idle' | 'checking' | 'preparing' | 'downloading' | 'ready';
   checking: boolean;
   progress?: number;
@@ -58,7 +69,7 @@ export type DesktopUpdateStatus = {
 };
 
 export type DesktopSettingsChange = Partial<
-  Pick<DesktopPreferences, 'theme' | 'notifications' | 'launchAtLogin'>
+  Pick<DesktopPreferences, 'theme' | 'notifications' | 'launchAtLogin'> & DesktopBehavior
 >;
 
 type DesktopSettingsSection = 'general' | 'models' | 'preferences';
@@ -99,6 +110,8 @@ type DesktopWindow = Window & {
     retryUpdate?(id: number): Promise<void>;
     downloadUpdate?(): Promise<void>;
     restartUpdate?(): Promise<void>;
+    checkUpdates?(): Promise<void>;
+    restartApp?(): Promise<boolean>;
     prepare?(options?: { retry: boolean }): Promise<DesktopStatus>;
     savePreferences?(input: DesktopSettingsChange): Promise<DesktopSettings>;
     saveSettings(
@@ -108,6 +121,8 @@ type DesktopWindow = Window & {
         | { launchAtLogin: true; onboardingPreferenceStep: 'complete' },
     ): Promise<DesktopSettings & { onboardingPreferenceStep?: LocalSetup['preferenceStep'] }>;
     getZoomFactor?(): Promise<number>;
+    getPinned?(): Promise<boolean>;
+    setPinned?(pinned: boolean): Promise<boolean>;
     setZoomFactor?(factor: number): Promise<number>;
     removeAllData(): Promise<void>;
     onOpenSettings(listener: (section: DesktopSettingsSection) => void): () => void;
@@ -140,10 +155,10 @@ export function clientPlatform(): ClientPlatform {
   if (!bridge) return { kind: 'browser' };
   if (bridge.protocolVersion !== undefined) {
     if (bridge.protocolVersion !== 1 || !['local', 'remote'].includes(bridge.mode ?? ''))
-      throw new Error('This desktop connection is not supported. Update Nod, then try again.');
+      throw new Error('This desktop connection is not supported. Update Mates, then try again.');
     if (bridge.mode === 'remote') return { kind: 'desktop-remote' };
     if (!bridge.localRuntime)
-      throw new Error('Local setup is unavailable. Update Nod, then try again.');
+      throw new Error('Local setup is unavailable. Update Mates, then try again.');
     return { kind: 'desktop-local', runtime: bridge.localRuntime };
   }
   if (typeof bridge.getSettings !== 'function') return { kind: 'browser' };
@@ -157,7 +172,8 @@ export function clientPlatform(): ClientPlatform {
       },
       subscribeStatus: (listener) => bridge.onStatus?.(listener) ?? (() => {}),
       prepare: (options) => {
-        if (!bridge.prepare) throw new Error('Restart Nod to try setting up your workspace again.');
+        if (!bridge.prepare)
+          throw new Error('Restart Mates to try setting up your workspace again.');
         return bridge.prepare(options);
       },
       setup: async () => ({
@@ -169,7 +185,7 @@ export function clientPlatform(): ClientPlatform {
           onboardingPreferenceStep: 'complete',
         });
         if (saved.onboardingPreferenceStep !== 'complete')
-          throw new Error('Nod could not finish device setup. Try again.');
+          throw new Error('Mates could not finish device setup. Try again.');
         return { preferenceStep: 'complete' };
       },
       reconcileSetup: async () => {
@@ -238,6 +254,22 @@ export function getDesktopSettings() {
 export function saveDesktopSettings(change: DesktopSettingsChange) {
   const bridge = settingsBridge();
   return bridge.savePreferences ? bridge.savePreferences(change) : bridge.saveSettings(change);
+}
+
+export function desktopPinAvailable() {
+  const bridge = (window as DesktopWindow).nodDesktop;
+  return typeof bridge?.getPinned === 'function' && typeof bridge.setPinned === 'function';
+}
+
+export function getDesktopPinned() {
+  return settingsBridge().getPinned?.() ?? Promise.resolve(false);
+}
+
+export function setDesktopPinned(pinned: boolean) {
+  return (
+    settingsBridge().setPinned?.(pinned) ??
+    Promise.reject(new Error('Keeping Mates on top is unavailable.'))
+  );
 }
 
 export function getDesktopZoomFactor() {
@@ -358,6 +390,18 @@ export function downloadDesktopUpdate() {
 export function restartDesktopUpdate() {
   const restart = (window as DesktopWindow).nodDesktop?.restartUpdate;
   if (!restart) return Promise.reject(new Error('Desktop updates are unavailable.'));
+  return restart();
+}
+
+export function checkDesktopUpdates() {
+  const check = (window as DesktopWindow).nodDesktop?.checkUpdates;
+  if (!check) return Promise.reject(new Error('Checking for updates needs a newer Mates app.'));
+  return check();
+}
+
+export function restartDesktopApp() {
+  const restart = (window as DesktopWindow).nodDesktop?.restartApp;
+  if (!restart) return Promise.reject(new Error('Restarting needs a newer Mates app.'));
   return restart();
 }
 

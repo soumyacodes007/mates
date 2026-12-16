@@ -1,5 +1,5 @@
 import { loopbackHost } from '../shared/loopback.ts';
-import { appPagePath, appPages, appPageUrl } from '../shared/app-links.ts';
+import { appPagePath, appPages } from '../shared/app-links.ts';
 
 export function channelText(text: string) {
   let secureAction = false;
@@ -44,8 +44,8 @@ export function channelText(text: string) {
       (match, label: string, url: string) => {
         const path = appPagePath(url);
         if (path) {
-          const page = appPages[path as keyof typeof appPages];
-          return `${page && label !== page ? `${label} (${page})` : label}: ${appPageUrl(path)}`;
+          const page = appPages[path as keyof typeof appPages] ?? 'Prepared work';
+          return label === page ? `${label} (in Mates)` : `${label} (Mates > ${page})`;
         }
         return privateUrl(url) ? label : match;
       },

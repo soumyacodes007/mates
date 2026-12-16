@@ -62,6 +62,7 @@ test(
     const runtimeRoot = await mkdtemp(join(tmpdir(), 'nod-test-runtime-'));
     t.after(() => rm(runtimeRoot, { recursive: true, force: true }));
     process.env.NOD_DATA_ROOT = runtimeRoot;
+    process.env.MATES_ZERO_LLM_APPROVALS = 'false';
     const { createApplication } = await import('../src/server/composition.ts');
     const { pool } = await import('../src/server/db.ts');
     const { dataRoot, port, ownerId } = await import('../src/server/config.ts');
@@ -1747,8 +1748,8 @@ test(
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
       await admin.end();
     });
-    await pool.query(`CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,archived_at timestamptz);
-      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text,thread_id uuid,turn_id uuid,role text,text text,hidden_at timestamptz,created_at timestamptz);
+    await pool.query(`CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,archived_at timestamptz,kind text NOT NULL DEFAULT 'primary');
+      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text,thread_id uuid,turn_id uuid,role text,text text,sender_kind text NOT NULL DEFAULT 'owner',hidden_at timestamptz,created_at timestamptz);
       CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text,thread_id uuid,message_id uuid,prompt text,status text,source text,channel text,withdrawn boolean NOT NULL DEFAULT false,created_at timestamptz);
       CREATE TABLE preferences(owner_id text,time_zone text);`);
     const active = randomUUID(),
@@ -2038,7 +2039,7 @@ test('onboarding answers update memory and profile analytics while the updates e
       {
         area: 'about',
         origin: 'stated',
-        text: 'Where they want Nod’s help: Mostly work. What they do: Agency; Engineering. Who it’s for: For my clients. Company size: 2–10. What they want off their plate first: Stay on top of email and Slack; Prep my meetings and day; Chase unpaid invoices.',
+        text: 'Where they want Mates’ help: Mostly work. What they do: Agency; Engineering. Who it’s for: For my clients. Company size: 2–10. What they want off their plate first: Stay on top of email and Slack; Prep my meetings and day; Chase unpaid invoices.',
       },
     ],
   );
@@ -2058,7 +2059,7 @@ test('onboarding answers update memory and profile analytics while the updates e
   assert.equal(current.length, 1);
   assert.equal(
     current[0]!.text,
-    'Where they want Nod’s help: Mostly personal life. What they do: Retired teacher.',
+    'Where they want Mates’ help: Mostly personal life. What they do: Retired teacher.',
   );
   await app.inject({
     method: 'POST',
@@ -2067,7 +2068,7 @@ test('onboarding answers update memory and profile analytics while the updates e
   });
   assert.deepEqual(
     (await notes()).map((entry) => entry.text),
-    ['Where they want Nod’s help: Both.'],
+    ['Where they want Mates’ help: Both.'],
   );
   await app.inject({
     method: 'POST',
@@ -2273,7 +2274,7 @@ test('onboarding answers update memory and profile analytics while the updates e
   assert.equal(personalBusiness.statusCode, 200);
   assert.deepEqual(
     (await notes()).map((entry) => entry.text),
-    ['Where they want Nod’s help: Mostly personal life. What they do: Agency.'],
+    ['Where they want Mates’ help: Mostly personal life. What they do: Agency.'],
   );
 });
 

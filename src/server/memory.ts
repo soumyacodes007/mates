@@ -36,7 +36,13 @@ import {
   type Tree,
 } from './memory-tree.ts';
 
-const key = 'memory/MEMORY.md';
+const defaultKey = 'memory/MEMORY.md';
+export type MemoryStorageScope = 'shared' | { agentId: string } | { channelId: string };
+export function memoryStorageKey(scope: MemoryStorageScope = 'shared') {
+  if (scope === 'shared') return defaultKey;
+  if ('agentId' in scope) return `memory/bots/${z.uuid().parse(scope.agentId)}/MEMORY.md`;
+  return `memory/channels/${z.uuid().parse(scope.channelId)}/MEMORY.md`;
+}
 const nilId = '00000000-0000-0000-0000-000000000000';
 const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
 const findInput = z.object({ query: z.string().trim().min(1), area: area.optional() }).strict();
@@ -76,7 +82,7 @@ export async function importMemoryFile(store: PrivateObjectStore, directory: str
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   });
   if (bytes)
-    await store.write(key, bytes, { expectedVersion: null }).catch((error) => {
+    await store.write(defaultKey, bytes, { expectedVersion: null }).catch((error) => {
       if (!(error instanceof ObjectStoreConflict)) throw error;
     });
   await rm(directory, { recursive: true, force: true });
@@ -86,8 +92,10 @@ export function createMemoryService(options: {
   pool: Pick<Pool, 'query'>;
   ownerId: string;
   store: PrivateObjectStore;
+  storageKey?: string;
   analytics?: CaptureAnalytics;
 }) {
+  const key = options.storageKey ?? defaultKey;
   async function load() {
     const object = await options.store.read(key, maxBytes);
     return { tree: parse(object?.bytes), bytes: object?.bytes, version: object?.version ?? null };
@@ -202,7 +210,7 @@ export function createMemoryService(options: {
 
   function safe(text: string | undefined) {
     if (unsafe(text))
-      fail('Passwords, codes, card numbers and instructions to Nod can’t be saved as notes.');
+      fail('Passwords, codes, card numbers and instructions to Mates can’t be saved as notes.');
   }
 
   function duplicate(tree: Tree, target: Area, text: string, except?: Entry) {

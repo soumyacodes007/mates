@@ -69,7 +69,13 @@ export async function initializeDatabase() {
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
       archived_at timestamptz
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS threads_active_owner ON threads(owner_id) WHERE archived_at IS NULL;
+    ALTER TABLE threads ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'primary';
+    ALTER TABLE threads ADD COLUMN IF NOT EXISTS agent_id uuid;
+    ALTER TABLE threads ADD COLUMN IF NOT EXISTS agent_channel_id uuid;
+    DROP INDEX IF EXISTS threads_active_owner;
+    CREATE UNIQUE INDEX IF NOT EXISTS threads_active_primary ON threads(owner_id) WHERE archived_at IS NULL AND kind='primary';
+    CREATE UNIQUE INDEX IF NOT EXISTS threads_active_agent ON threads(owner_id,agent_id) WHERE archived_at IS NULL AND kind='agent_dm' AND agent_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS threads_active_channel ON threads(owner_id,agent_channel_id) WHERE archived_at IS NULL AND kind='channel' AND agent_channel_id IS NOT NULL;
     ALTER TABLE threads ADD COLUMN IF NOT EXISTS observer_session_id uuid NOT NULL DEFAULT gen_random_uuid();
     ALTER TABLE threads ADD COLUMN IF NOT EXISTS chat_restarted_at timestamptz;
     ALTER TABLE threads ADD COLUMN IF NOT EXISTS chat_cleared_at timestamptz;
@@ -87,6 +93,9 @@ export async function initializeDatabase() {
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS withdrawn boolean NOT NULL DEFAULT false;
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS context_exhausted boolean NOT NULL DEFAULT false;
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS outside_action_at timestamptz;
+    ALTER TABLE turns ADD COLUMN IF NOT EXISTS agent_id uuid;
+    ALTER TABLE turns ADD COLUMN IF NOT EXISTS channel_task_id uuid;
+    ALTER TABLE turns ADD COLUMN IF NOT EXISTS taint_flags jsonb NOT NULL DEFAULT '{}'::jsonb;
     CREATE INDEX IF NOT EXISTS turns_withdrawn_message ON turns(message_id) WHERE withdrawn;
     CREATE INDEX IF NOT EXISTS turns_reaction_message ON turns(owner_id,message_id) WHERE starts_with(source_id,'reaction-reply:');
     CREATE OR REPLACE FUNCTION turns_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -147,6 +156,9 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS messages_question_answer_reply ON messages(reply_to_message_id) WHERE question_answer IS NOT NULL;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivered_channel text;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS hidden_at timestamptz;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_kind text NOT NULL DEFAULT 'owner';
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_agent_id uuid;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS channel_task_id uuid;
     ALTER TABLE turns ADD COLUMN IF NOT EXISTS handoff_browser_id text;
     DROP INDEX IF EXISTS messages_hidden_thread;
     CREATE INDEX IF NOT EXISTS messages_hidden_thread_recent ON messages(owner_id,thread_id,hidden_at DESC,id DESC) WHERE hidden_at IS NOT NULL;
@@ -202,6 +214,152 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS messages_turn_time ON messages(turn_id,created_at);
     CREATE INDEX IF NOT EXISTS messages_attachments ON messages USING gin (attachments jsonb_path_ops);
     CREATE INDEX IF NOT EXISTS messages_text_search ON messages USING gin (to_tsvector('english',text));
+    CREATE TABLE IF NOT EXISTS agents (
+      id uuid PRIMARY KEY,
+      owner_id text NOT NULL,
+      slug text NOT NULL,
+      name text NOT NULL,
+      title text NOT NULL DEFAULT '',
+      instructions text NOT NULL DEFAULT '',
+      avatar jsonb NOT NULL DEFAULT '{}'::jsonb,
+      default_model jsonb,
+      backup_models jsonb NOT NULL DEFAULT '[]'::jsonb,
+      sandbox_mode text NOT NULL DEFAULT 'daytona',
+      browser_profile_id uuid,
+      workspace_path text,
+      memory_scope text NOT NULL DEFAULT 'shared_and_self',
+      allowed_tools jsonb,
+      is_default boolean NOT NULL DEFAULT false,
+      archived_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (owner_id, slug)
+    );
+    ALTER TABLE agents ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+    ALTER TABLE agents ADD COLUMN IF NOT EXISTS skills_off text[] NOT NULL DEFAULT '{}';
+    CREATE INDEX IF NOT EXISTS agents_owner_active ON agents(owner_id, created_at) WHERE archived_at IS NULL;
+    CREATE TABLE IF NOT EXISTS agent_channels (
+      id uuid PRIMARY KEY,
+      owner_id text NOT NULL,
+      name text NOT NULL,
+      title text NOT NULL DEFAULT '',
+      instructions text NOT NULL DEFAULT '',
+      lead_agent_id uuid REFERENCES agents(id) ON DELETE SET NULL,
+      isolated boolean NOT NULL DEFAULT false,
+      icon jsonb NOT NULL DEFAULT '{}'::jsonb,
+      archived_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS agent_channels_owner_active ON agent_channels(owner_id, created_at) WHERE archived_at IS NULL;
+    CREATE TABLE IF NOT EXISTS agent_channel_members (
+      channel_id uuid NOT NULL REFERENCES agent_channels(id) ON DELETE CASCADE,
+      agent_id uuid NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      added_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (channel_id, agent_id)
+    );
+    CREATE TABLE IF NOT EXISTS mailbox_deliveries (
+      id uuid PRIMARY KEY,
+      owner_id text NOT NULL,
+      recipient_agent_id uuid NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      thread_id uuid NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+      sender_kind text NOT NULL CHECK (sender_kind IN ('owner','agent','system','schedule')),
+      sender_agent_id uuid REFERENCES agents(id) ON DELETE SET NULL,
+      channel_task_id uuid,
+      text text NOT NULL,
+      attachments jsonb NOT NULL DEFAULT '[]'::jsonb,
+      position integer NOT NULL DEFAULT 0,
+      status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','done','cancelled')),
+      turn_id uuid REFERENCES turns(id) ON DELETE SET NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS mailbox_agent_queue ON mailbox_deliveries(owner_id, recipient_agent_id, status, position, created_at);
+    ALTER TABLE mailbox_deliveries ADD COLUMN IF NOT EXISTS hops integer NOT NULL DEFAULT 0;
+    ALTER TABLE mailbox_deliveries ADD COLUMN IF NOT EXISTS reply_to_delivery_id uuid;
+    ALTER TABLE mailbox_deliveries ADD COLUMN IF NOT EXISTS reply_message_id uuid;
+    CREATE INDEX IF NOT EXISTS mailbox_agent_handoffs ON mailbox_deliveries(owner_id, sender_agent_id, created_at) WHERE sender_kind='agent' AND reply_to_delivery_id IS NULL AND channel_task_id IS NULL;
+    CREATE TABLE IF NOT EXISTS channel_tasks (
+      id uuid PRIMARY KEY,
+      owner_id text NOT NULL,
+      channel_id uuid NOT NULL REFERENCES agent_channels(id) ON DELETE CASCADE,
+      root_task_id uuid NOT NULL,
+      parent_task_id uuid REFERENCES channel_tasks(id) ON DELETE CASCADE,
+      owner_agent_id uuid NOT NULL REFERENCES agents(id),
+      assignee_agent_id uuid NOT NULL REFERENCES agents(id),
+      kind text NOT NULL CHECK (kind IN ('root','assign','transfer','reply')),
+      depth integer NOT NULL DEFAULT 0,
+      reply_count integer NOT NULL DEFAULT 0,
+      task text NOT NULL,
+      expected_result text NOT NULL DEFAULT '',
+      resources text[] NOT NULL DEFAULT '{}',
+      dependencies uuid[] NOT NULL DEFAULT '{}',
+      status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','blocked','running','waiting','done','failed','cancelled')),
+      result_text text,
+      turn_id uuid REFERENCES turns(id) ON DELETE SET NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      finished_at timestamptz
+    );
+    CREATE INDEX IF NOT EXISTS channel_tasks_root ON channel_tasks(owner_id, root_task_id, created_at);
+    CREATE INDEX IF NOT EXISTS channel_tasks_channel_status ON channel_tasks(owner_id, channel_id, status, created_at);
+    ALTER TABLE channel_tasks ADD COLUMN IF NOT EXISTS dismissed_at timestamptz;
+    CREATE TABLE IF NOT EXISTS agentphone_events (
+      owner_id text NOT NULL,
+      id uuid NOT NULL,
+      type text NOT NULL,
+      call_id uuid,
+      data jsonb NOT NULL DEFAULT '{}'::jsonb,
+      turn_id uuid REFERENCES turns(id) ON DELETE SET NULL,
+      received_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (owner_id, id)
+    );
+    CREATE TABLE IF NOT EXISTS agentphone_call_tokens (
+      token_hash text PRIMARY KEY,
+      owner_id text NOT NULL,
+      call_id uuid NOT NULL,
+      agent_id uuid NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      thread_id uuid NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+      caller_trust text NOT NULL CHECK (caller_trust IN ('owner','stranger')),
+      allowed_tools text[] NOT NULL DEFAULT '{}',
+      uses integer NOT NULL DEFAULT 0,
+      expires_at timestamptz NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS agentphone_settings (
+      owner_id text PRIMARY KEY,
+      owner_numbers text[] NOT NULL DEFAULT '{}',
+      agent_id uuid REFERENCES agents(id) ON DELETE SET NULL,
+      stranger_tools text[] NOT NULL DEFAULT '{}',
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS browser_profiles (
+      id uuid PRIMARY KEY,
+      owner_id text NOT NULL,
+      name text NOT NULL,
+      storage_path text NOT NULL,
+      leased_by_turn_id uuid,
+      leased_at timestamptz,
+      last_synced_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS external_channel_bindings (
+      id uuid PRIMARY KEY,
+      owner_id text NOT NULL,
+      platform text NOT NULL CHECK (platform IN ('telegram','whatsapp')),
+      external_account_id text NOT NULL DEFAULT 'default',
+      external_chat_id text NOT NULL,
+      target_kind text NOT NULL CHECK (target_kind IN ('agent','channel')),
+      target_id uuid NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (owner_id, platform, external_account_id, external_chat_id)
+    );
+    CREATE TABLE IF NOT EXISTS approval_bypasses (
+      id uuid PRIMARY KEY,
+      owner_id text NOT NULL,
+      scope text NOT NULL CHECK (scope IN ('app','routine','timed','global')),
+      target_id text,
+      expires_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
   `);
   await pool.query(
     `UPDATE turns SET status='cancelled',finished_at=now()

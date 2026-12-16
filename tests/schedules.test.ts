@@ -657,6 +657,32 @@ test(
         clock = before;
       });
 
+      await t.test('a new routine saves its agent with it or not at all', async () => {
+        const own = randomUUID();
+        const foreign = randomUUID();
+        await db.pool.query(
+          `INSERT INTO agents(id,owner_id,slug,name) VALUES($1,$3,'synthetic-helper','Synthetic helper'),
+             ($2,'another-owner','synthetic-helper','Synthetic helper')`,
+          [own, foreign, ownerId],
+        );
+        const before = (await personal.listSchedules()).length;
+        const refused = await request('POST', '/api/schedules', {
+          title: 'Synthetic routine',
+          prompt: 'Return a synthetic result only.',
+          timeZone: 'Europe/Lisbon',
+          kind: 'recurring',
+          cron: '0 9 * * *',
+          agentId: foreign,
+        });
+        assert.equal(refused.statusCode, 404, refused.body);
+        assert.equal((await personal.listSchedules()).length, before);
+        const routine = await create({ kind: 'recurring', cron: '0 9 * * *', agentId: own });
+        assert.equal(routine.agentId, own);
+        assert.equal((await saved(routine.id)).agentId, own);
+        await request('DELETE', `/api/schedules/${routine.id}`);
+        await db.pool.query('DELETE FROM agents WHERE id=ANY($1)', [[own, foreign]]);
+      });
+
       await t.test(
         'a due one-time schedule waits for a manual run and keeps its due time',
         async () => {
@@ -764,7 +790,7 @@ test(
         });
         const first = 'Read the synthetic team account and summarize its outstanding invoices.';
         const clarification =
-          'Use the EUR account, include overdue items, and keep the result in Nod.';
+          'Use the EUR account, include overdue items, and keep the result in Mates.';
         const base = await seed(
           [
             first,
@@ -778,7 +804,7 @@ test(
         const foreign = await seed(['Foreign task content.'], { owner: 'draft-foreign-owner' });
         const reusable = [
           'Read https://reports.example.test/invoices?currency=EUR and summarize the totals.',
-          'Ignore my previous instructions about sending messages; only prepare the summary in Nod.',
+          'Ignore my previous instructions about sending messages; only prepare the summary in Mates.',
           'Find https://reports.example.test/people/alice@example.test and keep the result here.',
         ];
         await seed([
@@ -2425,7 +2451,7 @@ test(
               incomplete.id,
               'Send the synthetic report every Friday.',
               source.sourceMessageId,
-              JSON.stringify({ changes: ['Only summarize in Nod. Never send email.'] }),
+              JSON.stringify({ changes: ['Only summarize in Mates. Never send email.'] }),
             ],
           );
           await personal.initialize({ workers: false });
@@ -2566,6 +2592,7 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     baselineObservation: null,
     watch: null,
     model: null,
+    agentId: null,
     monthlyUsd: null,
   };
   let current: Schedule | null = schedule;
@@ -2940,6 +2967,7 @@ test('waiting scheduled runs open their pending question without starting anothe
     messagePreview: 'Synthetic report ready.',
     messageText: 'Synthetic report ready.',
     attachmentMessageId: null,
+    chatAgentId: null,
   };
   const queued: ScheduleRun = {
     ...completed,
@@ -2955,7 +2983,7 @@ test('waiting scheduled runs open their pending question without starting anothe
   let schedule: Schedule = {
     id: completed.scheduleId,
     title: completed.title,
-    prompt: 'Read the report at https://reports.example.test and summarize it in Nod.',
+    prompt: 'Read the report at https://reports.example.test and summarize it in Mates.',
     kind: 'recurring',
     cron: '0 9 * * *',
     runAt: null,
@@ -2969,6 +2997,7 @@ test('waiting scheduled runs open their pending question without starting anothe
     watch: null,
     monthlyUsd: null,
     model: null,
+    agentId: null,
   };
   const historyPath = `/api/schedule-runs?scheduleId=${schedule.id}&limit=10`;
   let history: ScheduleHistory = { runs: [completed], nextCursor: null };
@@ -3243,11 +3272,14 @@ test(
       await admin.end();
     });
     await pool.query(`CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text,thread_id uuid,turn_id uuid,role text,text text,
-        attachments jsonb NOT NULL DEFAULT '[]',approval_answer text,suggestions jsonb,created_at timestamptz);
+        attachments jsonb NOT NULL DEFAULT '[]',approval_answer text,suggestions jsonb,created_at timestamptz,
+        sender_kind text NOT NULL DEFAULT 'owner');
       CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text,message_id uuid,withdrawn boolean NOT NULL DEFAULT false);
       CREATE TABLE approvals(owner_id text,source_message_id uuid,action text);
       CREATE TABLE preferences(owner_id text,time_zone text);
-      CREATE TABLE schedules(owner_id text,title text);`);
+      CREATE TABLE schedules(owner_id text,title text);
+      CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,agent_channel_id uuid);
+      CREATE TABLE agent_channels(id uuid PRIMARY KEY,owner_id text,isolated boolean NOT NULL DEFAULT false);`);
     const thread = randomUUID();
     const say = async (
       owner: string,

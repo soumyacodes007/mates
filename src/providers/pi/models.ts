@@ -263,7 +263,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
     }
     const token = tokenSchema.parse(await response.json());
     if (!token.scope.split(/\s+/).includes(planScope))
-      throw new ModelAuthError('Allow Nod to use your ChatGPT plan, then try again.', true);
+      throw new ModelAuthError('Allow Mates to use your ChatGPT plan, then try again.', true);
     return token;
   }
   function definition(model: Model<Api>): ModelDefinition {
@@ -630,7 +630,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         client_id: saved?.clientId ?? registration,
         ...(saved
           ? { id_token_hint: saved.idToken, ...(saved.email ? { login_hint: saved.email } : {}) }
-          : { agent_name_hint: 'Nod' }),
+          : { agent_name_hint: 'Mates' }),
         ext_agent_host_id: `urn:uuid:${hostId}`,
         response_type: 'code',
         redirect_uri: expected.href,
@@ -760,7 +760,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       }
       if (!workspaces.data.length)
         throw new ModelAuthError(
-          'Nod couldn’t discover a workspace for this key. Enter its Workspace ID from the Claude Console.',
+          'Mates couldn’t discover a workspace for this key. Enter its Workspace ID from the Claude Console.',
         );
       if (workspaces.has_more || workspaces.data.length !== 1)
         throw new ModelWorkspaceSelectionError(
@@ -998,7 +998,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         state,
         code_challenge: challenge,
         code_challenge_method: 'S256',
-        key_label: 'Nod',
+        key_label: 'Mates',
       }).toString();
       return { url: url.toString(), state, secret: { state, verifier, redirectUri } };
     },
@@ -1193,10 +1193,10 @@ export async function createPiModelRuntime(
       return [{ providerId: provider, type: subscription ? 'oauth' : 'api_key' }];
     },
     async modify() {
-      throw new Error('Model credentials are managed by Nod.');
+      throw new Error('Model credentials are managed by Mates.');
     },
     async delete() {
-      throw new Error('Model credentials are managed by Nod.');
+      throw new Error('Model credentials are managed by Mates.');
     },
   };
   const runtime = await ModelRuntime.create({

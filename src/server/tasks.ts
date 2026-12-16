@@ -15,6 +15,7 @@ import {
   cancelTurns,
   enqueueTurn,
   insertAssistantMessage,
+  lockOpenThread,
   lockThread,
   resumeTurn,
   clearChatContext,
@@ -665,7 +666,7 @@ export function createTasks(options: {
 
   async function resumeDue(threadId: string) {
     const resumed = await transaction(async (client) => {
-      if ((await lockThread(client)).id !== threadId) return false;
+      if (!(await lockOpenThread(client, threadId))) return false;
       const { rows } = await client.query<{ id: string; turn_id: string; next_check: Date }>(
         `WITH due AS (
            SELECT t.id,t.next_check,(SELECT u.id FROM turns u WHERE u.owner_id=t.owner_id AND u.session_id=t.session_id

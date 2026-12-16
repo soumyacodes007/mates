@@ -9,7 +9,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 16px;
-  height: 76px;
+  height: 77px;
   padding: 0 24px;
   border-bottom: 1px solid var(--border);
 }
@@ -48,22 +48,25 @@
   color: var(--foreground);
 }
 .schedule-calendar-head .schedule-calendar-today {
-  min-height: 34px;
-  font-size: 15px;
+  min-height: 32px;
+  padding: 4px 16px;
+  font-size: 14px;
+  line-height: 1.4;
 }
 .schedule-calendar-range {
   font-size: 17px;
   font-weight: 500;
 }
 .schedule-calendar-head .schedule-calendar-new {
-  min-height: 38px;
-  padding: 4px 24px;
-  font-size: 15px;
+  min-height: 40px;
+  padding: 8px 24px;
+  font-size: 14px;
+  line-height: 1.4;
 }
 .schedule-calendar-body {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) 313px;
+  grid-template-columns: minmax(0, 1fr) 312px;
   min-height: 0;
 }
 .schedule-calendar-week {
@@ -76,11 +79,11 @@
 .schedule-calendar-days,
 .schedule-calendar-grid {
   display: grid;
-  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 56px repeat(7, minmax(0, 145px));
 }
 .schedule-calendar-days {
   flex-shrink: 0;
-  height: 58px;
+  height: 59px;
   border-bottom: 1px solid var(--border);
 }
 .schedule-calendar-days > span {
@@ -164,7 +167,7 @@
   --tone: var(--accent);
   position: absolute;
   right: 4px;
-  left: 4px;
+  left: 3px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -285,8 +288,17 @@ button.schedule-chip:hover {
   align-items: center;
   gap: 11px;
   padding: 11px;
+  width: 100%;
+  border: 0;
   border-radius: 11px;
   background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.schedule-calendar-upcoming:hover {
+  background: var(--rail-hover);
 }
 .schedule-calendar-upcoming > span,
 .schedule-calendar-recent > button > span {
@@ -473,7 +485,8 @@ button.schedule-chip:hover {
 }
 .new-routine input,
 .new-routine textarea,
-.new-routine output {
+.new-routine output,
+.new-routine .new-routine-fixed {
   display: flex;
   align-items: center;
   width: 100%;
@@ -557,7 +570,28 @@ button.schedule-chip:hover {
   background: var(--chat-sent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-.new-routine output.new-routine-fixed {
+.new-routine .new-routine-fixed {
   gap: 8px;
   color: var(--foreground);
+}
+.new-routine .new-routine-select {
+  position: relative;
+}
+.new-routine .new-routine-select > span {
+  flex: 1;
+}
+.new-routine .new-routine-select > svg {
+  color: var(--nav-muted);
+}
+.new-routine .new-routine-select > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.new-routine .new-routine-select > select {
+  min-height: 0;
+  padding: 0;
+  border: 0;
 }

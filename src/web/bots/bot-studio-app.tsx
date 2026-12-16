@@ -82,11 +82,7 @@ const MOCK_AGENTS: MockAgentSlot[] = [
     defaultBotId: 'keycapling',
     activeAction: 'coding',
     routine: 'Task · CI fix · ran Tue 4:18 PM',
-    tools: [
-      'repo.grep → rasterizer.ts',
-      'tests.run → 42 passed',
-      'git.diff → +18 -6 lines',
-    ],
+    tools: ['repo.grep → rasterizer.ts', 'tests.run → 42 passed', 'git.diff → +18 -6 lines'],
   },
   {
     id: 'pixel',
@@ -382,7 +378,7 @@ export function BotStudioApp() {
       ) : view === 'grid' ? (
         <main className="grid-main">
           <div className="grid-intro">
-            <h1>Nod Bot Companion Dex</h1>
+            <h1>Mates Bot Companion Dex</h1>
             <p>
               16 original pure-code 3D sprite-stacked voxel bots — razor-sharp 1:1 integer pixels,
               zero images, zero SVGs, full 360° spin. Click any companion to test live states.

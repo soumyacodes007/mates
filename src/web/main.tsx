@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app';
 import { AppRoot } from './components/app-boundary';
 import { initializeTheme } from './lib/theme';
+import { initializeAppearance } from './lib/appearance';
+import { desktopZoomAvailable } from './lib/desktop';
 import { initializeFocusVisibility } from './lib/focus';
 import { configureAnalytics } from './lib/analytics-client';
 import { claimAccess, sessionStore } from './lib/session';
@@ -56,6 +58,7 @@ import './components/time-picker.css';
 import './components/voice-settings.css';
 import './components/feedback.css';
 import './components/desktop-update-toast.css';
+import './components/agent-toasts.css';
 import './components/survey-card.css';
 import './components/editor-formatting.css';
 import './components/feedback-attachments.css';
@@ -69,6 +72,7 @@ import './components/action-menu.css';
 import './components/tooltip.css';
 
 initializeTheme();
+initializeAppearance(!desktopZoomAvailable());
 initializeFocusVisibility();
 window.addEventListener('error', (event) =>
   recordFeedbackError('error', event.error ?? event.message),

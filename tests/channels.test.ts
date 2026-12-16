@@ -1270,7 +1270,7 @@ test(
                 async attachmentFailure(names) {
                   notices++;
                   assert.deepEqual(names, [{ name: file.name }]);
-                  return `The file ${file.name} is available in Nod.`;
+                  return `The file ${file.name} is available in Mates.`;
                 },
               });
               const delivered = sent.slice(before);
@@ -1280,7 +1280,10 @@ test(
               const fallback = delivered[0].content.text as string;
               for (const line of answer.replaceAll('**', '').split('\n'))
                 assert.ok(fallback.includes(line));
-              assert.equal(delivered[1].content.text, `The file ${file.name} is available in Nod.`);
+              assert.equal(
+                delivered[1].content.text,
+                `The file ${file.name} is available in Mates.`,
+              );
               assert.ok(delivered.every((message) => !message.content.image));
               assert.deepEqual(
                 result.ids,
@@ -1309,7 +1312,7 @@ test(
               ],
               async attachmentFailure(names) {
                 assert.deepEqual(names, [{ name: 'missing.png' }]);
-                return 'The missing.png file is available in Nod.';
+                return 'The missing.png file is available in Mates.';
               },
             });
             assert.equal(sent.length, beforeMixed + 3);
@@ -1317,7 +1320,7 @@ test(
             assert.deepEqual(sent[beforeMixed + 1].content.image, Buffer.from('available image'));
             assert.equal(
               sent[beforeMixed + 2].content.text,
-              'The missing.png file is available in Nod.',
+              'The missing.png file is available in Mates.',
             );
             assert.deepEqual(
               mixed.ids,
@@ -1335,7 +1338,7 @@ test(
                 attachments: [attachment('uncertain.png', 'image/png', 'uncertain image')],
                 async attachmentFailure() {
                   uncertainImageNotices++;
-                  return 'The image is available in Nod.';
+                  return 'The image is available in Mates.';
                 },
               }),
               /may have accepted/,
@@ -2237,7 +2240,7 @@ test('Telegram refusing a file still delivers the reply and passes on its reason
           attachments: [attachment],
           async attachmentFailure(names) {
             notices.push(names);
-            return `The file ${names[0].name} is in Nod.`;
+            return `The file ${names[0].name} is in Mates.`;
           },
         });
         if (status === 400) {
@@ -2248,7 +2251,7 @@ test('Telegram refusing a file still delivers the reply and passes on its reason
             method,
           );
           assert.ok(
-            messages.some((call) => call.text?.includes('is in Nod')),
+            messages.some((call) => call.text?.includes('is in Mates')),
             method,
           );
           assert.deepEqual(
@@ -2261,7 +2264,7 @@ test('Telegram refusing a file still delivers the reply and passes on its reason
           await assert.rejects(post, /delivery was not confirmed/, method);
           assert.deepEqual(notices, [], method);
           assert.ok(
-            sent.every((call) => call.method !== 'sendMessage' || !call.text?.includes('in Nod')),
+            sent.every((call) => call.method !== 'sendMessage' || !call.text?.includes('in Mates')),
             method,
           );
         }
@@ -2280,7 +2283,7 @@ test('Telegram refusing a file still delivers the reply and passes on its reason
         threadId: 'telegram:123456',
         text: 'Here is the answer.',
         attachments: [cases[0][1]],
-        attachmentFailure: async () => 'The file is in Nod.',
+        attachmentFailure: async () => 'The file is in Mates.',
       }),
       /delivery was not confirmed/,
     );
@@ -2346,11 +2349,11 @@ test('WhatsApp Cloud API never posts an empty text body before a file or a faile
     ...target,
     text: '',
     attachments: [recording],
-    attachmentFailure: async () => 'The file is in Nod.',
+    attachmentFailure: async () => 'The file is in Mates.',
   });
   assert.deepEqual(
     bodies.map((body) => body.text?.body),
-    ['The file is in Nod.'],
+    ['The file is in Mates.'],
   );
 });
 
@@ -4489,7 +4492,7 @@ test(
 
 async function createFixtureTables(pool: pg.Pool, owner: string) {
   await pool.query(`${locksTable};
-    CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL,status text NOT NULL DEFAULT 'idle',created_at timestamptz NOT NULL DEFAULT now(),archived_at timestamptz);
+    CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL,status text NOT NULL DEFAULT 'idle',created_at timestamptz NOT NULL DEFAULT now(),archived_at timestamptz,kind text NOT NULL DEFAULT 'primary');
     CREATE TABLE turns(id uuid PRIMARY KEY,parent_turn_id uuid,owner_id text NOT NULL,thread_id uuid NOT NULL REFERENCES threads(id),message_id uuid,source text NOT NULL DEFAULT 'user',source_id text UNIQUE,channel text NOT NULL DEFAULT 'web',channel_source_id text,status text NOT NULL DEFAULT 'queued',waiting_reason text,handoff_browser_id text,background boolean NOT NULL DEFAULT false,withdrawn boolean NOT NULL DEFAULT false,created_at timestamptz NOT NULL DEFAULT now(),started_at timestamptz,finished_at timestamptz,session_id uuid GENERATED ALWAYS AS (CASE WHEN background THEN id ELSE thread_id END) STORED);
     CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text NOT NULL,role text NOT NULL,text text NOT NULL,thread_id uuid REFERENCES threads(id),turn_id uuid REFERENCES turns(id),attachments jsonb NOT NULL DEFAULT '[]',presentation jsonb,answer_choices jsonb,reply_to_message_id uuid,delivered_channel text,approval_answer boolean,assistant_reaction text,assistant_reacted_at timestamptz,hidden_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())`);
   const threadId = randomUUID();
@@ -5006,11 +5009,11 @@ test('channel presentation keeps punctuated local addresses out of delivery word
         assert.equal(input.kind, 'delivery');
         if (input.kind === 'delivery') assert.equal(input.secureAction, true);
         assert.doesNotMatch(JSON.stringify(input), /localhost|127\.0\.0\.1|\[::1\]|5678/);
-        return 'Open Nod to read this instruction.';
+        return 'Open Mates to read this instruction.';
       },
     });
     assert.equal(calls, 1);
-    assert.equal(delivered, 'Open Nod to read this instruction.');
+    assert.equal(delivered, 'Open Mates to read this instruction.');
   }
   const publicText = 'Read https://records.example.test:443.';
   assert.equal(await channelReply(publicText, { threadId: 'owned-thread' }), publicText);
@@ -5020,28 +5023,26 @@ test('channel presentation isolates private links from the model and rejects uns
   const modelsLink = await channelReply('Use [Reconnect](/settings/models).', {
     threadId: 'owned-thread',
   });
-  assert.match(
-    modelsLink,
-    /Reconnect \(Settings > Models\): https:\/\/nod\.n8n\.io\/docs\/open\/#\/settings\/models/,
-  );
+  assert.match(modelsLink, /Reconnect \(Mates > Settings > Models\)/);
   assert.doesNotMatch(modelsLink, /localhost|127\.0\.0\.1|nod:\/\//);
   const informationLink = await channelReply('See [Usage](/usage).', { threadId: 'owned-thread' });
-  assert.match(informationLink, /Usage: https:\/\/nod\.n8n\.io\/docs\/open\/#\/usage/);
+  assert.match(informationLink, /Usage \(in Mates\)/);
   const prepared = `/prepared/${randomUUID()}`;
   const resultLink = await channelReply(`See [Contract \\[reply\\]](${prepared}).`, {
     threadId: 'owned-thread',
   });
-  assert.ok(resultLink.includes(`https://nod.n8n.io/docs/open/#${prepared}`));
+  assert.match(resultLink, /\(Mates > Prepared work\)/);
+  assert.doesNotMatch(resultLink, /prepared\//);
   assert.doesNotMatch(resultLink, /localhost|127\.0\.0\.1|nod:\/\//);
   const adapted = await channelReply('/credentials/request-id', {
     threadId: 'owned-thread',
     present: async () => 'Open [Settings > Models](/settings/models).',
   });
-  assert.match(adapted, /https:\/\/nod\.n8n\.io\/docs\/open\/#\/settings\/models/);
+  assert.match(adapted, /Open Settings > Models \(in Mates\)\./);
   const presentation: unknown[] = [];
   const present = async (threadId: string | null, input: unknown) => {
     presentation.push({ threadId, input });
-    return 'Continua na aplicação Nod.';
+    return 'Continua na aplicação Mates.';
   };
   await channelReply(
     'Continua [em segurança](/credentials/secret-id?token=secret-token) ou [aprova](http://localhost:4310/payments/private-id). Consulta https://example.com/docs.',
@@ -5054,7 +5055,10 @@ test('channel presentation isolates private links from the model and rejects uns
   assert.equal(await channelReply(ordinary, { threadId: 'owned-thread', present }), ordinary);
   assert.equal(presentation.length, 1);
   for (const page of ['/vault', '/trust']) {
-    await channelReply(`Save it in Nod: ${page}?add=login`, { threadId: 'owned-thread', present });
+    await channelReply(`Save it in Mates: ${page}?add=login`, {
+      threadId: 'owned-thread',
+      present,
+    });
     assert.doesNotMatch(JSON.stringify(presentation), /(?:vault|trust)\?add/);
   }
   for (const generated of [
@@ -5236,7 +5240,7 @@ test(
         assert.doesNotMatch(JSON.stringify(input), /private-token|api\/artifacts/);
         if (input.kind === 'delivery' && input.secureAction) handoffPresentations.push(input);
         if (input.kind === 'delivery' && input.files) unavailableFiles.push(input.files);
-        return 'Continua na aplicação Nod.';
+        return 'Continua na aplicação Mates.';
       },
       transport,
       resolveAttachments: async (resolvedThreadId, ids) => {
@@ -6007,7 +6011,7 @@ test(
       }
       const rejectedImages = await addReply(
         'channel:whatsapp:555000:wamid.good',
-        'These files remain in Nod.',
+        'These files remain in Mates.',
         [
           { id: largeImageId },
           { id: brokenImageId },
@@ -6057,7 +6061,7 @@ test(
           failure === 'rejected' ? ['text', 'image', 'image', 'text'] : ['text', 'image', 'text'],
         );
         assert.deepEqual(delivered.at(-2)!.body.image, { id: `fixture-media-${uploaded.length}` });
-        assert.match(JSON.stringify(delivered.at(-1)!.body), /Continua na aplicação Nod/);
+        assert.match(JSON.stringify(delivered.at(-1)!.body), /Continua na aplicação Mates/);
         const acceptedIds: string[] = delivered.flatMap((_, index) =>
           failure === 'rejected' && index === 1
             ? []
@@ -6123,7 +6127,7 @@ test(
         await channels.drain();
         assert.equal(sent.length, before + 2);
         assert.equal(sent.at(-1)?.provider, provider);
-        assert.match(JSON.stringify(sent.at(-1)?.body), /Continua na aplicação Nod/);
+        assert.match(JSON.stringify(sent.at(-1)?.body), /Continua na aplicação Mates/);
         assert.match(
           provider === 'telegram' ? readable(sent.at(-2)!.body) : JSON.stringify(sent.at(-2)?.body),
           /The website needs sign-in/,
@@ -6158,7 +6162,7 @@ test(
       await app.close();
       const restarted = await createChannels(pool, {
         ownerId: 'local-development',
-        present: async () => 'Consulta os ficheiros na aplicação Nod.',
+        present: async () => 'Consulta os ficheiros na aplicação Mates.',
         resolveAttachments: async (_threadId, ids) => {
           if (ids.length !== 1 || ids[0] !== whatsappFileId)
             throw new Error('Attachment unavailable.');

@@ -79,7 +79,7 @@
   letter-spacing: -0.15px;
 }
 .preview-bubble.is-sent {
-  background: var(--chat-sent);
+  background: var(--user-bubble, var(--chat-sent));
   color: var(--chat-sent-foreground);
 }
 .preview-bubble ul {
@@ -330,7 +330,7 @@
   flex: 1;
   min-width: 0;
   grid-template-rows: minmax(min-content, 1fr) auto;
-  overflow: auto;
+  overflow: hidden auto;
 }
 .preview-create-center {
   display: grid;
@@ -425,7 +425,6 @@
 }
 .preview-suggestions {
   padding: 0 24px 16px;
-  min-width: 0;
 }
 .preview-suggestions h2 {
   margin: 0 0 8px;
@@ -642,8 +641,10 @@
   font-size: 14px;
 }
 .preview-dialog-agents ul {
+  max-height: 160px;
   margin: 8px 0 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
 .preview-dialog-agents label {
@@ -748,42 +749,6 @@
   width: 26px;
   height: 26px;
 }
-.preview-toasts {
-  position: fixed;
-  right: 16px;
-  bottom: 96px;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.preview-toast {
-  display: flex;
-  width: 360px;
-  box-sizing: border-box;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
-}
-.preview-toast-text {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-}
-.preview-toast-text strong {
-  font-size: 14px;
-  font-weight: 600;
-}
-.preview-toast-text span {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 18px;
-}
-.preview-toast .button {
-  min-height: 28px;
-  height: 28px;
+.preview-create-form > .preview-faces {
+  margin-bottom: 4px;
 }

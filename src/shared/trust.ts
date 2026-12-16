@@ -58,6 +58,7 @@ export interface TrustModel {
 export interface TrustEntry {
   id: string;
   messageId: string | null;
+  agentId?: string | null;
   at: string;
   title: string;
   source: TrustSource;
@@ -88,6 +89,8 @@ export interface TrustView extends TrustPage {
     planUsage: boolean;
     backgroundUsd: number;
     outside: TrustOutside[];
+    tokens?: { input: number; cacheRead: number; cacheWrite: number; output: number };
+    messages?: { user: number; assistant: number };
   };
   limit: { monthlyUsd: number; reached: boolean } | null;
   taskUsd: number | null;

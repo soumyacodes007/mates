@@ -52,6 +52,24 @@ import { createLocalFiles, localFileRules } from '../src/server/local-files.ts';
 import { computerAppRule, createComputerUse, systemShortcut } from '../src/server/computer-use.ts';
 import { fileBytes } from '../src/shared/files.ts';
 import type { Pool } from 'pg';
+import type {
+  CreateSandboxOptions,
+  SandboxComputerUse,
+  SandboxInstance,
+  SandboxProvider,
+  SandboxState,
+} from '../src/ports/sandbox.ts';
+import {
+  buildProfileFlushSyncCommand,
+  buildProfileLaunchSyncCommand,
+  profileRuntimePaths,
+} from '../src/server/browser-profiles.ts';
+import { createSandboxLifecycle } from '../src/server/sandbox-lifecycle.ts';
+import {
+  buildAgentBrowserFlags,
+  selectBrowserEngine,
+} from '../src/providers/daytona/browser-engine.ts';
+import { createSandboxDesktopControl } from '../src/providers/daytona/computer-use.ts';
 
 if (process.env.NOD_TEST_WORKSPACE_IMAGE)
   test(
@@ -643,7 +661,7 @@ test('an uncertain command is stopped once and the workspace keeps working', asy
   }
 });
 
-test('a command Nod stops at its output limit names the limit, and a Stop stays cancelled', async () => {
+test('a command Mates stops at its output limit names the limit, and a Stop stays cancelled', async () => {
   const docker = fakeDocker(async () => ({ code: 0 }));
   try {
     const flooding = docker.session.exec('flood');
@@ -695,7 +713,7 @@ test('the workspace stays fenced when a live process cannot be read', async () =
   });
   const first = execute(docker.session, 'first');
   const reason =
-    /did not stop safely: .*Nod could not confirm that its processes stopped: Nod could not read process 4242: \[Errno 21\] Is a directory: .*\. Restart Nod before continuing\./;
+    /did not stop safely: .*Mates could not confirm that its processes stopped: Mates could not read process 4242: \[Errno 21\] Is a directory: .*\. Restart Mates before continuing\./;
   try {
     docker.launches[0]!.child.emit('close', 137);
     await assert.rejects(first, reason);
@@ -1078,7 +1096,7 @@ test('local file rules match each platform', () => {
   assert.equal(linux.privatePath('/home/ada/nod/.local/keys'), true);
   assert.equal(linux.holdsData('/home/ada/nod'), true);
   for (const suffix of ['flatpak', 'flatpakref', 'flatpakrepo'])
-    assert.equal(linux.executable(`/home/ada/Downloads/Nod.${suffix}`, 0o644), true);
+    assert.equal(linux.executable(`/home/ada/Downloads/Mates.${suffix}`, 0o644), true);
   assert.equal(linux.executable('/home/ada/Downloads/notes.txt', 0o644), false);
 });
 
@@ -1975,7 +1993,7 @@ test('local files stay in home, skip secrets and kept-out folders, and never ove
   }
 });
 
-test('computer use refuses blocked apps, keeps browsers view-only and acts only on refs Nod showed', async () => {
+test('computer use refuses blocked apps, keeps browsers view-only and acts only on refs Mates showed', async () => {
   for (const bundle of [
     'com.apple.Terminal',
     'com.googlecode.iterm2',
@@ -2163,8 +2181,8 @@ test('computer use refuses blocked apps, keeps browsers view-only and acts only 
   });
   const turn = { turnId: 'turn', threadId: 'thread' };
 
-  source = 'event';
-  await assert.rejects(computer.prepare(turn, 'COMPUTER_APPS', {}), /work the owner started/);
+  for (source of ['event', 'resume', 'task'])
+    await assert.rejects(computer.prepare(turn, 'COMPUTER_APPS', {}), /work the owner started/);
   source = 'user';
   proactive = true;
   await assert.rejects(
@@ -2969,3 +2987,223 @@ server.serve_forever()`;
       assert.equal(await captured(), Buffer.byteLength(data));
     },
   );
+
+function fakeSandboxProvider(name: 'daytona' | 'boat', configured = true) {
+  let counter = 0;
+  const created = new Map<
+    string,
+    {
+      state: SandboxState;
+      labels: Record<string, string>;
+      starts: number;
+      stops: number;
+      cuaCalls: Array<{ op: string; args: unknown[] }>;
+    }
+  >();
+
+  function wrap(id: string): SandboxInstance {
+    const record = created.get(id)!;
+    const cua: SandboxComputerUse = {
+      async start() {
+        record.cuaCalls.push({ op: 'start', args: [] });
+      },
+      async stop() {
+        record.cuaCalls.push({ op: 'stop', args: [] });
+      },
+      async status() {
+        return { active: true, display: ':0', vncUrl: `https://vnc.example/${id}` };
+      },
+      async screenshot() {
+        record.cuaCalls.push({ op: 'screenshot', args: [] });
+        return Buffer.from('fake-png');
+      },
+      async click(x, y, button) {
+        record.cuaCalls.push({ op: 'click', args: [x, y, button] });
+      },
+      async doubleClick(x, y) {
+        record.cuaCalls.push({ op: 'doubleClick', args: [x, y] });
+      },
+      async move(x, y) {
+        record.cuaCalls.push({ op: 'move', args: [x, y] });
+      },
+      async drag(fromX, fromY, toX, toY) {
+        record.cuaCalls.push({ op: 'drag', args: [fromX, fromY, toX, toY] });
+      },
+      async scroll(x, y, direction, amount) {
+        record.cuaCalls.push({ op: 'scroll', args: [x, y, direction, amount] });
+      },
+      async type(text) {
+        record.cuaCalls.push({ op: 'type', args: [text] });
+      },
+      async press(key, modifiers) {
+        record.cuaCalls.push({ op: 'press', args: [key, modifiers] });
+      },
+      async listWindows() {
+        return [{ id: '1', title: 'Chromium' }];
+      },
+    };
+    return {
+      id,
+      provider: name,
+      async state() {
+        return record.state;
+      },
+      async start() {
+        record.starts += 1;
+        record.state = 'running';
+      },
+      async stop() {
+        record.stops += 1;
+        record.state = 'stopped';
+      },
+      async destroy() {
+        created.delete(id);
+      },
+      async exec(command) {
+        return { exitCode: 0, stdout: command, stderr: '' };
+      },
+      async writeFile() {},
+      async readFile() {
+        return Buffer.from('');
+      },
+      computerUse: cua,
+    };
+  }
+
+  const provider: SandboxProvider = {
+    name,
+    configured,
+    async create(options?: CreateSandboxOptions) {
+      counter += 1;
+      const id = `${name}-${counter}`;
+      created.set(id, {
+        state: 'running',
+        labels: options?.labels ?? {},
+        starts: 1,
+        stops: 0,
+        cuaCalls: [],
+      });
+      return wrap(id);
+    },
+    async get(id) {
+      return created.has(id) ? wrap(id) : null;
+    },
+    async findByLabel(key, value) {
+      for (const [id, record] of created) {
+        if (record.labels[key] === value) return wrap(id);
+      }
+      return null;
+    },
+    async list() {
+      return [...created.entries()].map(([id, record]) => ({
+        id,
+        state: record.state,
+        labels: record.labels,
+      }));
+    },
+  };
+
+  return { provider, created };
+}
+
+test('browser profile sync commands clean stale locks and isolate paths by UUID', () => {
+  const id = randomUUID();
+  const paths = profileRuntimePaths(id);
+  assert.equal(paths.persistentDir, `/data/browser-profiles/${id}`);
+  assert.equal(paths.localDir, `/tmp/mates-profiles/${id}`);
+  assert.equal(paths.cacheDir, `/tmp/mates-cache/${id}`);
+
+  const launch = buildProfileLaunchSyncCommand(id);
+  assert.ok(launch.includes('SingletonLock'));
+  assert.ok(launch.includes('Default/LOCK'));
+  assert.ok(launch.includes(paths.localDir));
+
+  const flush = buildProfileFlushSyncCommand(id);
+  assert.ok(flush.includes(paths.persistentDir));
+  assert.throws(() => profileRuntimePaths('../bad'));
+});
+
+test('selectBrowserEngine uses Lightpanda only for unauthenticated read-only actions', () => {
+  assert.equal(
+    selectBrowserEngine({
+      action: { action: 'open', url: 'https://example.com', readOnly: true },
+      hasProfile: false,
+      lightpandaAvailable: true,
+    }),
+    'lightpanda',
+  );
+  assert.equal(
+    selectBrowserEngine({
+      action: { action: 'open', url: 'https://example.com', readOnly: true },
+      hasProfile: true,
+      lightpandaAvailable: true,
+    }),
+    'chromium',
+  );
+  assert.equal(
+    selectBrowserEngine({
+      action: { action: 'click', selector: '#pay' },
+      hasProfile: false,
+      lightpandaAvailable: true,
+    }),
+    'chromium',
+  );
+  assert.deepEqual(buildAgentBrowserFlags({ engine: 'lightpanda' }), ['--engine', 'lightpanda']);
+  assert.deepEqual(
+    buildAgentBrowserFlags({
+      engine: 'chromium',
+      localProfileDir: '/tmp/mates-profiles/p1',
+      cacheDir: '/tmp/mates-cache/p1',
+    }),
+    ['--profile', '/tmp/mates-profiles/p1', '--args', '--disk-cache-dir=/tmp/mates-cache/p1'],
+  );
+});
+
+test('sandbox lifecycle reconciles idle sleep, wakes on demand, and routes cloud CUA ops', async () => {
+  let clock = 1_000_000;
+  const flushed: string[] = [];
+  const daytona = fakeSandboxProvider('daytona', true);
+  const boat = fakeSandboxProvider('boat', true);
+  const lifecycle = createSandboxLifecycle({
+    primary: daytona.provider,
+    secondary: boat.provider,
+    ownerId: 'owner-1',
+    idleSleepMs: 15 * 60_000,
+    now: () => clock,
+    beforeSleep: async (entry) => {
+      flushed.push(entry.sandboxId);
+    },
+  });
+
+  const [s1, s2] = await Promise.all([
+    lifecycle.ensureRunning('agent-alpha'),
+    lifecycle.ensureRunning('agent-alpha'),
+  ]);
+  assert.equal(s1.id, s2.id);
+  assert.equal(s1.provider, 'daytona');
+
+  const cuaControl = createSandboxDesktopControl(() => lifecycle.ensureRunning('agent-alpha'));
+  const shot = await cuaControl.request({ op: 'screenshot' });
+  assert.equal(shot.mimeType, 'image/png');
+  assert.equal(shot.dataBase64, Buffer.from('fake-png').toString('base64'));
+  await cuaControl.request({ op: 'click', x: 120, y: 240, button: 'right' });
+  await cuaControl.request({ op: 'key', keys: 'ctrl+shift+r' });
+
+  const calls = daytona.created.get(s1.id)!.cuaCalls;
+  assert.deepEqual(calls[1], { op: 'click', args: [120, 240, 'right'] });
+  assert.deepEqual(calls[2], { op: 'press', args: ['r', ['ctrl', 'shift']] });
+
+  clock += 10 * 60_000;
+  assert.deepEqual(await lifecycle.sweepIdle(), []);
+  clock += 6 * 60_000;
+  assert.deepEqual(await lifecycle.sweepIdle(), ['agent-alpha']);
+  assert.deepEqual(flushed, [s1.id]);
+  assert.equal(daytona.created.get(s1.id)!.state, 'stopped');
+
+  await lifecycle.preWarm('agent-alpha');
+  assert.equal(daytona.created.get(s1.id)!.state, 'running');
+
+  const boatInstance = await lifecycle.ensureRunning('agent-boat', { preferredProvider: 'boat' });
+  assert.equal(boatInstance.provider, 'boat');
+  await lifecycle.dispose();
+});

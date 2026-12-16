@@ -93,9 +93,9 @@ export default defineConfig({
       },
     }),
     starlight({
-      title: 'Nod',
+      title: 'Mates',
       description:
-        'Nod is an open source personal agent with its own computer. Learn how to install it, use it, and how it keeps your accounts and actions under your control.',
+        'Mates is an open source personal agent with its own computer. Learn how to install it, use it, and how it keeps your accounts and actions under your control.',
       logo: { light: './src/assets/nod-light.svg', dark: './src/assets/nod-dark.svg' },
       favicon: '/favicon.svg',
       head: [{ tag: 'script', content: gtmSnippet }],
@@ -106,19 +106,19 @@ export default defineConfig({
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
       sidebar: [
         section('Get started', 'get-started'),
-        section('Use Nod', 'use'),
+        section('Use Mates', 'use'),
         section('Trust and Vault', 'trust'),
         section('Connect', 'connect'),
-        section('How Nod works', 'how-it-works'),
+        section('How Mates works', 'how-it-works'),
         section('Deploy and operate', 'deploy'),
         section('Contribute', 'contribute'),
       ],
       plugins: [
         starlightLinksValidator(),
         starlightLlmsTxt({
-          projectName: 'Nod',
+          projectName: 'Mates',
           description:
-            'Nod is an open source personal agent you use through one chat. It has its own Linux workspace and browser, uses your connected apps, and keeps your accounts and actions under your control.',
+            'Mates is an open source personal agent you use through one chat. It has its own Linux workspace and browser, uses your connected apps, and keeps your accounts and actions under your control.',
         }),
       ],
     }),

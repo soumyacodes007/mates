@@ -18,6 +18,9 @@ import {
 } from './owner-instructions.ts';
 
 import { createTrustReview } from './trust-review.ts';
+import { evaluateApprovalPolicy } from './approval-policy.ts';
+import type { ApprovalBypassesService } from './approval-bypasses.ts';
+import type { TaintTracker } from './taint.ts';
 
 export type TrustReason = 'background' | 'schedule' | 'unrequested' | 'rule';
 
@@ -45,6 +48,11 @@ export function createTrust(options: {
   ownerId: string;
   review: ModelReview;
   decisions?: DecisionModel;
+  deterministic?: {
+    enabled: boolean;
+    taint: TaintTracker;
+    bypasses: ApprovalBypassesService;
+  };
 }) {
   const { pool, ownerId } = options;
   const review = createTrustReview(options);
@@ -161,6 +169,68 @@ export function createTrust(options: {
         replacementNeedsApproval = true;
       }
     }
+    const changeFor = (messageId?: string) =>
+      change
+        ? {
+            instructionChange: structuredClone({
+              before: change.before,
+              changes: change.changes,
+              after: change.after,
+              evidence: captured.evidence?.(messageId) ?? { messages: [] },
+              previousEvidence,
+              ...(captured.task ? { task: captured.task } : {}),
+              ...(captured.chatRevision
+                ? { chat: { threadId: turn.threadId, id: captured.chatRevision } }
+                : {}),
+              rules: captured.words.userRules ?? '',
+            }),
+          }
+        : {};
+    if (options.deterministic?.enabled) {
+      const taint = await options.deterministic.taint.read(turn.turnId);
+      const appSlug = action.includes('_') ? action.split('_')[0]!.toLowerCase() : undefined;
+      const bypassActive = await options.deterministic.bypasses.isBypassActive({
+        appSlug,
+        routineId: origin.source === 'schedule' ? origin.scheduleId : undefined,
+      });
+      const ownerWords = (words.userMessages ?? [])
+        .filter((message) => message.canAuthorize !== false)
+        .map((message) => message.text)
+        .join('\n');
+      const sourceKind: 'user' | 'schedule' | 'event' | 'resume' | 'task' =
+        origin.source === 'schedule' || origin.source === 'event' ? origin.source : 'user';
+      const decision = evaluateApprovalPolicy({
+        action,
+        args,
+        ownerWords,
+        source: sourceKind,
+        scheduleApproved: Boolean(words.scheduledApproval),
+        taint,
+        bypassActive,
+      });
+      if (!decision.confirm) {
+        return {
+          confirm: false as const,
+          basis: {
+            source: decision.via,
+            reason: decision.via,
+          } as unknown as TrustBasis,
+          ...revision,
+          ...changeFor(),
+        };
+      }
+      return {
+        confirm: true as const,
+        reason:
+          origin.source === 'event'
+            ? 'background'
+            : origin.source === 'schedule'
+              ? 'schedule'
+              : 'unrequested',
+        ...revision,
+        ...changeFor(),
+      };
+    }
     const rules = words.userRules;
     const encodedArgs = JSON.stringify(args);
     const input = JSON.parse(
@@ -236,26 +306,7 @@ export function createTrust(options: {
       replacesInstruction && cited?.kind !== 'message' && cited?.kind !== 'schedule'
         ? undefined
         : cited;
-    const instructionChange = change
-      ? {
-          instructionChange: structuredClone({
-            before: change.before,
-            changes: change.changes,
-            after: change.after,
-            evidence: captured.evidence?.(
-              basis?.kind === 'message' ? basis.messageId : undefined,
-            ) ?? {
-              messages: [],
-            },
-            previousEvidence,
-            ...(captured.task ? { task: captured.task } : {}),
-            ...(captured.chatRevision
-              ? { chat: { threadId: turn.threadId, id: captured.chatRevision } }
-              : {}),
-            rules: captured.words.userRules ?? '',
-          }),
-        }
-      : {};
+    const instructionChange = changeFor(basis?.kind === 'message' ? basis.messageId : undefined);
     const verdict = (answer as { run?: unknown } | undefined)?.run;
     if (!cited && !failed && verdict !== false)
       logFailure('trust_check_unusable', {

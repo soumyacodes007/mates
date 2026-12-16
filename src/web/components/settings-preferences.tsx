@@ -4,7 +4,7 @@ import type { ModelsResponse } from '../../shared/models';
 import type { HourCycle } from '../../shared/contracts';
 import type { AccountControls } from './account-menu';
 import type { useDesktopSettings } from './desktop-settings';
-import { Minus, Plus } from './icons';
+import { LineIcon } from './line-icons';
 import { SettingRow } from './setting-row';
 import { Button, Loading, Notice, Switch } from './ui';
 import { SearchPicker } from './search-picker';
@@ -15,6 +15,15 @@ import { usePageData } from '../hooks/use-page-data';
 import { errorMessage } from '../lib/api';
 import { desktopZoomAvailable, getDesktopZoomFactor, setDesktopZoomFactor } from '../lib/desktop';
 import { savePreferences } from '../lib/preferences';
+import {
+  backgrounds,
+  chatColors,
+  codeFonts,
+  fonts,
+  saveAppearance,
+  useAppearance,
+} from '../lib/appearance';
+import { currentTheme } from '../lib/theme';
 import { localeRegion } from '../../shared/date-locale';
 import { communityLinks, legalLinks } from '../../shared/onboarding';
 import {
@@ -115,60 +124,164 @@ function FontSizeControls() {
       setBusy(false);
     }
   }
-  const percent = factor === null ? null : Math.round(factor * 100);
-  const smaller =
-    percent === null
-      ? undefined
-      : [...fontSizeSteps].reverse().find((value) => Math.round(value * 100) < percent);
-  const larger =
-    percent === null ? undefined : fontSizeSteps.find((value) => Math.round(value * 100) > percent);
   return (
     <SettingRow
-      title="Text size"
-      titleId={id}
-      hint="The size of text and controls in Nod."
+      title="Interface size"
+      hint="The size of text and controls in Mates."
       extra={error && <Notice>{error}</Notice>}
     >
-      <div className="account-font-size-actions" role="group" aria-labelledby={id}>
-        <div className="settings-segmented account-font-size-stepper">
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label="Decrease font size"
-            disabled={busy || smaller === undefined}
-            onClick={() => {
-              if (smaller !== undefined) void change(smaller);
-            }}
-          >
-            <Minus size={14} aria-hidden="true" />
-          </Button>
-          <output aria-live="polite">{percent === null ? '—' : `${percent}%`}</output>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label="Increase font size"
-            disabled={busy || larger === undefined}
-            onClick={() => {
-              if (larger !== undefined) void change(larger);
-            }}
-          >
-            <Plus size={14} aria-hidden="true" />
-          </Button>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          aria-label="Reset font size to 100%"
-          disabled={busy || factor === null || Math.abs(factor - 1) < 0.001}
-          onClick={() => void change(1)}
-        >
-          Reset
-        </Button>
-      </div>
+      <MenuSelect
+        label="Interface size"
+        value={factor === null ? '' : String(Math.round(factor * 100))}
+        disabled={busy || factor === null}
+        options={sizeOptions}
+        onChange={(value) => void change(Number(value) / 100)}
+      />
     </SettingRow>
+  );
+}
+
+const sizeOptions = fontSizeSteps.map((step) => {
+  const percent = String(Math.round(step * 100));
+  return [percent, `${percent}%`] as const;
+});
+
+function MenuSelect({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly (readonly [string, string])[];
+  disabled?: boolean;
+  onChange(value: string): void;
+}) {
+  return (
+    <span className="settings-select menu-select" data-disabled={disabled || undefined}>
+      {options.find(([key]) => key === value)?.[1] ?? '—'}
+      <LineIcon name="chev" size={14} strokeWidth={2} />
+      <select
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {options.map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+function AppearanceRows({
+  theme,
+  themeBusy,
+  onTheme,
+  desktop,
+}: {
+  theme: AccountTheme | undefined;
+  themeBusy: boolean;
+  onTheme(theme: AccountTheme): void;
+  desktop: boolean;
+}) {
+  const look = useAppearance();
+  const mode = currentTheme();
+  const color = chatColors.find((entry) => entry.id === look.chatColor) ?? chatColors[0];
+  return (
+    <section className="account-region">
+      <SettingRow
+        title="Theme"
+        hint="Light or dark colors. System follows the setting of your device."
+      >
+        <MenuSelect
+          label="Theme"
+          value={theme ?? 'system'}
+          disabled={themeBusy}
+          options={[
+            ['system', 'System'],
+            ['light', 'Light'],
+            ['dark', 'Dark'],
+          ]}
+          onChange={(value) => onTheme(value as AccountTheme)}
+        />
+      </SettingRow>
+      <SettingRow title="Chat color" hint="Tints the bubbles of your messages.">
+        <span className="appearance-color">
+          <span
+            className="appearance-swatch"
+            style={{ background: color[mode] || 'var(--chat-sent)' }}
+          />
+          <select
+            aria-label="Chat color"
+            value={color.id}
+            onChange={(event) => saveAppearance({ chatColor: event.target.value })}
+          >
+            {chatColors.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </span>
+      </SettingRow>
+      <SettingRow
+        title="Your bubbles"
+        hint="In a chat with an agent, your bubbles take the agent's color. Only you see it."
+      >
+        <Switch
+          checked={look.agentBubbles}
+          aria-label="Your bubbles"
+          onCheckedChange={(agentBubbles) => saveAppearance({ agentBubbles })}
+        />
+      </SettingRow>
+      <SettingRow title="Chat background" hint="Each theme keeps its own color.">
+        <MenuSelect
+          label="Chat background"
+          value={look.background[mode]}
+          options={backgrounds.map((entry) => [entry.id, entry.label] as const)}
+          onChange={(value) =>
+            saveAppearance({ background: { ...look.background, [mode]: value } })
+          }
+        />
+      </SettingRow>
+      <SettingRow title="Language" hint="Mates shows menus, buttons and messages in this language.">
+        <MenuSelect label="Language" value="en" options={[['en', 'English']]} onChange={() => {}} />
+      </SettingRow>
+      {desktop && desktopZoomAvailable() ? (
+        <FontSizeControls />
+      ) : (
+        <SettingRow title="Interface size" hint="The size of text and controls in Mates.">
+          <MenuSelect
+            label="Interface size"
+            value={String(look.size)}
+            options={sizeOptions}
+            onChange={(value) => saveAppearance({ size: Number(value) })}
+          />
+        </SettingRow>
+      )}
+      <SettingRow title="Interface font" hint="The font of menus, chats and settings.">
+        <MenuSelect
+          label="Interface font"
+          value={look.font}
+          options={fonts.map((entry) => [entry.id, entry.label] as const)}
+          onChange={(font) => saveAppearance({ font })}
+        />
+      </SettingRow>
+      <SettingRow title="Code font" hint="The font of code, terminals and file paths.">
+        <MenuSelect
+          label="Code font"
+          value={look.codeFont}
+          options={codeFonts.map((entry) => [entry.id, entry.label] as const)}
+          onChange={(codeFont) => saveAppearance({ codeFont })}
+        />
+      </SettingRow>
+    </section>
   );
 }
 
@@ -218,25 +331,23 @@ export function AppearancePreferences({
           );
         })}
       </div>
-      {desktop && desktopZoomAvailable() && (
-        <section className="account-region">
-          <FontSizeControls />
-        </section>
-      )}
+      <AppearanceRows
+        theme={theme}
+        themeBusy={themeBusy}
+        desktop={desktop}
+        onTheme={(value) => {
+          setError('');
+          void (desktop ? native.save({ theme: value }) : account.onTheme(value)).catch((cause) => {
+            if (active.current) setError(errorMessage(cause));
+          });
+        }}
+      />
       {error && <Notice>{error}</Notice>}
     </>
   );
 }
 
-export function GeneralPreferences({
-  native,
-  desktop,
-  onReplayOnboarding,
-}: {
-  native: ReturnType<typeof useDesktopSettings>;
-  desktop: boolean;
-  onReplayOnboarding?(): void;
-}) {
+export function GeneralPreferences({ onReplayOnboarding }: { onReplayOnboarding?(): void }) {
   const {
     data,
     loading,
@@ -377,29 +488,15 @@ export function GeneralPreferences({
           )}
         </section>
       </div>
-      {((desktop && native.settings) || onReplayOnboarding) && (
+      {onReplayOnboarding && (
         <div className="settings-group">
           <h3 className="settings-group-title">App</h3>
           <section className="account-region">
-            {desktop && native.settings && (
-              <SettingRow title="Open at login" hint="Open automatically when you sign in.">
-                <Switch
-                  checked={native.settings.launchAtLogin}
-                  disabled={native.busy}
-                  aria-label="Open at login"
-                  onCheckedChange={(launchAtLogin) =>
-                    void native.save({ launchAtLogin }).catch(() => {})
-                  }
-                />
-              </SettingRow>
-            )}
-            {onReplayOnboarding && (
-              <SettingRow title="Onboarding" hint="Answer the setup questions again.">
-                <Button variant="outline" size="sm" onClick={onReplayOnboarding}>
-                  Replay
-                </Button>
-              </SettingRow>
-            )}
+            <SettingRow title="Onboarding" hint="Answer the setup questions again.">
+              <Button variant="outline" size="sm" onClick={onReplayOnboarding}>
+                Replay
+              </Button>
+            </SettingRow>
           </section>
         </div>
       )}
@@ -410,13 +507,9 @@ export function GeneralPreferences({
             title="Community"
             hint={
               <>
-                Talk with other Nod users on{' '}
-                <a href={communityLinks.discord} target="_blank" rel="noreferrer">
-                  Discord
-                </a>{' '}
-                or share ideas in the{' '}
-                <a href={communityLinks.forum} target="_blank" rel="noreferrer">
-                  n8n Labs forum
+                Ask questions and share ideas in{' '}
+                <a href={communityLinks.discussions} target="_blank" rel="noreferrer">
+                  GitHub Discussions
                 </a>
                 .
               </>
@@ -426,8 +519,8 @@ export function GeneralPreferences({
             title="Legal"
             hint={
               <>
-                <a href={legalLinks.terms} target="_blank" rel="noreferrer">
-                  Terms of Use
+                <a href={legalLinks.license} target="_blank" rel="noreferrer">
+                  License
                 </a>
                 {' · '}
                 <a href={legalLinks.privacy} target="_blank" rel="noreferrer">

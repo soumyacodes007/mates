@@ -8,6 +8,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { AllSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { safeMessageLink } from './message-links';
+import { sendShortcut, subscribeSendShortcut } from './send-shortcut';
 
 const touchKeyboardQuery = '(hover: none) and (pointer: coarse)';
 
@@ -19,6 +20,19 @@ export function subscribeTouchKeyboard(change: () => void) {
   const query = typeof window === 'undefined' ? undefined : window.matchMedia?.(touchKeyboardQuery);
   query?.addEventListener('change', change);
   return () => query?.removeEventListener('change', change);
+}
+
+export function enterAddsLine() {
+  return touchKeyboard() || sendShortcut() === 'modifier';
+}
+
+export function subscribeEnterAddsLine(change: () => void) {
+  const touch = subscribeTouchKeyboard(change);
+  const shortcut = subscribeSendShortcut(change);
+  return () => {
+    touch();
+    shortcut();
+  };
 }
 
 export function clipboardFiles(clipboard: DataTransfer): File[] {
@@ -93,7 +107,7 @@ export function createComposerExtensions(callbacks: {
     TableKit.configure({ table: { resizable: false } }),
     TaskList,
     TaskItem.configure({ nested: true }),
-    Placeholder.configure({ placeholder: callbacks.placeholder ?? 'Message Nod…' }),
+    Placeholder.configure({ placeholder: callbacks.placeholder ?? 'Message Mates…' }),
     Extension.create({
       name: 'chatInput',
       priority: 1000,
@@ -145,7 +159,7 @@ export function createComposerExtensions(callbacks: {
                   event.shiftKey ||
                   event.altKey ||
                   (callbacks.mode !== 'feedback' &&
-                    touchKeyboard() &&
+                    enterAddsLine() &&
                     !event.metaKey &&
                     !event.ctrlKey)
                 ) {

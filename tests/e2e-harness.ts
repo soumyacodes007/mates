@@ -328,7 +328,7 @@ export async function startNod(options: { checker?: boolean; nodeEnv?: string } 
         PGBOSS_SCHEMA: bossSchema,
         PORT: String(port),
         NODE_ENV: options.nodeEnv ?? 'test',
-        ...(options.checker ? { NOD_E2E_CHECKER: '1' } : {}),
+        ...(options.checker ? { NOD_E2E_CHECKER: '1', MATES_ZERO_LLM_APPROVALS: 'false' } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -336,7 +336,7 @@ export async function startNod(options: { checker?: boolean; nodeEnv?: string } 
     const lines = createInterface({ input: child.stdout! });
     key = await new Promise<string>((resolve, reject) => {
       child!.once('exit', (code) =>
-        reject(new Error(`Nod exited with ${code} before it was ready:\n${output.join('')}`)),
+        reject(new Error(`Mates exited with ${code} before it was ready:\n${output.join('')}`)),
       );
       lines.on('line', (line) => {
         output.push(line);
