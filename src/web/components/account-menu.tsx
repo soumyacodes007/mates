@@ -7,18 +7,13 @@ export type AccountTab =
   | 'Models'
   | 'Voice'
   | 'Memory'
-  | 'Computer use'
+  | 'Computer Use'
   | 'Privacy & data'
   | 'Keyboard'
   | 'Limits & rules'
   | 'Telegram & WhatsApp'
-  | 'Profile'
-  | 'Billing'
-  | 'Invite friends'
-  | 'Mobile Connect'
+  | 'Phone calls'
   | 'App behavior'
-  | 'Dynamic Island'
-  | 'Agent dock'
   | 'Updates';
 export interface AccountControls {
   user: AccountUser;

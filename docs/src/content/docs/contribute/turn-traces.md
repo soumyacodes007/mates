@@ -1,6 +1,6 @@
 ---
 title: Turn traces
-description: See every model call a turn makes while you develop Nod, with the exact system prompt, tools, messages, response, tokens and cost.
+description: See every model call a turn makes while you develop Mates, with the exact system prompt, tools, messages, response, tokens and cost.
 sidebar:
   order: 10
 ---
@@ -13,11 +13,11 @@ The short version: in a source install, select **Show trace** in the chat toolba
 
 Traces exist only in dev mode: a source install started with `pnpm dev`, which sets `NODE_ENV=development`. `pnpm dev:server` records them only when you set `NODE_ENV=development` yourself. `pnpm start`, the self-host image, a server with `NOD_ENVIRONMENT` set to anything other than `development`, and the desktop app never record them, and the panel and its routes aren't there.
 
-There is no extra switch. In dev mode Nod stores every model call made inside a turn, whether or not the panel is open, including the memory curator's calls that conversation traces leave out. Work that starts after a turn ends, such as proactive checks, isn't part of it. If the database falls behind, Nod drops new traces rather than holding them in memory.
+There is no extra switch. In dev mode Mates stores every model call made inside a turn, whether or not the panel is open, including the memory curator's calls that conversation traces leave out. Work that starts after a turn ends, such as proactive checks, isn't part of it. If the database falls behind, Mates drops new traces rather than holding them in memory.
 
 ## What the panel shows
 
-The header shows the turn's duration, model calls, tool calls, input tokens (with how many the provider served from its cache), output tokens and cost. Pick an earlier turn from the list under the title, or keep **Latest turn** to follow new work. The list holds turns that started; a message you sent while Nod was working joins the running turn, so its trace is there.
+The header shows the turn's duration, model calls, tool calls, input tokens (with how many the provider served from its cache), output tokens and cost. Pick an earlier turn from the list beside the title, which names each turn by its request and start time, or keep **Latest turn** to follow new work. On the **Schedule** calendar, select a past run to open its trace over the calendar. The list holds turns that started; a message you sent while Mates was working joins the running turn, so its trace is there.
 
 `GET /api/traces` lists the same turns. **Full screen** in the panel header fills the window with the trace; **Exit full screen** or Escape puts it back beside the chat.
 
@@ -39,7 +39,7 @@ Select a call on the timeline to open its messages. The other tabs follow the se
 
 Each model call is one row in the `model_call_traces` table, keyed to its turn. They survive restarts, and rows older than 14 days are deleted.
 
-Before a call is stored, Nod removes the secret values it knows, values under secret field names (also inside JSON text) and image data, and shortens home folder paths to `~`. Everything else stays, including private messages, because that is what you are debugging. This scrubbing is best effort: it can miss a secret or a personal detail, and it doesn't make a trace anonymous, so read a trace before you share it.
+Before a call is stored, Mates removes the secret values it knows, values under secret field names (also inside JSON text) and image data, and shortens home folder paths to `~`. Everything else stays, including private messages, because that is what you are debugging. This scrubbing is best effort: it can miss a secret or a personal detail, and it doesn't make a trace anonymous, so read a trace before you share it.
 
 The rows never leave your computer. If you also turn on [conversation traces](/trust/conversation-traces/), the same model calls are sent, separately redacted, to n8n while that switch is on, as in any other install.
 

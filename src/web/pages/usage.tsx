@@ -31,6 +31,7 @@ import { api, errorMessage } from '../lib/api';
 import { navigate } from '../lib/navigation';
 import {
   dayKey,
+  formatDateTime,
   formatDayLabel,
   formatNumber,
   formatTime,
@@ -47,12 +48,21 @@ import { VaultUse } from '../components/vault-activity';
 import { money } from '../lib/money';
 import { vaultItems } from './vault';
 import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/workspace-command';
+import { ActionMenu, ActionMenuItem } from '../components/action-menu';
+import { botImage, useAgents } from '../lib/agents';
+import {
+  backgroundUsageKey,
+  usagePeriods,
+  type UsageAmount,
+  type UsagePeriod,
+  type UsagePeriodView,
+} from '../../shared/usage';
 
 const day = 86_400_000;
 const sources: Record<TrustSource, { icon: typeof Zap; label: string }> = {
   chat: { icon: MessageCircle, label: '' },
   task: { icon: MessageCircle, label: 'Task' },
-  started: { icon: ScanSearch, label: 'Task Nod started' },
+  started: { icon: ScanSearch, label: 'Task Mates started' },
   schedule: { icon: CalendarClock, label: 'Schedule' },
   event: { icon: Zap, label: '' },
   check: { icon: ScanSearch, label: 'Activity check' },
@@ -79,7 +89,19 @@ function saveLimits(body: { monthlyUsd?: number | null; preparationUsd?: number 
   return api('/api/trust/limit', { method: 'PUT', body: JSON.stringify(body) });
 }
 
-function tickLabel(value: number, step: number) {
+type ChartUnit = 'usd' | 'tokens';
+type ChartColumn = { label: string; parts: Array<{ key: string; rank?: number; value: number }> };
+
+function compact(value: number) {
+  return formatNumber(value, { notation: 'compact', maximumSignificantDigits: 3 });
+}
+
+function amount(value: number, unit: ChartUnit) {
+  return unit === 'usd' ? money(value) : `${compact(value)} tokens`;
+}
+
+function tickLabel(value: number, step: number, unit: ChartUnit) {
+  if (unit === 'tokens') return compact(value);
   let digits = 2;
   while (digits < 6 && Math.abs(Number(step.toFixed(digits)) - step) > step / 1000) digits += 1;
   return `$${value.toFixed(digits)}`;
@@ -93,38 +115,43 @@ function chartTop(max: number) {
   return step * 4;
 }
 
+const columnTotal = (column: ChartColumn | undefined) =>
+  column?.parts.reduce((sum, part) => sum + part.value, 0) ?? 0;
+
 function Chart({
-  month,
+  columns,
+  count,
   selected,
+  unit,
+  label,
   onSelect,
 }: {
-  month: TrustView['month'];
+  columns: ChartColumn[];
+  count: number;
   selected: number;
-  onSelect(day: number): void;
+  unit: ChartUnit;
+  label: string;
+  onSelect(index: number): void;
 }) {
-  const format = useDateFormat();
-  const count = Math.max(1, Math.min(month.daily.length, Math.ceil(month.elapsedDays)));
-  const current = Math.min(selected, count - 1);
-  const firstDay = Date.parse(dayKey(month.start, format));
-  const tick = (index: number) =>
-    new Date(firstDay + index * day).toLocaleDateString(format.locale, {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    });
-  const top = chartTop(Math.max(...month.daily.slice(0, count), 0));
+  const current = Math.max(0, Math.min(selected, count - 1));
+  const totals = columns.map(columnTotal);
+  const top = chartTop(Math.max(...totals.slice(0, count), 0));
   const ticks = [0, 1, 2, 3, 4].map((step) => (top / 4) * step);
-  const labels = Array.from({ length: 6 }, (_, index) =>
-    Math.round((index * (month.days - 1)) / 5),
-  );
-  const spent = month.daily[current] ?? 0;
-  const cumulative = month.daily.slice(0, current + 1).reduce((sum, value) => sum + value, 0);
+  const labels = [
+    ...new Set(
+      Array.from({ length: 6 }, (_, index) => Math.round((index * (columns.length - 1)) / 5)),
+    ),
+  ];
+  const cumulative = totals.slice(0, current + 1).reduce((sum, value) => sum + value, 0);
   function pick(event: React.MouseEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     onSelect(
       Math.max(
         0,
-        Math.min(count - 1, Math.floor(((event.clientX - rect.left) / rect.width) * month.days)),
+        Math.min(
+          count - 1,
+          Math.floor(((event.clientX - rect.left) / rect.width) * columns.length),
+        ),
       ),
     );
   }
@@ -133,7 +160,7 @@ function Chart({
       <div className="usage-bars-axis" aria-hidden="true">
         {ticks.map((value) => (
           <span key={value} style={{ bottom: `calc(${(value / top) * 100}% - 8px)` }}>
-            {tickLabel(value, top / 4)}
+            {tickLabel(value, top / 4, unit)}
           </span>
         ))}
       </div>
@@ -141,11 +168,11 @@ function Chart({
         className="usage-bars-plot"
         role="slider"
         tabIndex={0}
-        aria-label="Daily spending"
+        aria-label={label}
         aria-valuemin={1}
         aria-valuemax={count}
         aria-valuenow={current + 1}
-        aria-valuetext={`${tick(current)}: ${money(spent)}, ${money(cumulative)} total`}
+        aria-valuetext={`${columns[current]?.label ?? ''}: ${amount(totals[current] ?? 0, unit)}, ${amount(cumulative, unit)} total`}
         onPointerMove={pick}
         onClick={pick}
         onKeyDown={(event) => {
@@ -177,15 +204,20 @@ function Chart({
           />
         ))}
         <div className="usage-bars-columns">
-          {Array.from({ length: month.days }, (_, index) => (
+          {columns.map((column, index) => (
             <span key={index} className="usage-bars-column">
-              {index < count && (month.daily[index] ?? 0) > 0 && (
-                <span
-                  className="usage-bars-bar"
-                  data-selected={index === current || undefined}
-                  style={{ height: `${((month.daily[index] ?? 0) / top) * 100}%` }}
-                />
-              )}
+              {index < count &&
+                column.parts
+                  .filter((part) => part.value > 0)
+                  .map((part) => (
+                    <span
+                      key={part.key}
+                      className="usage-bars-bar"
+                      data-rank={part.rank}
+                      data-selected={index === current || undefined}
+                      style={{ height: `${(part.value / top) * 100}%` }}
+                    />
+                  ))}
             </span>
           ))}
         </div>
@@ -193,35 +225,65 @@ function Chart({
       <span />
       <div className="usage-bars-dates" aria-hidden="true">
         {labels.map((index) => (
-          <span key={index}>{tick(index)}</span>
+          <span key={index}>{columns[index]?.label}</span>
         ))}
       </div>
     </div>
   );
 }
 
-function ChartReadout({ month, selected }: { month: TrustView['month']; selected: number }) {
-  const format = useDateFormat();
-  const count = Math.max(1, Math.min(month.daily.length, Math.ceil(month.elapsedDays)));
-  const current = Math.min(selected, count - 1);
-  const firstDay = Date.parse(dayKey(month.start, format));
-  const spent = month.daily[current] ?? 0;
-  const cumulative = month.daily.slice(0, current + 1).reduce((sum, value) => sum + value, 0);
+function ChartReadout({
+  columns,
+  count,
+  selected,
+  unit,
+  date: label,
+}: {
+  columns: ChartColumn[];
+  count: number;
+  selected: number;
+  unit: ChartUnit;
+  date(index: number): string;
+}) {
+  const current = Math.max(0, Math.min(selected, count - 1));
+  const cumulative = columns
+    .slice(0, current + 1)
+    .reduce((sum, column) => sum + columnTotal(column), 0);
   return (
     <p className="usage-chart-summary" aria-live="polite">
-      <span>{date(firstDay + current * day, { ...format, timeZone: 'UTC' })}</span>
+      <span>{label(current)}</span>
       <strong>
-        {money(spent)} <small>that day</small>
+        {amount(columnTotal(columns[current]), unit)} <small>that day</small>
       </strong>
-      <span>{money(cumulative)} total</span>
+      <span>{amount(cumulative, unit)} total</span>
     </p>
   );
+}
+
+function useMonthColumns(month: TrustView['month']) {
+  const format = useDateFormat();
+  const count = Math.max(1, Math.min(month.daily.length, Math.ceil(month.elapsedDays)));
+  const firstDay = Date.parse(dayKey(month.start, format));
+  const columns = Array.from({ length: month.days }, (_, index) => ({
+    label: new Date(firstDay + index * day).toLocaleDateString(format.locale, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }),
+    parts: [{ key: 'spent', value: month.daily[index] ?? 0 }],
+  }));
+  return {
+    columns,
+    count,
+    date: (index: number) => date(firstDay + index * day, { ...format, timeZone: 'UTC' }),
+  };
 }
 
 function Month({ view }: { view: TrustView }) {
   const format = useDateFormat();
   const [selected, setSelected] = useState(Number.POSITIVE_INFINITY);
   const { month, limit } = view;
+  const series = useMonthColumns(month);
   const pace = month.spentUsd / Math.max(month.elapsedDays, 1);
   const crossing =
     limit && !limit.reached && month.forecastUsd > limit.monthlyUsd && pace > 0
@@ -234,9 +296,9 @@ function Month({ view }: { view: TrustView }) {
   const notes = [
     month.planUsd > 0 &&
       `Your ChatGPT plan covered about ${money(month.planUsd)}${month.spentUsd > 0 ? ' more' : ''} at API prices.`,
-    month.unpriced && 'Some usage has no price in Nod, such as a local or free model.',
+    month.unpriced && 'Some usage has no price in Mates, such as a local or free model.',
     month.backgroundUsd > 0 &&
-      `${money(month.backgroundUsd)} was background work: source checks, schedules and tasks Nod started.`,
+      `${money(month.backgroundUsd)} was background work: source checks, schedules and tasks Mates started.`,
     month.outside.length > 0 &&
       `Of that, ${month.outside.map((item) => `${outsideNames[item.kind]} ${money(item.costUsd)}`).join(', ')} ran outside a check or task.`,
   ].filter((note): note is string => Boolean(note));
@@ -252,8 +314,14 @@ function Month({ view }: { view: TrustView }) {
       )}
       {chart && (
         <>
-          <ChartReadout month={month} selected={selected} />
-          <Chart month={month} selected={selected} onSelect={setSelected} />
+          <ChartReadout {...series} selected={selected} unit="usd" />
+          <Chart
+            {...series}
+            selected={selected}
+            unit="usd"
+            label="Daily spending this month"
+            onSelect={setSelected}
+          />
         </>
       )}
       {notes.map((note) => (
@@ -917,123 +985,175 @@ const providerNames: Record<string, string> = {
   google: 'Gemini',
   groq: 'Groq',
   openrouter: 'OpenRouter',
+  other: 'Other',
 };
 
-function Providers({ entries }: { entries: TrustEntry[] }) {
-  const groups = new Map<string, { cost: number; sessions: number }>();
-  for (const entry of entries) {
-    const cost = entry.costUsd ?? 0;
-    if (cost <= 0) continue;
-    const providers = [...new Set(entry.models.map((model) => model.provider ?? 'other'))];
-    const key = providers.length === 1 ? providers[0]! : 'mixed';
-    const group = groups.get(key) ?? { cost: 0, sessions: 0 };
-    group.cost += cost;
-    group.sessions += 1;
-    groups.set(key, group);
-  }
-  const total = [...groups.values()].reduce((sum, group) => sum + group.cost, 0);
+type Metric = 'cost' | 'tokens';
+
+const metricOptions: { value: Metric; label: string }[] = [
+  { value: 'cost', label: 'Cost' },
+  { value: 'tokens', label: 'Tokens' },
+];
+
+const periodOptions = usagePeriods.map((value) => ({ value, label: `${value} days` }));
+
+const measure = (group: UsageAmount, metric: Metric) =>
+  metric === 'cost' ? group.costUsd : group.tokens;
+
+const shown = (value: number, metric: Metric) =>
+  metric === 'cost'
+    ? money(value)
+    : formatNumber(value, { notation: 'compact', maximumSignificantDigits: 3 });
+
+function UsageFilter<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange(value: NoInfer<T>): void;
+}) {
+  return (
+    <ActionMenu
+      label={label}
+      trigger={
+        <button type="button" className="usage-filter-button">
+          {options.find((option) => option.value === value)?.label ?? options[0]?.label}
+          <LineIcon name="chev" size={14} strokeWidth={2} />
+        </button>
+      }
+    >
+      {(close) =>
+        options.map((option) => (
+          <ActionMenuItem
+            key={option.value}
+            checked={option.value === value}
+            onClick={() => {
+              onChange(option.value);
+              close();
+            }}
+          >
+            {option.label}
+          </ActionMenuItem>
+        ))
+      }
+    </ActionMenu>
+  );
+}
+
+function Providers({ summary, metric }: { summary: UsagePeriodView; metric: Metric }) {
+  const total = summary.providers.reduce((sum, group) => sum + measure(group, metric), 0);
   if (total <= 0) return null;
   return (
-    <ul className="usage-providers" aria-label="Spending by provider">
-      {[...groups]
-        .sort((a, b) => b[1].cost - a[1].cost)
-        .map(([key, group], index) => (
-          <li key={key} data-rank={Math.min(index, 2)}>
-            <span className="usage-provider-name">
-              <span aria-hidden="true" />
-              {key === 'mixed' ? 'Several providers' : (providerNames[key] ?? key)}
-            </span>
-            <strong>{money(group.cost)}</strong>
-            <small>
-              {((group.cost / total) * 100).toFixed(1)}% of known cost · {group.sessions}{' '}
-              {group.sessions === 1 ? 'session' : 'sessions'}
-            </small>
-          </li>
-        ))}
+    <ul
+      className="usage-providers"
+      aria-label={metric === 'cost' ? 'Cost by provider' : 'Tokens by provider'}
+    >
+      {summary.providers.map((group, index) => (
+        <li key={group.key} data-rank={Math.min(index, 2)}>
+          <span className="usage-provider-name">
+            <span aria-hidden="true" />
+            {providerNames[group.key] ?? group.key}
+          </span>
+          <strong>{shown(measure(group, metric), metric)}</strong>
+          <small>
+            {((measure(group, metric) / total) * 100).toFixed(1)}%{' '}
+            {metric === 'cost' ? 'of known cost' : 'of tokens'} ·{' '}
+            {metric === 'cost'
+              ? `${shown(group.tokens, 'tokens')} tokens`
+              : `${group.sessions} ${group.sessions === 1 ? 'session' : 'sessions'}`}
+          </small>
+        </li>
+      ))}
     </ul>
   );
 }
 
-const totals = [
-  'Tokens without cache reads',
-  'Processed tokens with cache reads',
-  'Cached input',
-  'Uncached input',
-  'Cache creation',
-  'Output',
-  'User messages',
-  'Completed assistant messages',
-];
-
-function Totals() {
+function Totals({ summary }: { summary: UsagePeriodView }) {
+  const { tokens, messages } = summary;
+  const processed = tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output;
+  const rows: Array<[string, string]> = [
+    ['Tokens without cache reads', compact(processed - tokens.cacheRead)],
+    ['Processed tokens with cache reads', compact(processed)],
+    ['Cached input', compact(tokens.cacheRead)],
+    ['Uncached input', compact(tokens.input)],
+    ['Cache creation', compact(tokens.cacheWrite)],
+    ['Output', compact(tokens.output)],
+    ['User messages', formatNumber(messages.user)],
+    ['Completed assistant messages', formatNumber(messages.assistant)],
+  ];
   return (
     <section className="usage-totals" aria-labelledby="usage-totals-title">
       <div className="usage-totals-head">
         <h2 id="usage-totals-title">Totals</h2>
-        <span className="usage-preview">Preview</span>
       </div>
       <dl>
-        {totals.map((label) => (
+        {rows.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>–</dd>
+            <dd>{value}</dd>
           </div>
         ))}
       </dl>
-      <p className="usage-breakdown-note">
-        Nod doesn't count tokens and messages for the month yet, so these stay empty.
-      </p>
     </section>
   );
 }
 
-type BreakdownView = 'model' | 'source' | 'day';
+type BreakdownView = keyof UsagePeriodView['breakdown'];
 
 const breakdownViews: { value: BreakdownView; label: string }[] = [
   { value: 'model', label: 'Model' },
-  { value: 'source', label: 'Source' },
+  { value: 'agent', label: 'Agent' },
   { value: 'day', label: 'Day' },
+  { value: 'source', label: 'Source' },
 ];
 
-const sourceLabels: Record<TrustEntry['source'], string> = {
-  chat: 'Chat',
+const sourceLabels: Record<string, string> = {
+  user: 'Chat',
   task: 'Task',
-  started: 'Started work',
   schedule: 'Schedule',
   event: 'Event',
-  check: 'Check',
   resume: 'Resumed work',
+  [backgroundUsageKey]: 'Background upkeep',
 };
 
-function breakdownKey(entry: TrustEntry, view: BreakdownView) {
-  if (view === 'source') return sourceLabels[entry.source];
-  if (view === 'day')
-    return new Date(entry.at).toLocaleDateString(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
-  const names = [...new Set(entry.models.map((model) => model.model).filter(Boolean))];
-  return names.length ? names.join(' + ') : 'Unknown model';
-}
-
-function Breakdown({ entries }: { entries: TrustEntry[] }) {
+function Breakdown({
+  summary,
+  metric,
+  view,
+  onViewChange,
+  ref,
+}: {
+  summary: UsagePeriodView;
+  metric: Metric;
+  view: BreakdownView;
+  onViewChange(view: BreakdownView): void;
+  ref: React.Ref<HTMLElement>;
+}) {
   const id = useId();
-  const [view, setView] = useState<BreakdownView>('model');
-  const priced = entries.filter((entry) => (entry.costUsd ?? 0) > 0);
-  const total = priced.reduce((sum, entry) => sum + (entry.costUsd ?? 0), 0);
-  if (!priced.length || total <= 0) return null;
-  const groups = new Map<string, { cost: number; sessions: number }>();
-  for (const entry of priced) {
-    const key = breakdownKey(entry, view);
-    const group = groups.get(key) ?? { cost: 0, sessions: 0 };
-    group.cost += entry.costUsd ?? 0;
-    group.sessions += 1;
-    groups.set(key, group);
+  const { agents } = useAgents();
+  const format = useDateFormat();
+  const groups = summary.breakdown[view];
+  const total = groups.reduce((sum, group) => sum + measure(group, metric), 0);
+  const rows =
+    view === 'day' ? groups : [...groups].sort((a, b) => measure(b, metric) - measure(a, metric));
+  function name(key: string) {
+    if (view === 'model') return { text: key || 'Unknown model' };
+    if (view === 'source')
+      return { text: sourceLabels[key] ?? key.charAt(0).toUpperCase() + key.slice(1) };
+    if (view === 'day')
+      return { text: formatDayLabel(`${key}T12:00:00.000Z`, { ...format, timeZone: 'UTC' }) };
+    if (key === backgroundUsageKey) return { text: 'Background upkeep' };
+    const agent = agents.find((value) => value.id === key);
+    return agent
+      ? { text: agent.name, image: botImage(agent.avatar.species, 18) }
+      : { text: 'A removed agent' };
   }
-  const rows = [...groups].sort((a, b) => b[1].cost - a[1].cost);
   return (
-    <section className="usage-breakdown" aria-labelledby={`${id}-title`}>
+    <section ref={ref} className="usage-breakdown" aria-labelledby={`${id}-title`}>
       <div className="usage-breakdown-head">
         <h2 id={`${id}-title`}>Breakdown</h2>
         <Tabs
@@ -1042,46 +1162,119 @@ function Breakdown({ entries }: { entries: TrustEntry[] }) {
           label="Break down by"
           items={breakdownViews}
           value={view}
-          onValueChange={setView}
+          onValueChange={onViewChange}
           size="compact"
           className="usage-breakdown-tabs"
         />
       </div>
-      <table id={`${id}-panel`} role="tabpanel">
-        <thead>
-          <tr>
-            <th scope="col">{breakdownViews.find((item) => item.value === view)!.label}</th>
-            <th scope="col">Cost</th>
-            <th scope="col">Share</th>
-            <th scope="col">Sessions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([key, group]) => (
-            <tr key={key}>
-              <th scope="row">{key}</th>
-              <td>{money(group.cost)}</td>
-              <td>{((group.cost / total) * 100).toFixed(1)}%</td>
-              <td>{group.sessions}</td>
+      {rows.length ? (
+        <table id={`${id}-panel`} role="tabpanel">
+          <thead>
+            <tr>
+              <th scope="col">{breakdownViews.find((item) => item.value === view)!.label}</th>
+              <th scope="col">Cost</th>
+              <th scope="col">Share</th>
+              <th scope="col">Tokens</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="usage-breakdown-note">
-        From the {priced.length} most recent priced {priced.length === 1 ? 'session' : 'sessions'}{' '}
-        below.
-      </p>
+          </thead>
+          <tbody>
+            {rows.map((group) => {
+              const label = name(group.key);
+              return (
+                <tr key={group.key}>
+                  <th scope="row">
+                    {label.image && (
+                      <img src={label.image} alt="" width={18} height={18} aria-hidden="true" />
+                    )}
+                    {label.text}
+                  </th>
+                  <td>{money(group.costUsd)}</td>
+                  <td>
+                    {total > 0 ? `${((measure(group, metric) / total) * 100).toFixed(1)}%` : '–'}
+                  </td>
+                  <td>{compact(group.tokens)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <p id={`${id}-panel`} role="tabpanel" className="usage-breakdown-note">
+          No model usage in the last {summary.days} days.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function PeriodTrend({
+  summary,
+  metric,
+  onShowDays,
+}: {
+  summary: UsagePeriodView;
+  metric: Metric;
+  onShowDays(): void;
+}) {
+  const format = useDateFormat();
+  const [selected, setSelected] = useState(Number.POSITIVE_INFINITY);
+  const ranks = new Map(summary.providers.map((group, index) => [group.key, Math.min(index, 2)]));
+  const at = (key: string) => `${key}T12:00:00.000Z`;
+  const columns = summary.daily.map((entry) => ({
+    label: new Date(at(entry.day)).toLocaleDateString(format.locale, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }),
+    parts: entry.providers.map((part) => ({
+      key: part.provider,
+      rank: ranks.get(part.provider) ?? 2,
+      value: measure(part, metric),
+    })),
+  }));
+  const unit = metric === 'cost' ? 'usd' : 'tokens';
+  const series = {
+    columns,
+    count: columns.length,
+    date: (index: number) =>
+      date(Date.parse(at(summary.daily[index]!.day)), { ...format, timeZone: 'UTC' }),
+  };
+  return (
+    <section className="usage-trend" aria-labelledby="usage-trend-title">
+      <div className="usage-trend-head">
+        <h2 id="usage-trend-title">{metric === 'cost' ? 'Daily cost' : 'Daily tokens'}</h2>
+        <ChartReadout {...series} selected={selected} unit={unit} />
+        <button type="button" className="usage-trend-days" onClick={onShowDays}>
+          View daily data
+        </button>
+      </div>
+      <Chart
+        {...series}
+        selected={selected}
+        unit={unit}
+        label={metric === 'cost' ? 'Daily cost' : 'Daily tokens'}
+        onSelect={setSelected}
+      />
     </section>
   );
 }
 
 export function Usage({ hidden = false }: { hidden?: boolean }) {
   const [session, setSession] = useState(sessionFilter);
-  const [chartDay, setChartDay] = useState(Number.POSITIVE_INFINITY);
+  const [agentId, setAgentId] = useState('');
+  const [metric, setMetric] = useState<Metric>('cost');
+  const [period, setPeriod] = useState<UsagePeriod>(30);
+  const [breakdownView, setBreakdownView] = useState<BreakdownView>('agent');
+  const breakdownRef = useRef<HTMLElement>(null);
+  const format = useDateFormat();
+  const { agents } = useAgents();
   useEffect(() => {
     if (!hidden) setSession(sessionFilter());
   }, [hidden]);
   const trust = usePageData<TrustView>('/api/trust');
+  const summary = usePageData<UsagePeriodView>(
+    `/api/usage/summary?days=${period}${agentId ? `&agent=${encodeURIComponent(agentId)}` : ''}`,
+  );
   const models = usePageData<ModelsResponse>('/api/models');
   const vault = usePageData<VaultActivity>('/api/vault/activity');
   const entries = usePageData<VaultListEntry[]>('/api/vault');
@@ -1114,23 +1307,40 @@ export function Usage({ hidden = false }: { hidden?: boolean }) {
   }, [ready, hidden]);
   const error = trust.error || vault.error || models.error;
   const itemsError = entries.error || sessions.error;
+  const periodView = summary.data;
+  const tokenTotal = periodView
+    ? periodView.tokens.input +
+      periodView.tokens.cacheRead +
+      periodView.tokens.cacheWrite +
+      periodView.tokens.output
+    : 0;
+  const agentOptions = [
+    { value: '', label: 'All agents' },
+    ...agents.map((agent) => ({ value: agent.id, label: agent.name })),
+  ];
   return (
     <div className="content-page secondary-page usage-page" hidden={hidden}>
       <header className="page-heading secondary-heading">
         <PageTitle path="/usage" />
         <div className="secondary-heading-actions">
-          {['All agents', 'Cost', '30 days'].map((filter) => (
-            <button
-              key={filter}
-              type="button"
-              className="usage-filter"
-              aria-disabled="true"
-              title="Preview: filters aren't connected yet"
-            >
-              {filter}
-              <LineIcon name="chev" size={14} strokeWidth={2} />
-            </button>
-          ))}
+          <UsageFilter
+            label="Usage agents"
+            value={agentOptions.some((option) => option.value === agentId) ? agentId : ''}
+            options={agentOptions}
+            onChange={setAgentId}
+          />
+          <UsageFilter
+            label="Usage metric"
+            value={metric}
+            options={metricOptions}
+            onChange={setMetric}
+          />
+          <UsageFilter
+            label="Usage period"
+            value={period}
+            options={periodOptions}
+            onChange={setPeriod}
+          />
           <Button
             variant="ghost"
             size="sm"
@@ -1148,13 +1358,22 @@ export function Usage({ hidden = false }: { hidden?: boolean }) {
             type="button"
             className="usage-refresh"
             aria-label="Refresh usage"
-            disabled={trust.refreshing}
+            disabled={trust.refreshing || summary.refreshing}
             onClick={() => {
               void trust.refresh();
+              void summary.refresh();
               void vault.refresh();
             }}
           >
             <LineIcon name="refresh" size={16} />
+          </button>
+          <button
+            type="button"
+            className="usage-close"
+            aria-label="Close"
+            onClick={() => navigate('/')}
+          >
+            <LineIcon name="x" size={16} />
           </button>
         </div>
       </header>
@@ -1163,12 +1382,24 @@ export function Usage({ hidden = false }: { hidden?: boolean }) {
         <div className="usage">
           <div className="usage-top">
             <div className="usage-top-summary">
-              <div className="usage-hero">
-                <p className="usage-hero-total">{money(trust.data.month.spentUsd)}</p>
-                <p className="usage-hero-note">
-                  {plan ? `Covered by your ${plan}` : 'This month · API estimate · USD'}
-                </p>
-              </div>
+              {periodView && (
+                <div className="usage-hero">
+                  <p className="usage-hero-total">
+                    {metric === 'cost' ? money(periodView.costUsd) : compact(tokenTotal)}
+                  </p>
+                  <p className="usage-hero-note">
+                    {[
+                      `Last ${periodView.days} days`,
+                      `${formatNumber(periodView.sessions)} ${periodView.sessions === 1 ? 'session' : 'sessions'}`,
+                      metric === 'tokens'
+                        ? 'processed tokens'
+                        : plan
+                          ? `Covered by your ${plan}`
+                          : 'API estimate · USD',
+                    ].join(' · ')}
+                  </p>
+                </div>
+              )}
               <UsageSummary
                 view={trust.data}
                 plan={plan}
@@ -1176,18 +1407,54 @@ export function Usage({ hidden = false }: { hidden?: boolean }) {
                   void trust.refresh();
                 }}
               />
-              {!plan && <Providers entries={trust.data.entries} />}
+              {periodView && <Providers summary={periodView} metric={metric} />}
             </div>
-            <section className="usage-trend" aria-labelledby="usage-trend-title">
-              <div className="usage-trend-head">
-                <h2 id="usage-trend-title">Daily cost</h2>
-                <ChartReadout month={trust.data.month} selected={chartDay} />
-              </div>
-              <Chart month={trust.data.month} selected={chartDay} onSelect={setChartDay} />
-            </section>
+            {periodView ? (
+              <PeriodTrend
+                key={`${periodView.days}-${periodView.agentId ?? ''}`}
+                summary={periodView}
+                metric={metric}
+                onShowDays={() => {
+                  setBreakdownView('day');
+                  breakdownRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
+            ) : summary.error ? (
+              <Notice>{summary.error}</Notice>
+            ) : (
+              <Loading label="Adding up usage…" />
+            )}
           </div>
-          {!session && <Totals />}
-          {!session && !plan && <Breakdown entries={trust.data.entries} />}
+          {!session && periodView && <Totals summary={periodView} />}
+          {!session && periodView && (
+            <Breakdown
+              ref={breakdownRef}
+              summary={periodView}
+              metric={metric}
+              view={breakdownView}
+              onViewChange={setBreakdownView}
+            />
+          )}
+          {!session && periodView && (
+            <footer className="usage-footnote">
+              <p>
+                {periodView.collectedSince &&
+                  `Collection started ${formatDateTime(periodView.collectedSince, format)} · `}
+                Updated {formatDateTime(periodView.updatedAt, format)}
+              </p>
+              <details>
+                <summary>About these estimates</summary>
+                <p>
+                  Each amount is the price a provider reported for a request or, when it reported
+                  none, an estimate at that provider’s API prices. Requests covered by a ChatGPT
+                  plan count toward tokens but not toward cost.
+                  {periodView.unpriced &&
+                    ' Some requests in this period have no price, such as a local or free model.'}{' '}
+                  Background upkeep is work outside any chat, such as memory and email checks.
+                </p>
+              </details>
+            </footer>
+          )}
           {session ? (
             <SessionStatement
               session={session}

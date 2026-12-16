@@ -1,4 +1,4 @@
-import { isPreviewPath } from './preview-screens';
+import { isAgentsPath } from '../lib/agents';
 import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LayoutGrid, Moon, Settings, Sun } from './icons';
 import { LineIcon } from './line-icons';
@@ -50,7 +50,7 @@ export function Sidebar({
   const chatLabel = [
     'Chat',
     unreadCount || unreadPending ? unreadLabel : null,
-    presence === 'waiting' ? 'waiting for you' : presence === 'working' ? 'Nod is working' : null,
+    presence === 'waiting' ? 'waiting for you' : presence === 'working' ? 'Mates is working' : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -213,12 +213,12 @@ export function Sidebar({
             href={item.path}
             aria-label={item.path === '/' ? chatLabel : item.label}
             aria-current={
-              (path === '/schedule' ? '/tasks' : isPreviewPath(path) ? '/' : path) === item.path
+              (path === '/schedule' ? '/tasks' : isAgentsPath(path) ? '/' : path) === item.path
                 ? 'page'
                 : undefined
             }
             aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+${item.key}` : undefined}
-            className={`nav-link ${(path === '/schedule' ? '/tasks' : isPreviewPath(path) ? '/' : path) === item.path ? 'nav-link-active' : ''}`}
+            className={`nav-link ${(path === '/schedule' ? '/tasks' : isAgentsPath(path) ? '/' : path) === item.path ? 'nav-link-active' : ''}`}
             onClick={(event) => {
               if (
                 event.metaKey ||
@@ -249,7 +249,7 @@ export function Sidebar({
         <a
           href="/"
           className="brand"
-          aria-label="Nod"
+          aria-label="Mates"
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
@@ -257,7 +257,7 @@ export function Sidebar({
           }}
         >
           <BrandMark />
-          <span>Nod</span>
+          <span>Mates</span>
         </a>
       </div>
       <nav className="main-nav" aria-label="Main navigation" id="sidebar-navigation">
@@ -299,7 +299,7 @@ export function Sidebar({
                 }
               >
                 {(close) =>
-                  (['Memory', 'Models', 'Computer use', 'Privacy & data'] as const).map((tab) => (
+                  (['Memory', 'Models', 'Computer Use', 'Privacy & data'] as const).map((tab) => (
                     <ActionMenuItem
                       key={tab}
                       onClick={() => {
@@ -373,7 +373,7 @@ export function Sidebar({
                     className="mobile-section"
                     aria-label={item.path === '/' ? chatLabel : item.label}
                     aria-current={
-                      (path === '/schedule' ? '/tasks' : isPreviewPath(path) ? '/' : path) ===
+                      (path === '/schedule' ? '/tasks' : isAgentsPath(path) ? '/' : path) ===
                       item.path
                         ? 'page'
                         : undefined

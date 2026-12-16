@@ -42,6 +42,11 @@
 .vault-item-text span {
   color: var(--muted-foreground);
   font-size: var(--text-control);
+  font-weight: 400;
+  line-height: normal;
+}
+.vault-item-text strong {
+  line-height: normal;
 }
 .vault-item-chevron {
   color: var(--muted-foreground);
@@ -220,6 +225,9 @@
   gap: 4px;
   min-height: 58px;
   padding: 8px 0;
+}
+.vault-inset-row {
+  padding: 10px 0;
 }
 .vault-inset-label,
 .vault-inset .field-label {
@@ -518,7 +526,7 @@ button.vault-use:focus-visible {
 .vault-site-activity {
   display: grid;
   gap: 8px;
-  margin: 8px -12px 0;
+  margin: 8px 0 0;
 }
 .vault-site-activity .statement-empty {
   padding: 0 12px;

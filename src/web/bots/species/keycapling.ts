@@ -1,4 +1,10 @@
-import type { BotAction, BotSpecies, MaterialRamp, MonsterPose, PartTransform } from '../engine/types.ts';
+import type {
+  BotAction,
+  BotSpecies,
+  MaterialRamp,
+  MonsterPose,
+  PartTransform,
+} from '../engine/types.ts';
 import { computeBaseMotion } from '../engine/pose-helpers.ts';
 import { FLAG_EMISSIVE, VoxelVolumeBuilder } from '../engine/voxel-builder.ts';
 
@@ -99,8 +105,7 @@ function buildPose(
     phaseOffset: 5.8,
   });
 
-  const pressDown =
-    action === 'coding' ? Math.max(0, Math.sin(time * 16)) * -2.2 : 0;
+  const pressDown = action === 'coding' ? Math.max(0, Math.sin(time * 16)) * -2.2 : 0;
 
   const partTransforms: PartTransform[] = [
     { partKey: 'leftFoot', x: -4.2, y: m.leftFootY, z: m.leftFootZ, yaw: 0.15 },

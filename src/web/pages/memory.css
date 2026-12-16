@@ -489,3 +489,31 @@ textarea.memory-skill-body {
     transition: none;
   }
 }
+.memory-cards {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.memory-row.is-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 64px;
+  padding: 10px 16px;
+  border-radius: 0;
+  color: var(--nav-muted);
+}
+.memory-cards > .memory-row.is-card + .memory-row.is-card {
+  border-top: 1px solid var(--border);
+}
+.memory-row.is-card .memory-row-text {
+  display: grid;
+  gap: 4px;
+  color: var(--foreground);
+  font-size: 15px;
+  line-height: 22px;
+}
+.memory-row-hint {
+  color: var(--nav-muted);
+  font-size: 14px;
+  line-height: 18px;
+}

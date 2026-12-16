@@ -60,6 +60,7 @@ import {
   useDateFormat,
 } from '../lib/date-format';
 import { cn } from '../lib/utils';
+import { LineIcon } from '../components/line-icons';
 import { isPrimaryModifier } from '../lib/navigation';
 
 type Stage = MemoryStatus | 'archive' | 'skills';
@@ -78,7 +79,7 @@ const stages: Array<{ id: Stage; label: string; hint: string }> = [
     label: 'Mentioned once',
     hint: 'Heard once. A guess until you confirm it or say it again.',
   },
-  { id: 'observed', label: 'Learned', hint: 'Heard in two or more messages. Nod uses it.' },
+  { id: 'observed', label: 'Learned', hint: 'Heard in two or more messages. Mates uses it.' },
   { id: 'stated', label: 'Confirmed', hint: 'You said it, wrote it or confirmed it.' },
   {
     id: 'archive',
@@ -88,7 +89,7 @@ const stages: Array<{ id: Stage; label: string; hint: string }> = [
   {
     id: 'skills',
     label: 'Skills',
-    hint: 'How Nod did a task, written by Nod from what it did and read. It follows them next time.',
+    hint: 'How Mates did a task, written by Mates from what it did and read. It follows them next time.',
   },
 ];
 const stageLabel = Object.fromEntries(stages.map((stage) => [stage.id, stage.label])) as Record<
@@ -106,7 +107,7 @@ const reasons: Record<MemoryArchived['reason'], string> = {
   manual: 'Archived by you',
 };
 const channels: Record<string, string> = {
-  web: 'Nod web',
+  web: 'Mates web',
   telegram: 'Telegram',
   whatsapp: 'WhatsApp',
 };
@@ -1069,25 +1070,25 @@ function ImportNotes({
           {result
             ? [
                 result.added
-                  ? `Nod now knows ${formatNumber(result.added)} more ${result.added === 1 ? 'thing' : 'things'} about you.`
+                  ? `Mates now knows ${formatNumber(result.added)} more ${result.added === 1 ? 'thing' : 'things'} about you.`
                   : '',
                 result.existing
                   ? `${formatNumber(result.existing)} ${result.existing === 1 ? 'was' : 'were'} already saved.`
                   : '',
                 result.skipped
-                  ? `${formatNumber(result.skipped)} looked like a password or card number, so Nod left ${result.skipped === 1 ? 'it' : 'them'} out.`
+                  ? `${formatNumber(result.skipped)} looked like a password or card number, so Mates left ${result.skipped === 1 ? 'it' : 'them'} out.`
                   : '',
               ]
                 .filter(Boolean)
                 .join(' ')
             : reviewing
-              ? 'Remove anything you don’t want Nod to keep.'
+              ? 'Remove anything you don’t want Mates to keep.'
               : 'Copy this prompt into ChatGPT, Claude or Gemini, then paste its answer below.'}
         </DialogDescription>
         {result ? (
           <div className="memory-form">
             <Button autoFocus onClick={onFinish}>
-              Continue using Nod
+              Continue using Mates
             </Button>
           </div>
         ) : (
@@ -1202,15 +1203,18 @@ export function Memory({
   onDirtyChange,
   onOpenSource,
   initialView,
+  listOnly = false,
 }: {
   onDone(): void;
   onDirtyChange?(dirty: boolean): void;
   onOpenSource?(messageId: string, view: MemoryNavigationState): void;
   initialView?: MemoryNavigationState;
+  listOnly?: boolean;
 }) {
   const { data: view, error: loadError, loading, update } = usePageData<MemoryView>('/api/memory');
   const format = useDateFormat();
-  const [compact, panelRef, panel] = useCompact();
+  const [narrow, panelRef, panel] = useCompact();
+  const compact = listOnly || narrow;
   const [restoredView] = useState(initialView);
   const [stage, setStage] = useState<Stage | null>(initialView?.stage ?? null);
   const [query, setQuery] = useState(initialView?.query ?? '');
@@ -1355,26 +1359,47 @@ export function Memory({
     setDirty(next);
   }, []);
 
-  const row = (item: MemoryNote) => (
-    <button
-      key={item.path}
-      type="button"
-      className="memory-row"
-      disabled={locked}
-      aria-current={!compact && note?.path === item.path ? 'true' : undefined}
-      onClick={() => setChosen({ note: item.path })}
-    >
-      <MemoryMark stage={item.status} />
-      <span className={cn('memory-row-text', item.status === 'tentative' && 'is-muted')}>
-        {item.text}
-      </span>
-      <span className="memory-row-meta">
-        {stage
-          ? item.expires && `Until ${formatCalendarDate(item.expires, format)}`
-          : stageLabel[item.status]}
-      </span>
-    </button>
-  );
+  const heard = (item: MemoryNote) =>
+    item.status === 'observed' && item.sources.length > 1
+      ? `Heard in ${formatNumber(item.sources.length)} messages`
+      : stage
+        ? stages.find((entry) => entry.id === item.status)?.label
+        : stageLabel[item.status];
+  const row = (item: MemoryNote) =>
+    listOnly ? (
+      <button
+        key={item.path}
+        type="button"
+        className="memory-row is-card"
+        disabled={locked}
+        onClick={() => setChosen({ note: item.path })}
+      >
+        <span className="memory-row-text">
+          {item.text}
+          <span className="memory-row-hint">{heard(item)}</span>
+        </span>
+        <LineIcon name="right" size={14} />
+      </button>
+    ) : (
+      <button
+        key={item.path}
+        type="button"
+        className="memory-row"
+        disabled={locked}
+        aria-current={!compact && note?.path === item.path ? 'true' : undefined}
+        onClick={() => setChosen({ note: item.path })}
+      >
+        <MemoryMark stage={item.status} />
+        <span className={cn('memory-row-text', item.status === 'tentative' && 'is-muted')}>
+          {item.text}
+        </span>
+        <span className="memory-row-meta">
+          {stage
+            ? item.expires && `Until ${formatCalendarDate(item.expires, format)}`
+            : stageLabel[item.status]}
+        </span>
+      </button>
+    );
 
   const list =
     stage === 'skills' ? (
@@ -1395,7 +1420,7 @@ export function Memory({
         ))
       ) : (
         <p className="memory-empty">
-          {search ? 'Nothing here.' : 'Nothing yet. Nod writes one after a task worth repeating.'}
+          {search ? 'Nothing here.' : 'Nothing yet. Mates writes one after a task worth repeating.'}
         </p>
       )
     ) : stage === 'archive' ? (
@@ -1417,6 +1442,10 @@ export function Memory({
       ) : (
         <p className="memory-empty">Nothing here.</p>
       )
+    ) : notes.length && listOnly && stage ? (
+      <div className="memory-cards">
+        {[...notes].sort((a, b) => b.updated.localeCompare(a.updated)).map(row)}
+      </div>
     ) : notes.length ? (
       memoryAreas.map((area) => {
         const group = notes.filter((n) => n.area === area);
@@ -1433,7 +1462,7 @@ export function Memory({
           'Nothing here.'
         ) : (
           <>
-            Nothing yet. Tell Nod something to remember, add a note or{' '}
+            Nothing yet. Tell Mates something to remember, add a note or{' '}
             <button type="button" onClick={() => setImporting(true)}>
               import from another assistant
             </button>

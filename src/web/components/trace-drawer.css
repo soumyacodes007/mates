@@ -38,7 +38,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px 16px;
   margin: 0;
-  padding: 4px 16px 12px;
+  padding: 12px 16px 15px;
 }
 
 .trace-stats div {
@@ -54,6 +54,7 @@
 
 .trace-stats dd {
   margin: 0;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
@@ -330,7 +331,7 @@
 .trace-drawer .artifact-drawer-title h2 {
   flex: none;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .trace-turn-picker {

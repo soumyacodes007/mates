@@ -42,6 +42,8 @@ export function ActionCard({
   );
 }
 
+const selfLabelled = /^(subject|title|name)$/i;
+
 export function ApprovalFields({
   fields,
   body,
@@ -51,17 +53,20 @@ export function ApprovalFields({
   body?: string;
   bodyCut?: boolean;
 }) {
+  if (!fields.length && !body) return null;
   return (
     <>
-      <dl className="action-card-fields">
-        {fields.map((field) => (
-          <Fragment key={field.label}>
-            <dt>{field.label}</dt>
-            <dd>{field.value}</dd>
-          </Fragment>
-        ))}
-      </dl>
-      {body && <div className="action-card-content">{body}</div>}
+      {fields.length > 0 && (
+        <p className="action-card-fields">
+          {fields.map((field, index) => (
+            <Fragment key={field.label}>
+              {index > 0 && ' · '}
+              {selfLabelled.test(field.label) ? field.value : `${field.label} ${field.value}`}
+            </Fragment>
+          ))}
+        </p>
+      )}
+      {body && <p className="action-card-content">{body}</p>}
       {bodyCut && (
         <p className="action-card-cut">Only the start is shown. The rest is included too.</p>
       )}
@@ -159,7 +164,7 @@ function UncertainNote({ app }: { app: string }) {
         May have run
       </p>
       <p>
-        {app || 'The app'} didn’t confirm it, and Nod won’t retry it. Check {app || 'the app'}{' '}
+        {app || 'The app'} didn’t confirm it, and Mates won’t retry it. Check {app || 'the app'}{' '}
         before trying again.
       </p>
     </div>
@@ -378,7 +383,7 @@ export function CodeRequestCard({ kind }: { kind: 'otp' | 'payment' }) {
       <p className="code-card-hint">
         <ArrowDown size={16} aria-hidden="true" />
         {otp
-          ? 'Send the code by itself in the message box. Nod enters it privately and hides it in this chat.'
+          ? 'Send the code by itself in the message box. Mates enters it privately and hides it in this chat.'
           : 'Send the 3- or 4-digit code from your card by itself in the message box.'}
       </p>
     </ActionCard>

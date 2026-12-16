@@ -1,4 +1,10 @@
-import type { BotAction, BotSpecies, MaterialRamp, MonsterPose, PartTransform } from '../engine/types.ts';
+import type {
+  BotAction,
+  BotSpecies,
+  MaterialRamp,
+  MonsterPose,
+  PartTransform,
+} from '../engine/types.ts';
 import { computeBaseMotion } from '../engine/pose-helpers.ts';
 import { FLAG_EMISSIVE, VoxelVolumeBuilder } from '../engine/voxel-builder.ts';
 
@@ -85,7 +91,10 @@ function buildHalo() {
   b.fillFn((x, y, z) => {
     const r = Math.hypot(x, y);
     if (Math.abs(r - 10.6) <= 1.35 && Math.abs(z) <= 1.1) {
-      return { mat: (Math.abs(x) + Math.abs(y)) % 4 < 1.6 ? MAT_GOLD : MAT_CYAN, flag: FLAG_EMISSIVE };
+      return {
+        mat: (Math.abs(x) + Math.abs(y)) % 4 < 1.6 ? MAT_GOLD : MAT_CYAN,
+        flag: FLAG_EMISSIVE,
+      };
     }
     const coreDist = Math.abs(x) + Math.abs(y) + Math.abs(z) * 1.15;
     if (coreDist <= 4.3) {
@@ -157,7 +166,8 @@ function buildPose(
     }
   }
 
-  const haloSpin = time * (action === 'coding' ? 3.2 : action === 'thinking' ? 2.2 : 1.1) + m.accentSpin;
+  const haloSpin =
+    time * (action === 'coding' ? 3.2 : action === 'thinking' ? 2.2 : 1.1) + m.accentSpin;
   const haloTilt = action === 'sleeping' ? 0.05 : 0.28 + Math.sin(time * 1.8) * 0.06;
 
   const partTransforms: PartTransform[] = [

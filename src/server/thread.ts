@@ -83,6 +83,7 @@ import { lockKey } from './locks.ts';
 import { redactSecretText } from './redaction.ts';
 import { loadConversationLanguage } from './communication.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
+import { docsUrl } from '../shared/project-links.ts';
 
 const queue = 'thread-drain';
 const rasterTypes = new Set([
@@ -128,11 +129,15 @@ interface EnqueueTurnOptions {
   parentTurnId?: string;
   proactive?: boolean;
   startAfter?: Date;
+  threadId?: string;
+  agentId?: string | null;
+  channelTaskId?: string | null;
   client?: PoolClient;
 }
 interface SubmitUserMessageOptions {
   chatClearedAt?: string | null;
   threadId?: string;
+  agentId?: string;
   sourceId?: string;
   channel?: string;
   client?: PoolClient;
@@ -169,6 +174,7 @@ type ConfirmAction = {
 export interface ThreadDependencies {
   proactivity?: (turn: TurnRef, signal: AbortSignal) => Promise<RuntimeContext['proactivity']>;
   analytics?: CaptureAnalytics;
+  onTurnFinished?: (turnId: string, succeeded: boolean) => Promise<void>;
   currentModel?: () => { provider: string; name: string; configured: boolean };
   workModel?: (
     turnId: string,
@@ -300,19 +306,44 @@ export interface ThreadDependencies {
 
 export async function activeThread(database: Pool | PoolClient = pool, owner = ownerId) {
   const select = () =>
-    database.query('SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL', [owner]);
+    database.query(
+      "SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL AND kind='primary'",
+      [owner],
+    );
   const found = await select();
   if (found.rows[0]) return found.rows[0] as { id: string };
   await database.query(
-    'INSERT INTO threads(id,owner_id) VALUES($1,$2) ON CONFLICT (owner_id) WHERE archived_at IS NULL DO NOTHING',
+    "INSERT INTO threads(id,owner_id,kind) VALUES($1,$2,'primary') ON CONFLICT (owner_id) WHERE archived_at IS NULL AND kind='primary' DO NOTHING",
     [randomUUID(), owner],
   );
   return (await select()).rows[0] as { id: string };
 }
 
-export async function lockThread(client: PoolClient, owner = ownerId) {
+export async function lockThread(client: PoolClient, owner = ownerId, targetThreadId?: string) {
+  if (targetThreadId) {
+    await lockKey(client, `thread:${owner}:${targetThreadId}`);
+    const found = await client.query<{ id: string }>(
+      'SELECT id FROM threads WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',
+      [targetThreadId, owner],
+    );
+    if (!found.rows[0])
+      throw httpError('This conversation has been reset. Reload it before continuing.');
+    return found.rows[0];
+  }
   await lockKey(client, `thread:${owner}`);
   return activeThread(client, owner);
+}
+
+export async function lockOpenThread(client: PoolClient, threadId: string, owner = ownerId) {
+  const primary = await lockThread(client, owner);
+  if (primary.id === threadId) return primary;
+  const found = await client.query<{ id: string }>(
+    'SELECT id FROM threads WHERE id=$1 AND owner_id=$2 AND archived_at IS NULL',
+    [threadId, owner],
+  );
+  if (!found.rows[0]) return undefined;
+  await lockKey(client, `thread:${owner}:${threadId}`);
+  return found.rows[0];
 }
 
 function httpError(message: string, statusCode = 409) {
@@ -466,7 +497,7 @@ export async function insertBugReportDraft(
   );
   return insertAssistantMessage(client, turn, text, [], streamId, undefined, {
     version: 1,
-    title: 'Bug report for the Nod team',
+    title: 'Bug report for the Mates team',
     sources: [],
     type: 'bug-report',
     draftId,
@@ -610,7 +641,7 @@ function validateSource(sourceId?: string, channel?: string) {
 export async function enqueueTurn(prompt: string, options: EnqueueTurnOptions) {
   validateSource(options.sourceId, options.channel);
   const create = async (client: PoolClient) => {
-    const thread = await lockThread(client);
+    const thread = await lockThread(client, ownerId, options.threadId);
     const sessionId = options.proactive
       ? (
           await client.query<{ observer_session_id: string }>(
@@ -621,8 +652,8 @@ export async function enqueueTurn(prompt: string, options: EnqueueTurnOptions) {
       : options.sessionId;
     const id = randomUUID();
     const inserted = await client.query(
-      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,prompt,channel,background,channel_source_id,session_id,parent_turn_id,proactive,start_after)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,(SELECT proactive FROM turns WHERE id=$11 AND owner_id=$2),false),$13)
+      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,prompt,channel,background,channel_source_id,session_id,parent_turn_id,proactive,start_after,agent_id,channel_task_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,(SELECT proactive FROM turns WHERE id=$11 AND owner_id=$2),false),$13,$14,$15)
        ON CONFLICT (owner_id,source_id) WHERE source_id IS NOT NULL DO NOTHING RETURNING id`,
       [
         id,
@@ -638,6 +669,8 @@ export async function enqueueTurn(prompt: string, options: EnqueueTurnOptions) {
         options.parentTurnId ?? null,
         options.proactive ?? null,
         options.startAfter ?? null,
+        options.agentId ?? null,
+        options.channelTaskId ?? null,
       ],
     );
     if (!inserted.rowCount)
@@ -802,9 +835,9 @@ export async function submitUserMessage(
     options.onInserted?.();
   };
   const submit = async (client: PoolClient): Promise<SubmitUserMessageResult> => {
-    const thread = await lockThread(client);
-    if (options.threadId !== undefined && options.threadId !== thread.id)
-      throw httpError('This conversation has been reset. Reload it before continuing.');
+    const thread = options.threadId
+      ? await lockThread(client, ownerId, options.threadId)
+      : await lockThread(client);
     if (options.clientMessageId) {
       const previous = (
         await client.query(
@@ -931,8 +964,8 @@ export async function submitUserMessage(
         ).rows[0]
       : undefined;
     await client.query(
-      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,message_id,prompt,channel,session_id,background,parent_turn_id,status,finished_at,withdrawn)
-       VALUES($1,$2,$3,'user',$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11='cancelled' THEN now() END,$11='cancelled')`,
+      `INSERT INTO turns(id,owner_id,thread_id,source,source_id,message_id,prompt,channel,session_id,background,parent_turn_id,status,finished_at,withdrawn,agent_id)
+       VALUES($1,$2,$3,'user',$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11='cancelled' THEN now() END,$11='cancelled',COALESCE($12,(SELECT agent_id FROM threads WHERE id=$3 AND owner_id=$2)))`,
       [
         turnId,
         ownerId,
@@ -945,6 +978,7 @@ export async function submitUserMessage(
         question?.background ?? false,
         question?.id ?? null,
         live ? 'queued' : 'cancelled',
+        options.agentId ?? null,
       ],
     );
     if (taskTarget) await taskTarget.record(turnId);
@@ -1089,6 +1123,127 @@ export async function stopThread(analytics?: CaptureAnalytics) {
   return { browsers: cancelled.browsers };
 }
 
+export async function cancelQueuedMessage(turnId: string) {
+  const cancelled = await cancellationTransaction(async (client) => {
+    const thread = await lockThread(client);
+    const { rows } = await client.query<{ id: string }>(
+      `UPDATE turns SET status='cancelled',finished_at=now()
+       WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND session_id=$3 AND source='user' AND status='queued'
+       RETURNING id`,
+      [turnId, ownerId, thread.id],
+    );
+    if (!rows[0])
+      throw httpError('This message already reached Mates, so it can’t leave the queue.');
+    await withdraw(client, [turnId], true);
+    await client.query(
+      "UPDATE messages SET hidden_at=now() WHERE owner_id=$1 AND turn_id=$2 AND role='user'",
+      [ownerId, turnId],
+    );
+    return [turnId];
+  }, pool);
+  abortTurns(cancelled);
+  refresh();
+  return { ok: true };
+}
+
+async function placeQueuedMessage(
+  client: PoolClient,
+  threadId: string,
+  turnId: string,
+  index: number,
+  action: string,
+) {
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT id FROM turns
+     WHERE owner_id=$1 AND thread_id=$2 AND session_id=$2 AND source='user' AND status='queued'
+     ORDER BY created_at,id FOR UPDATE`,
+    [ownerId, threadId],
+  );
+  const ids = rows.map((row) => row.id);
+  const from = ids.indexOf(turnId);
+  if (from < 0) throw httpError(`This message already reached Mates, so it can’t ${action}.`);
+  const to = Math.max(0, Math.min(index, ids.length - 1));
+  if (from === to) return;
+  ids.splice(to, 0, ...ids.splice(from, 1));
+  await client.query(
+    `UPDATE turns u SET created_at=base.at + (o.ord * interval '1 millisecond')
+     FROM unnest($2::uuid[]) WITH ORDINALITY o(id,ord),
+       (SELECT min(created_at) AS at FROM turns WHERE owner_id=$1 AND id=ANY($2::uuid[])) base
+     WHERE u.owner_id=$1 AND u.id=o.id`,
+    [ownerId, ids],
+  );
+}
+
+export async function moveQueuedMessage(turnId: string, index: number) {
+  await transaction(async (client) => {
+    const thread = await lockThread(client);
+    await placeQueuedMessage(client, thread.id, turnId, index, 'move in the queue');
+  }, pool);
+  refresh();
+  return { ok: true };
+}
+
+export async function editQueuedMessage(turnId: string, text: string) {
+  await transaction(async (client) => {
+    const thread = await lockThread(client);
+    const { rows } = await client.query<{
+      message_id: string;
+      answered: boolean;
+      audio: boolean;
+    }>(
+      `SELECT m.id AS message_id,m.question_answer IS NOT NULL OR m.approval_answer IS NOT NULL AS answered,
+         m.audio_caption IS NOT NULL AS audio
+       FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id AND m.role='user' AND m.hidden_at IS NULL
+       WHERE u.id=$1 AND u.owner_id=$2 AND u.thread_id=$3 AND u.session_id=$3 AND u.source='user' AND u.status='queued'
+       FOR UPDATE OF u,m`,
+      [turnId, ownerId, thread.id],
+    );
+    const message = rows[0];
+    if (!message) throw httpError('This message already reached Mates, so it can’t be edited.');
+    if (message.answered || message.audio)
+      throw httpError(
+        'Answers and voice messages can’t be edited in the queue. Delete it and send a new one.',
+      );
+    await client.query('UPDATE turns SET prompt=$1 WHERE id=$2 AND owner_id=$3', [
+      text,
+      turnId,
+      ownerId,
+    ]);
+    await client.query(
+      'UPDATE messages SET text=$1,display_text=NULL WHERE id=$2 AND owner_id=$3',
+      [text, message.message_id, ownerId],
+    );
+  }, pool);
+  refresh();
+  return { ok: true };
+}
+
+export async function sendQueuedMessageNow(turnId: string) {
+  const stopped = await cancellationTransaction(async (client) => {
+    const thread = await lockThread(client);
+    await placeQueuedMessage(client, thread.id, turnId, 0, 'be sent now');
+    const { rows } = await client.query<{ id: string }>(
+      `UPDATE turns SET status='cancelled',finished_at=now()
+       WHERE owner_id=$1 AND thread_id=$2 AND session_id=$2 AND status='running'
+       RETURNING id`,
+      [ownerId, thread.id],
+    );
+    const ids = rows.map((row) => row.id);
+    await withdraw(client, ids, true);
+    await client.query(
+      `UPDATE tasks SET state='cancelled',closed_at=now(),updated_at=now()
+       WHERE owner_id=$2 AND state='open' AND id::text IN (
+         SELECT to_jsonb(u)->>'task_id' FROM turns u WHERE u.owner_id=$2 AND u.id=ANY($1::uuid[]))`,
+      [ids, ownerId],
+    );
+    await sendDrain(client, thread.id);
+    return ids;
+  }, pool);
+  abortTurns(stopped);
+  refresh();
+  return { ok: true };
+}
+
 export async function resetThread(expectedThreadId: string, analytics?: CaptureAnalytics) {
   const capture = snapshotAnalytics(analytics);
   const result = await cancellationTransaction(async (client) => {
@@ -1131,7 +1286,7 @@ export async function chatRecovery(threadId: string, database: Pool | PoolClient
 export async function restartChatContext(threadId: string, turnId: string) {
   await transaction(async (client) => {
     if (
-      (await lockThread(client)).id !== threadId ||
+      !(await lockOpenThread(client, threadId)) ||
       (await chatRecovery(threadId, client))?.turnId !== turnId
     )
       throw httpError(
@@ -1476,7 +1631,7 @@ function modelRecoveryAdvice(text: string) {
 
 const offlineCause =
   /\(transport cause: (ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\)\s*\[request phase: [^\]]*\]$/;
-const offlineHint = `Scheduled tasks run only while this computer is awake and online. To keep them running while it sleeps, [run Nod on a server](https://nod.n8n.io/docs/deploy/self-host/).`;
+const offlineHint = `Scheduled tasks run only while this computer is awake and online. To keep them running while it sleeps, [run Mates on a server](${docsUrl('deploy/self-host.mdx')}).`;
 
 function offlineFailure(error: unknown, provider: string | undefined) {
   if (
@@ -1489,7 +1644,7 @@ function offlineFailure(error: unknown, provider: string | undefined) {
   const name =
     (modelProviderNames as Record<string, string>)[provider ?? ''] ?? 'the model provider';
   return {
-    reason: `Nod couldn't reach ${name} because this computer had no internet connection`,
+    reason: `Mates couldn't reach ${name} because this computer had no internet connection`,
     code,
   };
 }
@@ -1567,12 +1722,12 @@ function hostFailure(error: unknown) {
     if (code === 'ENOSPC' || code === 'EDQUOT')
       return {
         expected: true,
-        text: `This computer is out of disk space, so Nod couldn't save its work (${failureText(error)}). Free up some space, then reply to continue.`,
+        text: `This computer is out of disk space, so Mates couldn't save its work (${failureText(error)}). Free up some space, then reply to continue.`,
       };
     if (syscall === 'connect' && typeof address === 'string' && loopbackHost(address))
       return {
         expected: false,
-        text: `Nod lost the connection to a service it runs on this computer (${failureText(error)}). Restart Nod, then reply to continue. If it keeps happening, restart this computer.`,
+        text: `Mates lost the connection to a service it runs on this computer (${failureText(error)}). Restart Mates, then reply to continue. If it keeps happening, restart this computer.`,
       };
   }
 }
@@ -1682,14 +1837,14 @@ async function failTurn(
     typeof presented === 'string' && presented.trim()
       ? presented
       : error === interrupted
-        ? `I was interrupted before I finished${work ? ` “${work}”` : ''}. ${turn.outside_action ? 'Something I started outside Nod may not have finished, so check it before you ask me to continue.' : 'Nothing was sent, submitted or deleted since your last message. Reply to continue.'}`
+        ? `I was interrupted before I finished${work ? ` “${work}”` : ''}. ${turn.outside_action ? 'Something I started outside Mates may not have finished, so check it before you ask me to continue.' : 'Nothing was sent, submitted or deleted since your last message. Reply to continue.'}`
         : `I couldn't finish ${work ? `“${work}”` : 'this'}. ${error}${next && (work || failure !== 'offline') ? ` ${next}` : ''}`;
   const message =
     failure === 'model'
       ? `${body}\n\n[Change the model or check its connection in ${appPages['/settings/models']}](/settings/models).`
       : body;
   await transaction(async (client) => {
-    if ((await lockThread(client)).id !== turn.thread_id) return;
+    if (!(await lockOpenThread(client, turn.thread_id))) return;
     const current = await client.query(
       `SELECT u.id FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND u.thread_id=$3
        AND status='failed' AND error=$7
@@ -1715,7 +1870,7 @@ async function failTurn(
         client,
         ref,
         message.trim(),
-        `Nod stopped on an unexpected error${type ? ` (${type})` : ''} while working on a request.`,
+        `Mates stopped on an unexpected error${type ? ` (${type})` : ''} while working on a request.`,
         streamId,
       );
     else
@@ -1771,7 +1926,7 @@ export async function startThreadWorkers(dependencies: ThreadDependencies) {
 
 async function claimTurns(threadId: string) {
   return transaction(async (client) => {
-    if ((await lockThread(client)).id !== threadId) return [];
+    if (!(await lockOpenThread(client, threadId))) return [];
     const busy = await client.query(
       "SELECT session_id,proactive FROM turns WHERE thread_id=$1 AND owner_id=$2 AND status='running'",
       [threadId, ownerId],
@@ -1798,7 +1953,12 @@ async function claimTurns(threadId: string) {
 
 async function takeQueuedMessages(turnId: string, sessionId: string, channel: string) {
   return transaction(async (client) => {
-    const thread = await lockThread(client);
+    const owned = await client.query<{ thread_id: string }>(
+      'SELECT thread_id FROM turns WHERE id=$1 AND owner_id=$2',
+      [turnId, ownerId],
+    );
+    const thread = owned.rows[0] && (await lockOpenThread(client, owned.rows[0].thread_id));
+    if (!thread) throw turnStopped();
     const { rows } = await client.query(
       `SELECT u.id,u.status,u.source,u.channel,u.message_id,u.prompt,to_jsonb(u)->>'task_id' AS task_id,(to_jsonb(u)->>'task_revision')::integer AS task_revision FROM turns u
        WHERE u.thread_id=$1 AND u.owner_id=$2 AND u.session_id=$4 AND (u.status='queued' OR u.id=$3)
@@ -2916,6 +3076,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         },
       });
     running.delete(turnId);
+    if (outcome !== 'waiting_user' && outcome !== 'waiting_credentials') {
+      void dependencies
+        .onTurnFinished?.(turnId, outcome === 'succeeded')
+        .catch((error: unknown) => logFailure('agent_mailbox_finish_failed', error));
+    }
   }
 }
 

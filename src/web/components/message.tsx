@@ -10,7 +10,8 @@ import {
 } from 'react';
 import { TaskMark } from './task-mark';
 import { createPortal } from 'react-dom';
-import { Copy, Check, CornerUpLeft, Ellipsis, SmilePlus } from './icons';
+import { LineIcon } from './line-icons';
+import { Copy, Check, ChevronRight, CornerUpLeft, SmilePlus } from './icons';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -140,7 +141,7 @@ export function MessageQuote({
       >
         <strong>
           {composing ? 'Replying to ' : ''}
-          {message.role === 'assistant' ? 'Nod' : composing ? 'yourself' : 'You'}
+          {message.role === 'assistant' ? 'Mates' : composing ? 'yourself' : 'You'}
         </strong>
         <span
           className="message-excerpt"
@@ -363,8 +364,10 @@ export function MessageBubble({
   handoffPaused,
   work,
   task,
+  steps,
 }: {
   message: Message;
+  steps?: { label: string; onOpen?(): void };
   work?: MessageWork;
   task?: ReactNode;
   pendingAudio?: ImagePreview;
@@ -718,8 +721,8 @@ export function MessageBubble({
   return (
     <article
       ref={articleElement}
-      className={`message message-${message.role}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
-      aria-label={streaming ? 'Nod is responding' : message.role === 'user' ? 'You' : 'Nod'}
+      className={`message message-${message.role}${message.role === 'assistant' && !streaming && !card && shownText && steps ? ' message-footed' : ''}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
+      aria-label={streaming ? 'Mates is responding' : message.role === 'user' ? 'You' : 'Mates'}
       data-message-id={streaming ? undefined : message.id}
       onMouseUp={selectQuote}
       onKeyUp={selectQuote}
@@ -885,7 +888,7 @@ export function MessageBubble({
                         }
                       }}
                     >
-                      <Ellipsis size={17} aria-hidden="true" />
+                      <LineIcon name="dots" size={17} strokeWidth={1.8} />
                     </button>
                   </Tooltip>
                 )}
@@ -903,7 +906,7 @@ export function MessageBubble({
                         aria-label="Reply to message"
                         onClick={() => reply('button')}
                       >
-                        <CornerUpLeft size={17} aria-hidden="true" />
+                        <LineIcon name="reply" size={17} strokeWidth={1.8} />
                       </button>
                     </Tooltip>
                   )}
@@ -925,7 +928,7 @@ export function MessageBubble({
                           )
                         }
                       >
-                        <SmilePlus size={17} aria-hidden="true" />
+                        <LineIcon name="smile" size={17} strokeWidth={1.8} />
                       </button>
                     </Tooltip>
                   )}
@@ -946,6 +949,15 @@ export function MessageBubble({
                     </Tooltip>
                   )}
                 </div>
+                {steps &&
+                  (steps.onOpen ? (
+                    <button type="button" className="message-steps" onClick={steps.onOpen}>
+                      {steps.label}
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <span className="message-steps">{steps.label}</span>
+                  ))}
                 {reaction && message.role === 'assistant' ? (
                   <Tooltip
                     content={`Your reaction: ${selectedName || reactionName(reaction)}. Click to remove`}
@@ -964,13 +976,13 @@ export function MessageBubble({
                 ) : (
                   agentReaction && (
                     <Tooltip
-                      content={`Nod reacted: ${reactionName(agentReaction)}`}
+                      content={`Mates reacted: ${reactionName(agentReaction)}`}
                       key={agentReaction}
                     >
                       <span
                         className={reactionClass}
                         role="img"
-                        aria-label={`Nod reacted: ${reactionName(agentReaction)}`}
+                        aria-label={`Mates reacted: ${reactionName(agentReaction)}`}
                       >
                         {agentReaction}
                       </span>

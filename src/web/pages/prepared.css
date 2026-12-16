@@ -1,26 +1,24 @@
 .prepared-work {
-  --page-width: 960px;
   overflow-wrap: anywhere;
-}
-.prepared-work > .button {
-  margin-left: -16px;
 }
 .prepared-work .prepared-work-heading {
   display: grid;
   justify-content: stretch;
   gap: 32px;
-  margin: 12px 0 32px;
+  margin: 0 0 32px;
   overflow-wrap: anywhere;
 }
 .prepared-work .page-title {
-  font-weight: 600;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 36px;
 }
 .prepared-work-time {
   color: var(--muted-foreground);
   font-size: 13px;
 }
 .prepared-work section {
-  max-width: 760px;
+  max-width: 764px;
   margin: 28px 0;
 }
 .prepared-work-draft {
@@ -46,10 +44,20 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-@media (min-width: 1024px) {
-  .content-page.prepared-work {
-    max-width: calc(760px + 150px + var(--page-inline));
-    margin: 0;
-    padding: 18px var(--page-inline) 64px 150px;
-  }
+.prepared-work-actions {
+  display: flex;
+  max-width: 764px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.prepared-work-feedback {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.prepared-work-feedback [aria-pressed='true'] {
+  background: var(--nav-active);
 }

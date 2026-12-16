@@ -81,7 +81,7 @@ if (process.argv.includes('--run')) {
     });
   }
   try {
-    await command('pnpm', ['run', 'build']);
+    await command(process.execPath, [process.env.npm_execpath, 'run', 'build']);
     await command('docker', [
       'build',
       '--file',

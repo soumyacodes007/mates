@@ -1,4 +1,10 @@
-import type { BotAction, BotSpecies, MaterialRamp, MonsterPose, PartTransform } from '../engine/types.ts';
+import type {
+  BotAction,
+  BotSpecies,
+  MaterialRamp,
+  MonsterPose,
+  PartTransform,
+} from '../engine/types.ts';
 import { computeBaseMotion } from '../engine/pose-helpers.ts';
 import { FLAG_EMISSIVE, VoxelVolumeBuilder } from '../engine/voxel-builder.ts';
 
@@ -102,7 +108,9 @@ function buildQuill() {
 function buildArm(id: number, key: string, label: string, side: -1 | 1) {
   const b = new VoxelVolumeBuilder(id, key, label, 12, 12, 12, 6, 6, 8);
   b.fillCapsule(0, 0, 0.5, side * 1.8, 1.0, -5.2, 2.4, 2.0, MAT_NAVY);
-  b.fillFn((_x, _y, z, cur) => (cur !== 0 && z <= -5.2 ? { mat: MAT_GOLD, flag: FLAG_EMISSIVE } : null));
+  b.fillFn((_x, _y, z, cur) =>
+    cur !== 0 && z <= -5.2 ? { mat: MAT_GOLD, flag: FLAG_EMISSIVE } : null,
+  );
   return b.build();
 }
 

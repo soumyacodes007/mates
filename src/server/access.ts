@@ -22,7 +22,7 @@ async function localKey(
   }
   const info = await lstat(path);
   const key = info.isFile() ? await readFile(path, 'utf8') : '';
-  if (!token.test(key)) throw new Error(`Delete ${path} and restart Nod.`);
+  if (!token.test(key)) throw new Error(`Delete ${path} and restart Mates.`);
   if (info.mode & 0o077) await chmod(path, 0o600);
   return key;
 }
@@ -95,7 +95,15 @@ export function registerLocalAccess(
     if (
       !desktop &&
       request.method === 'POST' &&
-      ['/api/webhooks/composio', '/api/webhooks/telegram', '/api/webhooks/whatsapp'].includes(path)
+      [
+        '/api/webhooks/composio',
+        '/api/webhooks/telegram',
+        '/api/webhooks/whatsapp',
+        '/api/agentphone/inbound',
+        '/api/agentphone/outbound',
+        '/api/agentphone/events',
+        '/api/agentphone/tools',
+      ].includes(path)
     )
       return;
     if (!desktop && request.method === 'GET' && path === '/api/webhooks/whatsapp') return;
@@ -146,10 +154,10 @@ export function registerLocalAccess(
     )
       return reply.code(401).send({
         error: desktop
-          ? 'Open Nod in the desktop app.'
+          ? 'Open Mates in the desktop app.'
           : access.bearer
             ? 'Enter your server authentication token.'
-            : 'Open Nod from the link in your terminal.',
+            : 'Open Mates from the link in your terminal.',
       });
     if (
       request.headers['sec-fetch-site'] === 'cross-site' &&

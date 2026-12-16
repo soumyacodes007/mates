@@ -1,6 +1,7 @@
 import { getIdentityHeaders, type ClientIdentity } from '@earendil-works/pi-ai';
+import { repositoryUrl } from '../shared/project-links.ts';
 
-const app = { name: 'nod', url: 'https://nod.n8n.io' };
+const app = { name: 'mates', url: repositoryUrl };
 
 export const nodIdentity: ClientIdentity = {
   userAgent: { custom: app.name },

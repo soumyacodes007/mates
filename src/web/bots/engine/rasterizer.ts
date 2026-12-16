@@ -437,7 +437,8 @@ export class VoxelRasterizer {
             this.depthBuf[pIdxBuf] = depth;
             this.partBuf[pIdxBuf] = partId;
             this.matBuf[pIdxBuf] = mat;
-            this.flagBuf[pIdxBuf] = (isEmissive ? 1 : 0) | ((fl & 2) !== 0 || entry.noOutline ? 2 : 0);
+            this.flagBuf[pIdxBuf] =
+              (isEmissive ? 1 : 0) | ((fl & 2) !== 0 || entry.noOutline ? 2 : 0);
             this.pixelBuf[pIdxBuf] = color;
           }
         }
@@ -446,9 +447,7 @@ export class VoxelRasterizer {
     }
 
     const det3 =
-      a00 * (a11 * d2 - a12 * d1) -
-      a01 * (a10 * d2 - a12 * d0) +
-      a02 * (a10 * d1 - a11 * d0);
+      a00 * (a11 * d2 - a12 * d1) - a01 * (a10 * d2 - a12 * d0) + a02 * (a10 * d1 - a11 * d0);
     if (Math.abs(det3) < 0.0001) return;
 
     const invDet = 1 / det3;
@@ -706,7 +705,11 @@ export class VoxelRasterizer {
 
     const w = this.width;
     const h = this.height;
-    const [eir, eig, eib] = face.eyeColor ? hexToRgb(face.eyeColor) : darkMode ? [18, 14, 22] : [32, 22, 22];
+    const [eir, eig, eib] = face.eyeColor
+      ? hexToRgb(face.eyeColor)
+      : darkMode
+        ? [18, 14, 22]
+        : [32, 22, 22];
     const ink = packAbgr(eir, eig, eib, 255);
     const [mir, mig, mib] = face.mouthColor ? hexToRgb(face.mouthColor) : [eir, eig, eib];
     const mouthInk = packAbgr(mir, mig, mib, 255);
@@ -840,10 +843,7 @@ export class VoxelRasterizer {
     } else if (face.expression === 'sleep') {
       putFacePx(mp.x, mp.y, mp.depth, mouthInk);
       putFacePx(mp.x, mp.y + 1, mp.depth, mouthInner);
-    } else if (
-      face.expression === 'poke' ||
-      (face.expression === 'talk' && face.talkOpen > 0.45)
-    ) {
+    } else if (face.expression === 'poke' || (face.expression === 'talk' && face.talkOpen > 0.45)) {
       putFacePx(mp.x - 1, mp.y, mp.depth, mouthInk);
       putFacePx(mp.x, mp.y, mp.depth, mouthInner);
       putFacePx(mp.x + 1, mp.y, mp.depth, mouthInk);

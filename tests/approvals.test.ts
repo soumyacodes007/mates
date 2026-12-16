@@ -1257,6 +1257,11 @@ test('remote access authenticates cookies and bearer clients only on the configu
   app.get('/api/fixture', async () => ({ private: true }));
   app.post('/api/fixture', async () => ({ private: true }));
   app.post('/api/webhooks/telegram', async () => ({ ok: true }));
+  app.route({
+    method: ['GET', 'POST', 'PUT'],
+    url: '/api/agentphone/:route',
+    handler: async () => ({ ok: true }),
+  });
   const authorized = { host: 'nod.example', authorization: `Bearer ${key}` };
   for (const method of ['GET', 'POST'] as const) {
     assert.equal(
@@ -1345,6 +1350,26 @@ test('remote access authenticates cookies and bearer clients only on the configu
     ).statusCode,
     403,
   );
+  for (const [method, route, status] of [
+    ['POST', 'events', 200],
+    ['POST', 'inbound', 200],
+    ['POST', 'outbound', 200],
+    ['PUT', 'settings', 401],
+    ['GET', 'settings', 401],
+    ['POST', 'tools', 200],
+    ['GET', 'events', 401],
+    ['POST', 'settings', 401],
+  ] as const)
+    assert.equal(
+      (
+        await app.inject({
+          method,
+          url: '/api/agentphone/' + route,
+          headers: { host: 'nod.example' },
+        })
+      ).statusCode,
+      status,
+    );
   const rotated = Fastify();
   t.after(() => rotated.close());
   registerLocalAccess(rotated, 4310, {
@@ -3481,12 +3506,12 @@ test(
           const originalMessage = (await row(owner.turnId)).message_id;
           await db.pool.query('UPDATE turns SET withdrawn=true WHERE id=$1', [owner.turnId]);
           const changed = await begin(
-            'Replace the complete instruction: read the synthetic archive every Friday and summarize it in Nod. Never send email.',
+            'Replace the complete instruction: read the synthetic archive every Friday and summarize it in Mates. Never send email.',
           );
           const patch = {
             id: created.id,
             prompt:
-              'Read the synthetic archive every Friday and summarize it in Nod. Never send email.',
+              'Read the synthetic archive every Friday and summarize it in Mates. Never send email.',
           };
           const prepared = await personal.prepareScheduleChange('schedule_update', patch);
           const before = reviews.length;

@@ -35,6 +35,8 @@ export const messageInput = z
     seenMessageId: z.uuid().optional(),
     clientMessageId: z.uuid().optional(),
     threadId: z.uuid().optional(),
+    agentId: z.uuid().optional(),
+    channelId: z.uuid().optional(),
     chatClearedAt: z.iso.datetime().nullable().optional(),
     verificationRequestId: z.uuid().optional(),
   })
@@ -300,6 +302,27 @@ export function registerAudioMessages(app: FastifyInstance, dependencies: AppDep
       reply.raw.off('close', abort);
       await Promise.all(cleanup.map((remove) => remove().catch(() => {})));
     }
+  });
+  app.post('/api/speech/transcribe', audioMessageOptions, async (request) => {
+    const speech = dependencies.speech;
+    if (!speech || !speech.transcriptionConfigured) throw new SpeechSetupError();
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
+    request.raw.once('aborted', () => controller.abort());
+    let recording: { bytes: Buffer; mimeType: string; name: string } | undefined;
+    for await (const part of request.parts({
+      limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
+    })) {
+      if (part.type !== 'file' || part.fieldname !== 'file' || !part.mimetype.startsWith('audio/'))
+        throw invalid('Choose an audio recording.');
+      const bytes = await part.toBuffer();
+      if (part.file.truncated || !bytes.length)
+        throw invalid('Choose an audio recording smaller than 25 MB.');
+      recording = { bytes, mimeType: part.mimetype, name: part.filename || 'voice.webm' };
+    }
+    if (!recording) throw invalid('Choose an audio recording.');
+    const text = await speech.transcribe(recording, signal);
+    return { text };
   });
   return { pause };
 }

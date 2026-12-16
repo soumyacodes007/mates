@@ -118,8 +118,8 @@ export function BrowserNotificationPrompt({ ownerId }: { ownerId: string }) {
     <aside className="notification-choice" aria-label="Notifications">
       <LineIcon name="bell" size={20} />
       <div className="notification-choice-copy">
-        <strong>Get notified by Nod</strong>
-        <p>Let Nod tell you when a reply is ready while you’re away. Keep this tab open.</p>
+        <strong>Get notified by Mates</strong>
+        <p>Let Mates tell you when a reply is ready while you’re away.</p>
       </div>
       <div className="notification-choice-actions">
         <Button size="sm" variant="ghost" disabled={choice.busy} onClick={choice.dismiss}>

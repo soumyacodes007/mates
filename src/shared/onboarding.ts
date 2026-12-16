@@ -1,4 +1,5 @@
 import type { Connection } from './contracts.ts';
+import { docsUrl, repositoryUrl } from './project-links.ts';
 
 export const onboardingSteps = ['welcome', 'email', 'about', 'brain', 'privacy', 'join'] as const;
 export const onboardingEmailProviders = ['gmail', 'outlook'] as const;
@@ -65,16 +66,15 @@ export function profileAsksWhoFor(
   return scope !== 'personal' && profileBusinessRoles.some((role) => roles.includes(role));
 }
 export const communityLinks = {
-  discord: 'https://discord.gg/n8n',
-  forum: 'https://community.n8n.io/c/n8n-labs/48',
+  discussions: `${repositoryUrl}/discussions`,
 } as const;
 export const legalLinks = {
-  terms: 'https://n8n.io/legal/nod-terms-of-use/',
-  privacy: 'https://n8n.io/legal/privacy/',
+  license: `${repositoryUrl}/blob/main/LICENSE`,
+  privacy: docsUrl('trust/privacy.md'),
 } as const;
 export const updatesEmailConsent = {
-  version: 2,
-  text: 'I agree that n8n GmbH links my email to my Nod usage data and emails me about Nod and other n8n products.',
+  version: 3,
+  text: 'I agree that the Mates maintainers link my email to my Mates usage data and email me about Mates.',
   privacyUrl: legalLinks.privacy,
 } as const;
 export function connectedGmail(connection: Connection) {

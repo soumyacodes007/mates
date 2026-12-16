@@ -1,21 +1,21 @@
-# Contributing to Nod
+# Contributing to Mates
 
-Thanks for helping improve Nod. The full guide is in the docs: [Contribute to Nod](docs/src/content/docs/contribute/index.mdx). This page has the essentials.
+Thanks for helping improve Mates. The full guide is in the docs: [Contribute to Mates](docs/src/content/docs/contribute/index.mdx). This page has the essentials.
 
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Ways to help
 
 - **Create an app connector.** Follow [Creating your own connectors](docs/src/content/docs/contribute/apps/index.md) for MCP, HTTP API, and CLI formats, the AI builder skill, required tests, and approval process. Browse [custom connections](https://nod.n8n.io/docs/connect/community-apps/) for examples.
-- **Improve the documentation.** Follow [Write docs](docs/src/content/docs/contribute/write-docs.mdx). You can preview and build the docs site without running Nod.
-- **Report a bug** with the [bug report form](https://github.com/n8n-io/nod/issues/new/choose).
-- **Ask a question or share an idea** in [Discussions](https://github.com/n8n-io/nod/discussions).
+- **Improve the documentation.** Follow [Write docs](docs/src/content/docs/contribute/write-docs.mdx). You can preview and build the docs site without running Mates.
+- **Report a bug** with the [bug report form](https://github.com/soumyacodes007/mates/issues/new/choose).
+- **Ask a question or share an idea** in [Discussions](https://github.com/soumyacodes007/mates/discussions).
 - **Report a vulnerability** privately, as described in the [security policy](SECURITY.md). Never in a public issue.
 - **Send a pull request.** App-only contributions that use the supported profile follow the app guide. For other work larger than a small fix, open an issue or discussion first.
 
 ## Documentation-only changes
 
-For a docs-only change, you do not need to install or run Nod, start Docker, or connect a model. You need Node.js 24.21.0 or newer and pnpm 10.34.5 installed. From the repository root, install the docs dependencies and start the site:
+For a docs-only change, you do not need to install or run Mates, start Docker, or connect a model. You need Node.js 24.21.0 or newer and pnpm 10.34.5 installed. From the repository root, install the docs dependencies and start the site:
 
 ```sh
 pnpm --dir docs install --frozen-lockfile
@@ -32,7 +32,7 @@ See [Write docs](docs/src/content/docs/contribute/write-docs.mdx) for the house 
 
 ## Set up and check
 
-For application changes, follow [Install from source](docs/src/content/docs/get-started/install-from-source.mdx), then run Nod with automatic reload:
+For application changes, follow [Install from source](docs/src/content/docs/get-started/install-from-source.mdx), then run Mates with automatic reload:
 
 ```sh
 pnpm run dev
@@ -55,4 +55,4 @@ A maintainer reviews every change. See [Pull requests](docs/src/content/docs/con
 
 ## License
 
-Nod is licensed under the [Apache License 2.0](LICENSE). Contributions you submit are licensed under the same terms, as section 5 of the license describes.
+Mates is licensed under the [Apache License 2.0](LICENSE). Contributions you submit are licensed under the same terms, as section 5 of the license describes.

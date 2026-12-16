@@ -58,6 +58,22 @@ import type { Trash } from '../ports/trash.ts';
 import type { DesktopControl } from '../ports/desktop.ts';
 import { desktopTrash } from '../providers/trash.ts';
 import { desktopControl } from '../providers/desktop.ts';
+import { createLocalCuaDriver } from '../providers/local-cua/index.ts';
+import { createDaytonaSandboxProvider } from '../providers/daytona/index.ts';
+import { createBoatSandboxProvider } from '../providers/boat/index.ts';
+import { createCloudSandboxWorkspace } from '../providers/daytona/workspace.ts';
+import { createSandboxDesktopControl } from '../providers/daytona/computer-use.ts';
+import { createInfisicalSecretProxy } from '../providers/infisical/index.ts';
+import { createBrowserProfilesService } from './browser-profiles.ts';
+import { createSandboxLifecycle } from './sandbox-lifecycle.ts';
+import { createChannelBindingsService } from './channel-bindings.ts';
+import { createAgentRunner } from './agent-runner.ts';
+import { createAgentPhoneConnector } from './agentphone.ts';
+import { createAgentControl } from './agent-control.ts';
+import { registerDemoModeRoutes } from './demo-mode.ts';
+import { createTaintTracker } from './taint.ts';
+import { createApprovalBypassesService } from './approval-bypasses.ts';
+import { assertToolAllowedForAgent } from './bot-grants.ts';
 import type { KeepAwake } from '../ports/keep-awake.ts';
 import { desktopKeepAwake } from '../providers/keep-awake.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
@@ -162,12 +178,20 @@ import { createChannelSettings, managedChannelEnvironment } from './channel-sett
 import { createChannelMedia } from './channel-media.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
+  boatConfig,
   configuration,
   dataRoot,
+  daytonaConfig,
+  demoModeEnabled,
+  agentPhoneConfig,
   desktopMode,
   developmentMode,
+  infisicalConfig,
+  localCuaBinary,
+  localCuaEnabled,
   ownerId,
   publicOrigin,
+  zeroLlmApprovalsEnabled,
 } from './config.ts';
 import { createAccountStore } from './account-store.ts';
 import { createModelTraces, type ModelTraceGate } from './traces.ts';
@@ -179,7 +203,11 @@ import { createPostgresObjectStore } from './object-storage.ts';
 import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
 import { initializeDatabase, pool } from './db.ts';
-import { events, refresh } from './events.ts';
+import { events, queueUpdated, refresh, taskUpdated } from './events.ts';
+import { createAgentsService } from './agents.ts';
+import { createMailboxService } from './mailbox.ts';
+import { createAgentChannelsService } from './agent-channels.ts';
+import { createChannelTasksService } from './channel-tasks.ts';
 import { createIntegrations } from './integrations.ts';
 import {
   calendarEventTarget,
@@ -206,17 +234,21 @@ import { createOnboardingSuggestions } from './onboarding-suggestions.ts';
 import { createOnboardingProfile } from './onboarding-profile.ts';
 import { createMemoryLearning, initializeMemoryLearning } from './memory-learning.ts';
 import { createScheduleIdeas } from './schedule-ideas.ts';
-import { createMemoryService, importMemoryFile } from './memory.ts';
+import { createMemoryService, importMemoryFile, memoryStorageKey } from './memory.ts';
+import { registerScopedMemoryRoutes } from './scoped-memory.ts';
 import { createMemoryRecall } from './memory-recall.ts';
 import { createLearnedSkills } from './learned-skills.ts';
 import { automaticSpeechVoice, createSpeech } from './speech.ts';
 import {
+  abortTurns,
   activeThread,
   boss,
   createUserMessageService,
   enqueueTurn,
+  submitUserMessage,
   initializeThreads,
   insertBugReportDraft,
+  lockOpenThread,
   lockThread,
   reactToAssistantMessage,
   resumeAfterConnection,
@@ -404,7 +436,7 @@ export function createDefaultAdapters(
   });
   const traces = createModelTraces(
     createN8nTraces({
-      url: env.NOD_TRACES_URL ?? 'https://internal.users.n8n.cloud/webhook/nod/traces',
+      url: env.NOD_TRACES_URL,
       token: env.NOD_TRACES_TOKEN,
     }),
     env.NOD_APP_VERSION,
@@ -525,7 +557,7 @@ export function createDefaultAdapters(
     },
     models,
     agent: createPiAgent({
-      resolve: (choice) => models.candidates(choice),
+      resolve: (choice, backups) => models.candidates(choice, false, backups),
       provider,
       model,
       sessionRoot: join(dataRoot, 'sessions'),
@@ -537,7 +569,11 @@ export function createDefaultAdapters(
       open: desktopMode ? desktopOnePassword() : forkedOnePassword(env.NOD_APP_VERSION || 'source'),
     }),
     trash: desktopMode ? desktopTrash() : undefined,
-    desktop: desktopMode ? desktopControl() : undefined,
+    desktop: desktopMode
+      ? desktopControl()
+      : localCuaEnabled
+        ? createLocalCuaDriver({ agentDesktopBinary: localCuaBinary })
+        : undefined,
     keepAwake: desktopMode ? desktopKeepAwake() : undefined,
     workspace: createDockerWorkspace({
       container: env.WORKSPACE_CONTAINER || 'nod-workspace',
@@ -698,11 +734,7 @@ export function createDefaultAdapters(
     },
     linkPreviews: createPublicLinkPreviewProvider(),
     flights: createGoogleFlights(),
-    onboardingEmail: createN8nOnboardingEmail({
-      url:
-        env.NOD_ONBOARDING_EMAIL_URL ??
-        'https://internal.users.n8n.cloud/webhook/nod/onboarding-updates',
-    }),
+    onboardingEmail: createN8nOnboardingEmail({ url: env.NOD_ONBOARDING_EMAIL_URL }),
     feedback: createFeedbackDelivery(env),
     traces,
     get model() {
@@ -1149,6 +1181,7 @@ async function initializeApplication(
     enqueueTurn,
     refresh,
     ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
+    agentThread: (agentId, client) => agents.ensureDmThread(agentId, client),
     retireScheduleConfirmations: (client, id, waitForSend) => {
       if (!retireScheduleConfirmations) throw new Error('Approvals are not ready.');
       return retireScheduleConfirmations(client, id, waitForSend);
@@ -1224,6 +1257,154 @@ async function initializeApplication(
       : {}),
   });
   await tasks.initialize();
+  const agents = createAgentsService({ pool, ownerId, refresh });
+  await agents.ensureDefaultAgent();
+  let drainAgentMailbox: ((agentId: string) => void) | undefined;
+  const mailbox = createMailboxService({
+    pool,
+    ownerId,
+    agents,
+    onQueueChanged: (agentId) => queueUpdated(ownerId, agentId),
+    onDrainRequested: (agentId) => drainAgentMailbox?.(agentId),
+    onCancelTurn: async (turnId) => {
+      await abortTurns([turnId]);
+    },
+  });
+  const agentChannels = createAgentChannelsService({ pool, ownerId, agents, refresh });
+  const channelTasks = createChannelTasksService({
+    pool,
+    ownerId,
+    channels: agentChannels,
+    mailbox,
+    onTaskChanged: (channelId, taskId) => taskUpdated(ownerId, channelId, taskId),
+    onAbortTurns: async (turnIds) => {
+      await abortTurns(turnIds);
+    },
+  });
+  const browserProfiles = createBrowserProfilesService({ pool, ownerId });
+  const daytonaProvider = createDaytonaSandboxProvider({
+    apiKey: daytonaConfig.apiKey,
+    apiUrl: daytonaConfig.apiUrl,
+    target: daytonaConfig.target,
+    defaultSnapshot: daytonaConfig.snapshot,
+  });
+  const boatProvider = createBoatSandboxProvider({
+    apiKey: boatConfig.apiKey,
+    baseUrl: boatConfig.apiUrl,
+  });
+  const sandboxLifecycle = createSandboxLifecycle({
+    primary: daytonaProvider,
+    secondary: boatProvider,
+    ownerId,
+  });
+  sandboxLifecycle.startReconciler();
+  const channelBindings = createChannelBindingsService({
+    pool,
+    ownerId,
+    agents,
+    channels: agentChannels,
+  });
+  const taintTracker = createTaintTracker({ pool, ownerId });
+  const approvalBypasses = createApprovalBypassesService({ pool, ownerId });
+  const infisicalProxy = createInfisicalSecretProxy({
+    apiUrl: infisicalConfig.apiUrl,
+    proxyUrl: infisicalConfig.proxyUrl,
+    token: infisicalConfig.token,
+    projectId: infisicalConfig.projectId,
+    environment: infisicalConfig.environment,
+  });
+  const agentRunner = createAgentRunner({
+    pool,
+    ownerId,
+    agents,
+    mailbox,
+    sandboxLifecycle,
+    launcher: {
+      async launch({ delivery, threadId, prompt, agentId, channelTaskId, senderKind }) {
+        if (senderKind === 'owner' && !channelTaskId) {
+          const { turnId } = await submitUserMessage(prompt, [], {
+            channel: 'web',
+            threadId,
+            agentId,
+          });
+          const started = await pool.query(
+            "SELECT 1 FROM turns WHERE owner_id=$1 AND id=$2 AND status<>'cancelled'",
+            [ownerId, turnId],
+          );
+          return started.rowCount ? turnId : null;
+        }
+        const turnId = await enqueueTurn(prompt, {
+          source: channelTaskId ? 'task' : 'resume',
+          channel: 'web',
+          threadId,
+          agentId,
+          channelTaskId,
+          sessionId: threadId,
+        });
+        if (senderKind === 'agent' && !channelTaskId)
+          await taintTracker.recordUntrusted(turnId, `agent_message:${delivery.id}`);
+        return turnId;
+      },
+    },
+  });
+  drainAgentMailbox = (agentId) => {
+    void agentRunner
+      .drainAgent(agentId)
+      .catch((error) => logFailure('agent_mailbox_drain_failed', error));
+  };
+  const cloudWorkspace =
+    daytonaProvider.configured || boatProvider.configured
+      ? createCloudSandboxWorkspace({
+          resolveSandbox: async (threadId) => {
+            const { rows } = await pool.query<{ agent_id: string | null }>(
+              'SELECT agent_id FROM threads WHERE id=$1 AND owner_id=$2 LIMIT 1',
+              [threadId, ownerId],
+            );
+            const agent = rows[0]?.agent_id ? await agents.get(rows[0].agent_id) : null;
+            const preferred =
+              agent?.sandboxMode === 'boat'
+                ? 'boat'
+                : agent?.sandboxMode === 'daytona'
+                  ? 'daytona'
+                  : undefined;
+            return sandboxLifecycle.ensureRunning(
+              agent ? `agent:${agent.id}` : `thread:${threadId}`,
+              { preferredProvider: preferred },
+            );
+          },
+        })
+      : undefined;
+  async function resolveTurnAgent(turnId: string, threadId?: string) {
+    const { rows } = await pool.query<{
+      agent_id: string | null;
+      channel_task_id: string | null;
+      thread_agent_id: string | null;
+    }>(
+      `SELECT u.agent_id, u.channel_task_id, th.agent_id AS thread_agent_id
+       FROM turns u LEFT JOIN threads th ON th.id=u.thread_id AND th.owner_id=u.owner_id
+       WHERE u.id=$1 AND u.owner_id=$2 LIMIT 1`,
+      [turnId, ownerId],
+    );
+    const id = rows[0]?.agent_id ?? rows[0]?.thread_agent_id ?? null;
+    if (!id && threadId) {
+      const threadRow = (
+        await pool.query<{ agent_id: string | null }>(
+          'SELECT agent_id FROM threads WHERE id=$1 AND owner_id=$2 LIMIT 1',
+          [threadId, ownerId],
+        )
+      ).rows[0];
+      if (threadRow?.agent_id) {
+        return {
+          agent: await agents.get(threadRow.agent_id),
+          channelTaskId: rows[0]?.channel_task_id ?? null,
+        };
+      }
+    }
+    return {
+      agent: id ? await agents.get(id) : null,
+      channelTaskId: rows[0]?.channel_task_id ?? null,
+    };
+  }
   async function describeModelChoice(input: Record<string, unknown>) {
     const models = adapters.models;
     if (!models) return undefined;
@@ -1256,9 +1437,9 @@ async function initializeApplication(
             ? `the task "${await tasks.modelTask(id)}"`
             : 'the task being started'
           : {
-              chat: 'when the owner talks to Nod',
+              chat: 'when the owner talks to Mates',
               schedules: 'schedules without their own model',
-              background: 'work Nod starts on its own',
+              background: 'work Mates starts on its own',
             }[scope];
     return {
       service: modelSource(connection),
@@ -1649,7 +1830,7 @@ async function initializeApplication(
               : scheduleWrite
                 ? transaction(
                     async (client) => {
-                      if ((await lockThread(client)).id !== provenance.threadId)
+                      if (!(await lockOpenThread(client, provenance.threadId)))
                         throw Object.assign(
                           new Error('The instruction conversation is no longer active.'),
                           { notRun: true },
@@ -1705,7 +1886,7 @@ async function initializeApplication(
                             .catch((error: unknown) => {
                               throw Object.assign(
                                 new Error(
-                                  `Nod could not check the selected Gmail account for deletion: ${safeIntegrationFailure(error)}`,
+                                  `Mates could not check the selected Gmail account for deletion: ${safeIntegrationFailure(error)}`,
                                 ),
                                 { notRun: true },
                               );
@@ -1748,7 +1929,7 @@ async function initializeApplication(
                               .catch((error: unknown) => {
                                 throw Object.assign(
                                   new Error(
-                                    `Nod could not recheck permission to read the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
+                                    `Mates could not recheck permission to read the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
                                   ),
                                   { notRun: true },
                                 );
@@ -1756,7 +1937,7 @@ async function initializeApplication(
                             if (readVerdict.confirm)
                               throw Object.assign(
                                 new Error(
-                                  'Nod could not authorize a fresh Gmail draft read before deletion.',
+                                  'Mates could not authorize a fresh Gmail draft read before deletion.',
                                 ),
                                 { notRun: true },
                               );
@@ -1773,7 +1954,7 @@ async function initializeApplication(
                               .catch((error: unknown) => {
                                 throw Object.assign(
                                   new Error(
-                                    `Nod could not recheck the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
+                                    `Mates could not recheck the Gmail draft before deletion: ${safeIntegrationFailure(error)}`,
                                   ),
                                   { notRun: true },
                                 );
@@ -1783,7 +1964,7 @@ async function initializeApplication(
                               .catch((error: unknown) => {
                                 throw Object.assign(
                                   new Error(
-                                    `Nod could not record the Gmail draft read before deletion: ${safeIntegrationFailure(error)}`,
+                                    `Mates could not record the Gmail draft read before deletion: ${safeIntegrationFailure(error)}`,
                                   ),
                                   { notRun: true },
                                 );
@@ -1792,7 +1973,7 @@ async function initializeApplication(
                             if (!currentTarget)
                               throw Object.assign(
                                 new Error(
-                                  'Nod could not verify the Gmail draft before deletion. Ask again before deleting it.',
+                                  'Mates could not verify the Gmail draft before deletion. Ask again before deleting it.',
                                 ),
                                 { notRun: true },
                               );
@@ -1856,7 +2037,7 @@ async function initializeApplication(
                             validateCalendar = () =>
                               transaction(
                                 async (client) => {
-                                  if ((await lockThread(client)).id !== provenance.threadId)
+                                  if (!(await lockOpenThread(client, provenance.threadId)))
                                     throw Object.assign(
                                       new Error('This Calendar conversation is no longer active.'),
                                       { notRun: true },
@@ -2255,6 +2436,11 @@ async function initializeApplication(
   const trust = createTrust({
     pool,
     ownerId,
+    deterministic: {
+      enabled: zeroLlmApprovalsEnabled,
+      taint: taintTracker,
+      bypasses: approvalBypasses,
+    },
     review: async (instructions, input, signal, question) => {
       if (question) {
         const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
@@ -2286,7 +2472,7 @@ async function initializeApplication(
       typeof calendarId !== 'string' ||
       !calendarId.trim()
     )
-      throw new Error('Nod cannot identify the Calendar event proposed for change.');
+      throw new Error('Mates cannot identify the Calendar event proposed for change.');
     const readAction = 'GOOGLECALENDAR_EVENTS_GET';
     const readArgs = {
       connectionId: args.connectionId,
@@ -2299,8 +2485,8 @@ async function initializeApplication(
     if (verdict.confirm)
       throw new Error(
         verdict.reason === 'rule'
-          ? 'Your rules require confirmation before reading this Calendar event, so Nod did not identify it or propose a change.'
-          : 'Nod could not authorize the Calendar read needed to identify this event, so it did not propose a change.',
+          ? 'Your rules require confirmation before reading this Calendar event, so Mates did not identify it or propose a change.'
+          : 'Mates could not authorize the Calendar read needed to identify this event, so it did not propose a change.',
       );
     let observed: unknown;
     try {
@@ -2316,15 +2502,15 @@ async function initializeApplication(
     } catch (error) {
       signal?.throwIfAborted();
       throw new Error(
-        `The Calendar event read failed: ${safeIntegrationFailure(error)} Nod did not change the event.`,
+        `The Calendar event read failed: ${safeIntegrationFailure(error)} Mates did not change the event.`,
       );
     }
     if ((await integrations.binding(String(args.connectionId ?? ''))) !== binding)
-      throw new Error('The selected Calendar account changed while Nod read the event.');
+      throw new Error('The selected Calendar account changed while Mates read the event.');
     const target = calendarEventTarget(observed, eventId);
     if (!target)
       throw new Error(
-        'Nod cannot verify the Calendar event, its dates and its version, so it did not propose or make a change.',
+        'Mates cannot verify the Calendar event, its dates and its version, so it did not propose or make a change.',
       );
     await ledger.action(turn.turnId, readAction, verdict.basis);
     signal?.throwIfAborted();
@@ -2531,8 +2717,36 @@ async function initializeApplication(
       },
       consumers,
       artifacts,
-      writeArtifact: workspace.writeArtifact.bind(workspace),
-      readArtifact: workspace.readArtifact.bind(workspace),
+      onTurnFinished: async (turnId, succeeded) => {
+        await channelTasks.finishFromTurn(turnId, succeeded);
+        await agentRunner.onTurnFinished(turnId, succeeded);
+      },
+      writeArtifact: async (threadId, path, bytes, signal) => {
+        if (cloudWorkspace) {
+          const { rows } = await pool.query<{ sandbox_mode: string | null }>(
+            `SELECT a.sandbox_mode FROM threads th JOIN agents a ON a.id=th.agent_id AND a.owner_id=th.owner_id
+             WHERE th.id=$1 AND th.owner_id=$2 LIMIT 1`,
+            [threadId, ownerId],
+          );
+          if (rows[0]?.sandbox_mode === 'daytona' || rows[0]?.sandbox_mode === 'boat') {
+            return cloudWorkspace.writeArtifact(threadId, path, bytes, signal);
+          }
+        }
+        return workspace.writeArtifact(threadId, path, bytes, signal);
+      },
+      readArtifact: async (threadId, path, maxBytes) => {
+        if (cloudWorkspace) {
+          const { rows } = await pool.query<{ sandbox_mode: string | null }>(
+            `SELECT a.sandbox_mode FROM threads th JOIN agents a ON a.id=th.agent_id AND a.owner_id=th.owner_id
+             WHERE th.id=$1 AND th.owner_id=$2 LIMIT 1`,
+            [threadId, ownerId],
+          );
+          if (rows[0]?.sandbox_mode === 'daytona' || rows[0]?.sandbox_mode === 'boat') {
+            return cloudWorkspace.readArtifact(threadId, path, maxBytes);
+          }
+        }
+        return workspace.readArtifact(threadId, path, maxBytes);
+      },
       mailCheck,
       executeConfirmation: approvals.executeConfirmed,
       stoppedOutcomes: approvals.stoppedOutcomes,
@@ -2541,28 +2755,80 @@ async function initializeApplication(
       reactToMessage: reactions.react,
       proactivity: proactivity.context,
       runTurn: async (context) => {
+        const { agent: turnAgent, channelTaskId } = await resolveTurnAgent(
+          context.turnId,
+          context.threadId,
+        );
+        if (channelTaskId) {
+          await taintTracker
+            .recordUntrusted(context.turnId, `channel_task:${channelTaskId}`)
+            .catch(() => {});
+        }
+        let enrichedContext = context;
+        if (turnAgent) {
+          const room = channelTaskId
+            ? (
+                await pool.query<{ id: string; isolated: boolean }>(
+                  `SELECT c.id,c.isolated FROM channel_tasks t
+                   JOIN agent_channels c ON c.id=t.channel_id AND c.owner_id=t.owner_id
+                   WHERE t.owner_id=$1 AND t.id=$2`,
+                  [ownerId, channelTaskId],
+                )
+              ).rows[0]
+            : undefined;
+          const notes = (scope: { agentId: string } | { channelId: string }) =>
+            createMemoryService({
+              pool,
+              ownerId,
+              store: memoryStore,
+              storageKey: memoryStorageKey(scope),
+            })
+              .context()
+              .catch(() => '');
+          const botNotes = await notes({ agentId: turnAgent.id });
+          const roomNotes = room ? await notes({ channelId: room.id }) : '';
+          const shared =
+            turnAgent.memoryScope === 'isolated' || room?.isolated ? '' : context.memory;
+          const mergedMemory = [shared, roomNotes, botNotes].filter(Boolean).join('\n');
+          const mergedRules = [turnAgent.instructions, context.rules].filter(Boolean).join('\n\n');
+          const skillsOff = new Set(turnAgent.skillsOff);
+          enrichedContext = {
+            ...context,
+            memory: mergedMemory || undefined,
+            ...(mergedRules ? { rules: mergedRules } : {}),
+            ...(turnAgent.defaultModel && !context.model ? { model: turnAgent.defaultModel } : {}),
+            ...(turnAgent.backupModels.length ? { backupModels: turnAgent.backupModels } : {}),
+            ...(context.learnedSkills && skillsOff.size
+              ? {
+                  learnedSkills: context.learnedSkills.filter(
+                    (skill) => !skillsOff.has(skill.name),
+                  ),
+                }
+              : {}),
+          };
+        }
         const automaticWork =
-          !context.currentMessageId &&
-          (Boolean(context.proactivity) ||
+          !enrichedContext.currentMessageId &&
+          (Boolean(enrichedContext.proactivity) ||
             Boolean(
               (
                 await pool.query(
                   'SELECT 1 FROM tasks WHERE owner_id=$1 AND session_id=$2 AND activity_key IS NOT NULL',
-                  [ownerId, context.sessionId],
+                  [ownerId, enrichedContext.sessionId],
                 )
               ).rowCount,
             ));
         const run = () =>
           ledger.withTurn(
-            context.turnId,
+            enrichedContext.turnId,
             () =>
               runtime
-                .runTurn({ ...context, runtimeHost: desktopMode ? 'desktop' : 'server' })
-                .finally(() => proactivity.release(context.turnId)),
-            Boolean(context.spendingLimitReached),
-            Boolean(context.automatic),
+                .runTurn({ ...enrichedContext, runtimeHost: desktopMode ? 'desktop' : 'server' })
+                .finally(() => proactivity.release(enrichedContext.turnId)),
+            Boolean(enrichedContext.spendingLimitReached),
+            Boolean(enrichedContext.automatic),
           );
-        return automaticWork ? ledger.withPreparation(context.turnId, run) : run();
+        return automaticWork ? ledger.withPreparation(enrichedContext.turnId, run) : run();
       },
       spendingLimit: ledger.reachedLimit,
       checkIn: ledger.checkIn,
@@ -2766,6 +3032,78 @@ async function initializeApplication(
       speech,
       audioReplies: async () => (await speechPreferences.get()).speechReply,
       manage: async (turn, action, args, { admit, signal, ...provenance }) => {
+        if (action === 'agent_list') return { agents: await agents.list() };
+        if (action === 'channel_list') return { channels: await agentChannels.list() };
+        if (action === 'agent_send_message') {
+          const input = z
+            .object({
+              recipientAgentId: z.uuid(),
+              task: z.string().trim().min(1).max(16_000),
+              expectedResult: z.string().trim().min(1).max(4_000).optional(),
+              channelTaskId: z.uuid().optional(),
+            })
+            .strict()
+            .parse(args);
+          const { rows } = await pool.query<{ agent_id: string | null }>(
+            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
+            [turn.turnId, ownerId],
+          );
+          const senderAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
+          return withTurnLock(turn.turnId, async () =>
+            mailbox.sendAgentMessage({
+              senderAgentId,
+              recipientAgentId: input.recipientAgentId,
+              task: input.task,
+              expectedResult: input.expectedResult,
+              channelTaskId: input.channelTaskId,
+              turnId: turn.turnId,
+            }),
+          );
+        }
+        if (action === 'channel_assign') {
+          const { rows } = await pool.query<{ agent_id: string | null }>(
+            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
+            [turn.turnId, ownerId],
+          );
+          const ownerAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
+          return withTurnLock(turn.turnId, async () =>
+            channelTasks.assign({ ...args, ownerAgentId }),
+          );
+        }
+        if (action === 'channel_transfer') {
+          const { rows } = await pool.query<{ agent_id: string | null }>(
+            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
+            [turn.turnId, ownerId],
+          );
+          const fromAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
+          return withTurnLock(turn.turnId, async () =>
+            channelTasks.transfer({ ...args, fromAgentId }),
+          );
+        }
+        if (action === 'channel_result') {
+          const { rows } = await pool.query<{ agent_id: string | null }>(
+            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
+            [turn.turnId, ownerId],
+          );
+          const agentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
+          return withTurnLock(turn.turnId, async () =>
+            channelTasks.publishResult({ ...args, agentId }),
+          );
+        }
+        if (action === 'channel_reply') {
+          const { rows } = await pool.query<{ agent_id: string | null }>(
+            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
+            [turn.turnId, ownerId],
+          );
+          const senderAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
+          return withTurnLock(turn.turnId, async () =>
+            channelTasks.reply({ ...args, senderAgentId }),
+          );
+        }
+        if (action === 'channel_cancel') {
+          const { taskId } = z.object({ taskId: z.uuid() }).strict().parse(args);
+          return withTurnLock(turn.turnId, async () => channelTasks.cancelTree(taskId));
+        }
         if (action === 'prepared_list')
           return untrustedBlock('prepared work', JSON.stringify(await proactivity.prepared(args)));
         if (action === 'prepared_update') {
@@ -2774,7 +3112,7 @@ async function initializeApplication(
         }
         if (action === 'bug_report_draft' || action === 'bug_report_send') {
           if (!readyDrafts().configured)
-            return 'Bug reports cannot be sent from this Nod. Describe the problem in your reply instead.';
+            return 'Bug reports cannot be sent from this Mates. Describe the problem in your reply instead.';
         }
         if (action === 'bug_report_draft') {
           const { summary } = z.object({ summary: z.string().trim().min(1).max(4000) }).parse(args);
@@ -2918,7 +3256,14 @@ async function initializeApplication(
             details: verdict.confirm ? { reason: verdict.reason } : {},
           });
         }
-        if (action === 'skill_read') return learnedSkills.read(String(args.name));
+        if (action === 'skill_read') {
+          const { agent: reader } = await resolveTurnAgent(turn.turnId, turn.threadId);
+          if (reader?.skillsOff.includes(String(args.name)))
+            throw new Error(
+              `The owner turned off the skill ${String(args.name)} for ${reader.name}.`,
+            );
+          return learnedSkills.read(String(args.name));
+        }
         if (action === 'skill_save' || action === 'skill_patch') {
           const origin = await turnOrigin(turn.turnId);
           if (!origin || !['user', 'schedule', 'task'].includes(origin.source))
@@ -3070,6 +3415,18 @@ async function initializeApplication(
       localFiles: localFiles.available,
       computerUse: computerUse.available,
       integration: async (turn, action, args, options) => {
+        const { agent: turnAgent } = await resolveTurnAgent(turn.turnId, turn.threadId);
+        if (turnAgent) assertToolAllowedForAgent(turnAgent, action);
+        if (
+          /^(GMAIL_|SLACK_|WHATSAPP_|TELEGRAM_|WEB_|BROWSER_|CONNECTED_HTTP|DRIVE_|NOTION_|LINEAR_|GITHUB_)/i.test(
+            action,
+          )
+        ) {
+          void taintTracker.recordUntrusted(turn.turnId, action).catch(() => {});
+        }
+        if (/^(GMAIL_|CALENDAR_|LOCAL_FILES_|DRIVE_|VAULT_|MEMORY_)/i.test(action)) {
+          void taintTracker.recordPrivate(turn.turnId, action).catch(() => {});
+        }
         if (action === 'CONNECTED_HTTP') args = structuredClone(args);
         if (isComputerAction(action)) {
           if (action === 'COMPUTER_KEEP_OUT') {
@@ -3196,7 +3553,7 @@ async function initializeApplication(
             const item = deletingDraft ? 'draft' : 'message';
             const connectionId = prepared.connectionId;
             if (typeof itemId !== 'string' || !itemId.trim() || typeof connectionId !== 'string')
-              throw new Error(`Nod cannot identify the Gmail ${item} proposed for deletion.`);
+              throw new Error(`Mates cannot identify the Gmail ${item} proposed for deletion.`);
             targetBinding = await integrations.binding(connectionId);
             if (!targetBinding)
               throw new Error('The selected Gmail account is no longer available for deletion.');
@@ -3219,10 +3576,10 @@ async function initializeApplication(
             if (readVerdict.confirm)
               throw new Error(
                 readVerdict.reason === 'rule'
-                  ? `Your rules require confirmation before reading this Gmail ${item}, so Nod did not identify it or propose deletion. Allow this read in your rules before asking to delete it.`
+                  ? `Your rules require confirmation before reading this Gmail ${item}, so Mates did not identify it or propose deletion. Allow this read in your rules before asking to delete it.`
                   : deletingDraft
-                    ? 'Nod could not authorize the Gmail draft read needed to identify this draft, so it did not propose deletion.'
-                    : 'Nod could not authorize the Gmail metadata read needed to identify this message, so it did not propose deletion.',
+                    ? 'Mates could not authorize the Gmail draft read needed to identify this draft, so it did not propose deletion.'
+                    : 'Mates could not authorize the Gmail metadata read needed to identify this message, so it did not propose deletion.',
               );
             let observed: unknown;
             try {
@@ -3238,7 +3595,7 @@ async function initializeApplication(
             } catch (error) {
               options.signal?.throwIfAborted();
               throw new Error(
-                `The Gmail ${deletingDraft ? 'draft' : 'metadata'} read failed: ${safeIntegrationFailure(error)} Nod did not ask for approval or delete the ${item}.`,
+                `The Gmail ${deletingDraft ? 'draft' : 'metadata'} read failed: ${safeIntegrationFailure(error)} Mates did not ask for approval or delete the ${item}.`,
               );
             }
             await ledger.action(turn.turnId, readAction, readVerdict.basis);
@@ -3252,13 +3609,13 @@ async function initializeApplication(
             } else target = gmailMessageTarget(observed, itemId);
             if (!target)
               throw new Error(
-                `Nod cannot verify which Gmail ${item} this would delete, so it did not ask for approval or delete it.`,
+                `Mates cannot verify which Gmail ${item} this would delete, so it did not ask for approval or delete it.`,
               );
           }
           if (isCalendarEventChange(action)) {
             const connectionId = prepared.connectionId;
             if (typeof connectionId !== 'string')
-              throw new Error('Nod cannot identify the Calendar account proposed for change.');
+              throw new Error('Mates cannot identify the Calendar account proposed for change.');
             targetBinding = await integrations.binding(connectionId);
             let boundAccountId: unknown;
             try {
@@ -3376,6 +3733,17 @@ async function initializeApplication(
     forgetLearned: devTools ? async () => void (await memory.control({ clear: true })) : undefined,
     activity: activity.current,
     planningTasks: onboardingSuggestions.planning,
+    resolveTargetThread: async ({ threadId, agentId, channelId }) => {
+      if (channelId) {
+        return { threadId: await agentChannels.ensureChannelThread(channelId), channelId };
+      }
+      if (agentId) {
+        return { threadId: await agents.ensureDmThread(agentId), agentId };
+      }
+      if (threadId) return { threadId };
+      return { threadId: (await activeThread(pool)).id };
+    },
+    postChannelMessage: (channelId, text) => channelTasks.postOwnerMessage(channelId, text),
     computer,
     configuration: () => {
       const alternative = alternativeModel(adapters.models);
@@ -3480,6 +3848,135 @@ async function initializeApplication(
   onboardingProfile.registerRoutes(app);
   tasks.registerRoutes(app);
   triage.registerRoutes(app);
+  agents.registerRoutes(app);
+  mailbox.registerRoutes(app);
+  createAgentPhoneConnector({
+    pool,
+    ownerId,
+    agents,
+    ...agentPhoneConfig,
+    available: !desktopMode,
+    startTurn: (prompt, input) =>
+      enqueueTurn(prompt, {
+        source: 'event',
+        channel: 'web',
+        background: true,
+        sessionId: input.threadId,
+        ...input,
+      }),
+  }).registerRoutes(app);
+  agentChannels.registerRoutes(app);
+  registerScopedMemoryRoutes(app, {
+    pool,
+    ownerId,
+    store: memoryStore,
+    agents,
+    channels: agentChannels,
+    refresh,
+  });
+  channelTasks.registerRoutes(app);
+  browserProfiles.registerRoutes(app);
+  sandboxLifecycle.registerRoutes(app);
+  channelBindings.registerRoutes(app);
+  approvalBypasses.registerRoutes(app);
+  createAgentControl({
+    pool,
+    ownerId,
+    agents,
+    channelTasks,
+    refresh,
+    clearBrowsers: async (ids) => {
+      await Promise.allSettled(ids.map((id) => adapters.computer.clear(id)));
+    },
+  }).registerRoutes(app);
+  registerDemoModeRoutes(app, demoModeEnabled);
+  app.post<{ Params: { id: string } }>('/api/agents/:id/drain', async (request) => {
+    const claimed = await agentRunner.drainAgent(request.params.id);
+    return { claimed };
+  });
+  app.get('/api/vault/proxy/status', async () => ({
+    provider: infisicalProxy.name,
+    configured: infisicalProxy.configured,
+    proxyUrl: infisicalProxy.proxyUrl ?? null,
+    bindings: infisicalProxy
+      .listBindings()
+      .map(({ slug, headerName, allowedHosts, allowedAgentIds }) => ({
+        slug,
+        headerName,
+        allowedHosts,
+        allowedAgentIds: allowedAgentIds ?? null,
+      })),
+  }));
+  app.post<{ Params: { scopeKey: string } }>('/api/sandboxes/:scopeKey/cua', async (request) => {
+    const body = z
+      .object({ op: z.string().trim().min(1).max(40) })
+      .catchall(z.unknown())
+      .parse(request.body);
+    const control = createSandboxDesktopControl(() =>
+      sandboxLifecycle.ensureRunning(request.params.scopeKey),
+    );
+    return control.request(body);
+  });
+  app.get('/api/attention', async () => {
+    const { rows } = await pool.query<{
+      id: string;
+      thread_id: string;
+      turn_id: string;
+      agent_id: string | null;
+      channel_id: string | null;
+      title: string | null;
+      action: string;
+      created_at: Date;
+    }>(
+      `SELECT a.id,a.thread_id,a.turn_id,th.agent_id,th.agent_channel_id AS channel_id,
+        a.title,a.action,a.created_at
+       FROM approvals a
+       JOIN turns u ON u.id=a.turn_id AND u.owner_id=a.owner_id
+       LEFT JOIN threads th ON th.id=a.thread_id AND th.owner_id=a.owner_id
+       WHERE a.owner_id=$1 AND a.status='pending' AND u.status IN ('running','waiting')
+       ORDER BY a.created_at ASC`,
+      [ownerId],
+    );
+    const questions = await pool.query<{
+      id: string;
+      thread_id: string;
+      agent_id: string | null;
+      channel_id: string | null;
+      created_at: Date;
+    }>(
+      `SELECT u.id,u.thread_id,COALESCE(u.agent_id,th.agent_id) AS agent_id,
+        th.agent_channel_id AS channel_id,COALESCE(u.started_at,u.created_at) AS created_at
+       FROM turns u JOIN threads th ON th.id=u.thread_id AND th.owner_id=u.owner_id
+       WHERE u.owner_id=$1 AND u.status='waiting' AND u.waiting_reason='question'
+         AND th.archived_at IS NULL AND th.kind<>'primary'
+       ORDER BY u.created_at ASC`,
+      [ownerId],
+    );
+    return {
+      items: [
+        ...rows.map((row) => ({
+          kind: 'approval' as const,
+          id: row.id,
+          threadId: row.thread_id,
+          turnId: row.turn_id,
+          agentId: row.agent_id,
+          channelId: row.channel_id,
+          title: row.title || row.action,
+          createdAt: row.created_at.toISOString(),
+        })),
+        ...questions.rows.map((row) => ({
+          kind: 'question' as const,
+          id: row.id,
+          threadId: row.thread_id,
+          turnId: row.id,
+          agentId: row.agent_id,
+          channelId: row.channel_id,
+          title: 'Waiting for your answer',
+          createdAt: row.created_at.toISOString(),
+        })),
+      ],
+    };
+  });
   let channelSettings: Awaited<ReturnType<typeof createChannelSettings>> | undefined;
   let lastChannelObservation: { consentVersion: number; signature: string } | undefined;
   if (options.channels !== false && (adapters.messaging || adapters.messagingSetup)) {

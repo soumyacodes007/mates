@@ -10,3 +10,12 @@ export function money(value: number) {
   });
   return tiny ? `<${amount}` : amount;
 }
+
+export function exactMoney(value: number) {
+  return formatNumber(value, {
+    style: 'currency',
+    currency: 'USD',
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: 2,
+  });
+}
