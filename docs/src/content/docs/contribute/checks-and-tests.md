@@ -57,12 +57,12 @@ Secret scanning skips its generic keyword check in tests and fixtures. Known key
 
 ## Checks for affected areas
 
-| If you change                           | Also run                                                                                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `desktop/`                              | `pnpm run desktop:test`                                                                                                                       |
-| `deployment/self-host/`                 | The server and standalone bundle checks in [Self-host bundle](https://github.com/n8n-io/nod/blob/main/.github/workflows/self-host-bundle.yml) |
-| `evals/`                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                                                      |
-| Docs site pages, configuration, or code | `pnpm --dir docs build`                                                                                                                       |
+| If you change                           | Also run                                                                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `desktop/`                              | `pnpm run desktop:test`                                                                                                                                 |
+| `deployment/self-host/`                 | The server and standalone bundle checks in [Self-host bundle](https://github.com/soumyacodes007/mates/blob/main/.github/workflows/self-host-bundle.yml) |
+| `evals/`                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                                                                |
+| Docs site pages, configuration, or code | `pnpm --dir docs build`                                                                                                                                 |
 
 For Linux release packaging, run **Build Linux desktop** in Actions. It builds the x64 runtime and Flatpak, installs the bundle, and checks the engine inside it. It also sends and releases sleep prevention requests through the installed sandbox to private D-Bus services. Removing either power-service permission must block its request. These checks do not suspend the runner. The workflow saves the checked bundle as `desktop-linux-x64`. The desktop release workflow requires this build. Full KVM startup and desktop integration still need a Linux desktop check. See [Linux builds](/contribute/desktop-releases/#build-a-linux-flatpak).
 
@@ -124,7 +124,7 @@ Keep independent browser cases in the matching test files so they can run in sep
 
 Don't let a test sleep through a real-time window, such as a timeout, a backoff, a rate limit or a refresh interval. Pass a short value through an option, move the stored deadline, or use the test runner's mock timers. A test that only waits makes every run slower for everyone.
 
-The approval application cases share one app and run in order, so they can't run in parallel inside one process. [`tests/approvals-application-cases.ts`](https://github.com/n8n-io/nod/blob/main/tests/approvals-application-cases.ts) holds the cases in three sections, and three small test files each run one section in their own process. Add a case to the section it belongs with. To run them all:
+The approval application cases share one app and run in order, so they can't run in parallel inside one process. [`tests/approvals-application-cases.ts`](https://github.com/soumyacodes007/mates/blob/main/tests/approvals-application-cases.ts) holds the cases in three sections, and three small test files each run one section in their own process. Add a case to the section it belongs with. To run them all:
 
 ```sh title="Terminal"
 pnpm exec tsx --test tests/approvals-application-*.test.ts
@@ -134,11 +134,11 @@ Wait for a controlled frame to finish loading before checking an old control bin
 
 ## End-to-end tests
 
-[`tests/e2e.test.ts`](https://github.com/n8n-io/nod/blob/main/tests/e2e.test.ts) checks what a user feels when they send several messages, steer and stop work, or Nod restarts. It starts the real Nod in a child process: the server, the thread worker, the Pi runtime, task sessions, schedules and the trust check, on a disposable schema in the PostgreSQL database at `TEST_DATABASE_URL`. Only the model is scripted. There is no memory or trust model, so an outside action asks, except in the approval scenarios: they add a scripted checker that allows a schedule pause only when an earlier owner message asks to pause the synthetic schedules, to check that the request still reaches the trust check in a task started from a short reply, and that a step nobody asked for still waits for the approval card. The run needs no key and gives the same result every time. The test talks to Nod over its HTTP API, like the web app, and restarts it after a real `SIGKILL`.
+[`tests/e2e.test.ts`](https://github.com/soumyacodes007/mates/blob/main/tests/e2e.test.ts) checks what a user feels when they send several messages, steer and stop work, or Mates restarts. It starts the real Mates in a child process: the server, the thread worker, the Pi runtime, task sessions, schedules and the trust check, on a disposable schema in the PostgreSQL database at `TEST_DATABASE_URL`. Only the model is scripted. There is no memory or trust model, so an outside action asks, except in the approval scenarios: they add a scripted checker that allows a schedule pause only when an earlier owner message asks to pause the synthetic schedules, to check that the request still reaches the trust check in a task started from a short reply, and that a step nobody asked for still waits for the approval card. The run needs no key and gives the same result every time. The test talks to Mates over its HTTP API, like the web app, and restarts it after a real `SIGKILL`.
 
 ```mermaid
 flowchart LR
-  test([Scenario]):::accent -- messages, replies, Stop --> nod[Real Nod<br/>in a child process]
+  test([Scenario]):::accent -- messages, replies, Stop --> nod[Real Mates<br/>in a child process]
   nod --> pi[Pi runtime]
   pi -- each request --> model[Scripted model]:::muted
   nod --> db[(Disposable<br/>schema)]
@@ -153,7 +153,7 @@ The scripted model behaves like a real one in the ways that matter for the harne
 | `hold:`             | Waits until the scenario calls `release` with the same text, or the turn stops          |
 | Anything else       | Answers `Answer:` and the message. A scheduled run sends the answer with `send_message` |
 
-A `task:` message that also contains `linger:` keeps the chat turn working after it starts the task, until the scenario calls `release` with the same text. Add `hold:` to keep the task working too, as in `task: linger: hold: book the venue`. Use both to interrupt Nod while the chat and its new task run.
+A `task:` message that also contains `linger:` keeps the chat turn working after it starts the task, until the scenario calls `release` with the same text. Add `hold:` to keep the task working too, as in `task: linger: hold: book the venue`. Use both to interrupt Mates while the chat and its new task run.
 
 After each scenario, `nod.violations()` checks the invariants a user relies on:
 
@@ -163,7 +163,7 @@ After each scenario, `nod.violations()` checks the invariants a user relies on:
 - Every owner message gets a reply, a reaction or a task.
 - No owner message runs more than once.
 
-To add a scenario, add a subtest to `tests/e2e.test.ts`. Drive Nod with `send`, `release`, `stopTask`, `stopAll`, `crash` and `restart`, check the user-visible result, then assert that `nod.violations()` is empty. A scenario must fail on the code without the fix it protects: run it against `main` once before you rely on it. Set `NOD_E2E_KEEP=1` to keep the data folder with the saved Pi sessions after a run.
+To add a scenario, add a subtest to `tests/e2e.test.ts`. Drive Mates with `send`, `release`, `stopTask`, `stopAll`, `crash` and `restart`, check the user-visible result, then assert that `nod.violations()` is empty. A scenario must fail on the code without the fix it protects: run it against `main` once before you rely on it. Set `NOD_E2E_KEEP=1` to keep the data folder with the saved Pi sessions after a run.
 
 Point `TEST_DATABASE_URL` at a disposable PostgreSQL, never your normal local database:
 
@@ -176,11 +176,11 @@ CI runs it with the other tests whenever a change reaches the code it imports. C
 
 ## Manual acceptance harness
 
-[`scripts/e2e-nod.ts`](https://github.com/n8n-io/nod/blob/main/scripts/e2e-nod.ts) runs manual scenarios with a configured model key, disposable local database schema, and isolated browser and workspace containers. The harness supplies memory and classification curators. Its onboarding and trust reviews use the selected model at its lightest effort, as production does. This is the first advertised `off`, `minimal`, `low`, or `medium` level, or the model's first advertised level if none of those is supported. You can check typed approval, decline, and expiry through the configured application path. Without a `nod-workspace` container, set `NOD_E2E_NETWORK` to a Docker network you created for the harness and `NOD_E2E_WORKSPACE_IMAGE` to a workspace image, such as `nod-eval-workspace:latest`. Automated tests use synthetic curators and actions. They never call a live model or connected account.
+[`scripts/e2e-nod.ts`](https://github.com/soumyacodes007/mates/blob/main/scripts/e2e-nod.ts) runs manual scenarios with a configured model key, disposable local database schema, and isolated browser and workspace containers. The harness supplies memory and classification curators. Its onboarding and trust reviews use the selected model at its lightest effort, as production does. This is the first advertised `off`, `minimal`, `low`, or `medium` level, or the model's first advertised level if none of those is supported. You can check typed approval, decline, and expiry through the configured application path. Without a `nod-workspace` container, set `NOD_E2E_NETWORK` to a Docker network you created for the harness and `NOD_E2E_WORKSPACE_IMAGE` to a workspace image, such as `nod-eval-workspace:latest`. Automated tests use synthetic curators and actions. They never call a live model or connected account.
 
 ## Mac guest protection
 
-Run this check on a Mac with Docker running. It creates a disposable Lima VM from a prepared runtime pack. It tests normal startup, stacked AppArmor signals, mount restrictions, and PostgreSQL data after a restart with the old profile restored. It does not use your Nod profile or connected accounts. The check needs 3 GiB of VM memory. It stops the VM before deleting its files. If the VM cannot stop, the check keeps its control files for recovery.
+Run this check on a Mac with Docker running. It creates a disposable Lima VM from a prepared runtime pack. It tests normal startup, stacked AppArmor signals, mount restrictions, and PostgreSQL data after a restart with the old profile restored. It does not use your Mates profile or connected accounts. The check needs 3 GiB of VM memory. It stops the VM before deleting its files. If the VM cannot stop, the check keeps its control files for recovery.
 
 ```sh title="Terminal"
 pnpm run desktop:prepare
@@ -268,11 +268,11 @@ The daily and manual Windows startup job also tests WSL errors, unfinished regis
 
 The **Self-host bundle** workflow builds and checks both Linux architectures on `main` when package, container, deployment, or bundled documentation inputs change. Pull requests do not export these release bundles. It also runs each Sunday at 04:47 UTC and on request. Ordinary web and server changes do not create both bundles. To get a bundle for a specific revision, run that workflow on the revision. Draft release creation still needs its separate manual input.
 
-The selection rules are in [`.github/scripts/ci-scope.mjs`](https://github.com/n8n-io/nod/blob/main/.github/scripts/ci-scope.mjs). The shared runner selects checks and affected tests after installing the tools. It starts without waiting for a separate selection job. CI tests these rules with disposable Git repositories, including renames, removed tests and version-only releases. Workflow changes also run a pinned, checksum-verified actionlint to check syntax and expressions.
+The selection rules are in [`.github/scripts/ci-scope.mjs`](https://github.com/soumyacodes007/mates/blob/main/.github/scripts/ci-scope.mjs). The shared runner selects checks and affected tests after installing the tools. It starts without waiting for a separate selection job. CI tests these rules with disposable Git repositories, including renames, removed tests and version-only releases. Workflow changes also run a pinned, checksum-verified actionlint to check syntax and expressions.
 
 Actionlint 1.7.12 [does not yet accept GitHub's `queue` key](https://github.com/rhysd/actionlint/issues/657). CI ignores that specific parser error and checks the queue values and cancellation settings in its own tests.
 
-Nod keeps no Git notes. Push and manual CI runs on `main` delete any `refs/notes/*` ref on GitHub, such as the AI authorship notes that [git-ai](https://usegitai.com) pushes after each `git push`. GitHub can't block notes refs, and git-ai skips Git hooks, so don't run tools that push notes in this repository.
+Mates keeps no Git notes. Push and manual CI runs on `main` delete any `refs/notes/*` ref on GitHub, such as the AI authorship notes that [git-ai](https://usegitai.com) pushes after each `git push`. GitHub can't block notes refs, and git-ai skips Git hooks, so don't run tools that push notes in this repository.
 
 Pull requests that change Linux build inputs also run **Build Linux desktop**. It builds and installs the Linux x64 Flatpak preview, checks the engine and the bundle, builds, installs and uploads the Fedora RPM, and uploads the Flatpak files.
 
@@ -280,7 +280,7 @@ Pull requests that change Linux build inputs also run **Build Linux desktop**. I
 
 ## Related resources
 
-- [Contribute to Nod](/contribute/)
+- [Contribute to Mates](/contribute/)
 - [Capability evals](/contribute/evals/)
 - [Pull requests](/contribute/pull-requests/)
 - [Desktop releases](/contribute/desktop-releases/)

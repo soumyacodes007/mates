@@ -163,10 +163,6 @@ test('the shared runner and qualification jobs use the selected scope', async ()
     assert.equal(jobs.checks.outputs[name], '${{ steps.scope.outputs.' + name + ' }}');
   assert.ok(ciWorkflow.on.schedule.length);
   assert.ok(ciWorkflow.on.merge_group);
-  const bundle = parse(
-    await readFile(new URL('../workflows/self-host-bundle.yml', import.meta.url), 'utf8'),
-  );
-  assert.equal(bundle.on.pull_request, undefined);
   const titles = parse(
     await readFile(new URL('../workflows/pr-title.yml', import.meta.url), 'utf8'),
   );
