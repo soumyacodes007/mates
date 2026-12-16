@@ -24,7 +24,7 @@ export function classifyVerificationReply(text: string): VerificationReply {
 }
 
 export function securityCodeIn(text: string) {
-  const bare = /^\s*(\d{3,4})\s*[.!]?\s*$/.exec(text)?.[1];
+  const bare = /^(\d{3,4})\s*[.!]?$/.exec(text.trim())?.[1];
   const labeled = [
     ...text.matchAll(/\b(?:security\s+code|cvv|cvc)(?:\s+is)?(?:\s*[:=]\s*|\s+)(\d{3,4})(?!\d)/gi),
   ].map((match) => match[1]);
