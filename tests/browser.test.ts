@@ -9109,6 +9109,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const startDrafts = async text => {
         const nextHour = preferences.quietStart.startsWith('21') ? '20' : '21';
         await input(document.querySelector('[aria-label="From hours"]'), nextHour);
+        if (!document.querySelector('.memory-detail')) await click(document.querySelector('.memory-row'));
         await click(document.querySelector('[aria-label="Note options"]'));
         await click(button('Edit note'));
         await input(document.querySelector('.memory-detail textarea'), text);
@@ -9165,6 +9166,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         }));
         await act(async () => renderSettings());
         await settle();
+        if (document.querySelector('.memory-back')) await click(document.querySelector('.memory-back'));
         await click([...document.querySelectorAll('.memory-stage')].find(item => item.textContent.startsWith('Learned')));
         await input(document.querySelector('.memory-search input'), 'Source');
         await click([...document.querySelectorAll('.memory-row')].at(-1));
@@ -9175,7 +9177,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(opened, []);
         await click(button('Keep editing', document.querySelector('[role="dialog"]')));
         assert.equal(open, true);
-        assert.equal(document.querySelector('.memory-search input').value, 'Source');
+        assert.ok(document.querySelector('.memory-detail').textContent.includes('Source second note'));
         await click(button('View message'));
         failPreferences = true;
         await click(button('Save and continue', document.querySelector('[role="dialog"]')));
@@ -9188,11 +9190,13 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         open = true;
         await act(async () => renderSettings());
         await settle();
-        assert.equal(document.querySelector('.memory-search input').value, 'Source');
-        assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('Learned'));
-        assert.ok(document.querySelector('.memory-row[aria-current="true"]').textContent.includes('Source second note'));
+        assert.ok(document.querySelector('.memory-detail').textContent.includes('Source second note'));
         assert.equal(document.querySelector('.memory-provenance').open, true);
         assert.equal(document.querySelector('[aria-label="From hours"]').value, preferences.quietStart.slice(0, 2));
+        await click(document.querySelector('.memory-back'));
+        assert.equal(document.querySelector('.memory-search input').value, 'Source');
+        assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('Learned'));
+        await click([...document.querySelectorAll('.memory-row')].find(item => item.textContent.includes('Source second note')));
         await click(button('View message'));
         assert.equal(open, false);
         activeAccount = { ...account, user: { ...account.user, id: 'another-owner' } };
@@ -9202,7 +9206,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await settle();
         assert.equal(document.querySelector('.memory-search input').value, '');
         assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('All'));
-        assert.equal(document.querySelector('.memory-provenance').open, false);
+        assert.equal(document.querySelector('.memory-detail'), null);
         assert.ok(!JSON.stringify(localStorage).includes('Source'));
       } finally {
         await act(async () => root.unmount());
