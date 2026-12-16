@@ -325,38 +325,228 @@ test(
 
 test(
   'end to end, a step nobody asked for still waits for the approval card',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 120_000 },
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 240_000 },
   async (t) => {
-    const nod = await startNod({ checker: true });
+    for (const checker of [true, false])
+      await t.test(checker ? 'model check' : 'deterministic', async (t) => {
+        const nod = await startNod({ checker });
+        t.after(() => nod.close());
+        await nod.api('POST', '/api/schedules', {
+          title: 'Synthetic delta',
+          prompt: 'Check Synthetic delta.',
+          kind: 'recurring',
+          cron: '0 9 * * *',
+          timeZone: 'UTC',
+        });
+        await nod.send('task: pause-all go ahead');
+        await nod.until(
+          async () =>
+            (await nod.query("SELECT 1 FROM approvals WHERE status='pending'")).length === 1,
+        );
+        assert.deepEqual(await nod.query('SELECT enabled FROM schedules'), [{ enabled: true }]);
+        const [card] = await nod.query<{ id: string; confirmation_message_id: string }>(
+          "SELECT id,confirmation_message_id FROM approvals WHERE status='pending'",
+        );
+        const { threadId } = await nod.state();
+        await nod.api('POST', '/api/messages', {
+          text: 'Yes',
+          threadId,
+          clientMessageId: crypto.randomUUID(),
+          replyToMessageId: card!.confirmation_message_id,
+          approvalAnswer: { approvalId: card!.id, approved: true },
+        });
+        await nod.settle();
+        assert.deepEqual(await nod.query('SELECT enabled FROM schedules'), [{ enabled: false }]);
+        assert.deepEqual(await nod.query('SELECT action,status FROM approvals'), [
+          { action: 'NOD_schedule_pause', status: 'completed' },
+        ]);
+        assert.deepEqual(await nod.violations(), []);
+      });
+  },
+);
+
+test(
+  'end to end, another agent runs your messages in its own chat, refuses codes, stops and starts over',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 240_000 },
+  async (t) => {
+    const nod = await startNod();
     t.after(() => nod.close());
-    await nod.api('POST', '/api/schedules', {
-      title: 'Synthetic delta',
-      prompt: 'Check Synthetic delta.',
-      kind: 'recurring',
-      cron: '0 9 * * *',
-      timeZone: 'UTC',
+    const { agent } = await nod.api<{ agent: { id: string } }>('POST', '/api/agents', {
+      name: 'Researcher',
     });
-    await nod.send('task: pause-all go ahead');
-    await nod.until(
-      async () => (await nod.query("SELECT 1 FROM approvals WHERE status='pending'")).length === 1,
+    const queue = `/api/agents/${agent.id}/queue`;
+    const send = async (text: string) => {
+      await nod.api('POST', queue, { text });
+      await nod.api('POST', `/api/agents/${agent.id}/drain`, {});
+    };
+    const history = async () =>
+      (
+        await nod.api<{ messages: Array<{ role: string; text: string }> }>(
+          'GET',
+          `/api/messages?agentId=${agent.id}`,
+        )
+      ).messages.map((message) => [message.role, message.text]);
+
+    await assert.rejects(() => nod.api('POST', queue, { text: '482913' }), /400/);
+    await assert.rejects(
+      () => nod.api('POST', queue, { text: 'my verification code is 482913' }),
+      /400/,
     );
-    assert.deepEqual(await nod.query('SELECT enabled FROM schedules'), [{ enabled: true }]);
-    const [card] = await nod.query<{ id: string; confirmation_message_id: string }>(
-      "SELECT id,confirmation_message_id FROM approvals WHERE status='pending'",
+
+    await send('compare the synthetic notes');
+    await nod.until(async () =>
+      (await history()).some(
+        ([role, text]) => role === 'assistant' && /Answer: compare/.test(text),
+      ),
     );
-    const { threadId } = await nod.state();
-    await nod.api('POST', '/api/messages', {
-      text: 'Yes',
-      threadId,
-      clientMessageId: crypto.randomUUID(),
-      replyToMessageId: card!.confirmation_message_id,
-      approvalAnswer: { approvalId: card!.id, approved: true },
-    });
     await nod.settle();
-    assert.deepEqual(await nod.query('SELECT enabled FROM schedules'), [{ enabled: false }]);
-    assert.deepEqual(await nod.query('SELECT action,status FROM approvals'), [
-      { action: 'NOD_schedule_pause', status: 'completed' },
+    assert.deepEqual(
+      (await history()).filter(([role]) => role === 'user'),
+      [['user', 'compare the synthetic notes']],
+    );
+    assert.deepEqual(
+      await nod.query(
+        `SELECT u.source,u.agent_id,th.kind,m.text FROM turns u
+         JOIN threads th ON th.id=u.thread_id JOIN messages m ON m.id=u.message_id
+         WHERE m.text='compare the synthetic notes'`,
+      ),
+      [
+        {
+          source: 'user',
+          agent_id: agent.id,
+          kind: 'agent_dm',
+          text: 'compare the synthetic notes',
+        },
+      ],
+    );
+    assert.deepEqual(
+      (await nod.state()).messages.filter((message) => /synthetic notes/.test(message.text)),
+      [],
+    );
+    assert.deepEqual(await nod.api('GET', queue), { queue: [] });
+
+    await send('hold: a long synthetic job');
+    await nod.running('hold: a long synthetic job');
+    await nod.api('POST', queue, { text: 'a waiting synthetic job' });
+    await assert.rejects(
+      () => nod.api('POST', `/api/agents/${agent.id}/new-chat`, {}),
+      /409.*still working/,
+    );
+    await nod.api('POST', `/api/agents/${agent.id}/stop`, {});
+    await nod.release('hold: a long synthetic job');
+    await nod.settle();
+    assert.deepEqual(await nod.api('GET', queue), { queue: [] });
+    assert.deepEqual(
+      await nod.query(
+        "SELECT status,withdrawn FROM turns u JOIN messages m ON m.id=u.message_id WHERE m.text='hold: a long synthetic job'",
+      ),
+      [{ status: 'cancelled', withdrawn: true }],
+    );
+    assert.deepEqual(
+      await nod.query("SELECT 1 FROM messages WHERE text='a waiting synthetic job'"),
+      [],
+    );
+
+    await nod.api('POST', `/api/agents/${agent.id}/new-chat`, {});
+    assert.deepEqual(await history(), []);
+    await send('start fresh with the synthetic plan');
+    await nod.until(async () =>
+      (await history()).some(
+        ([role, text]) => role === 'assistant' && /Answer: start fresh/.test(text),
+      ),
+    );
+    await nod.settle();
+
+    const { channel: room } = await nod.api<{ channel: { id: string } }>(
+      'POST',
+      '/api/agent-channels',
+      { name: 'Synthetic trip', memberAgentIds: [agent.id], leadAgentId: agent.id },
+    );
+    await assert.rejects(
+      () => nod.api('POST', `/api/agent-channels/${room.id}/messages`, { text: 'cvv 123' }),
+      /400/,
+    );
+    await nod.api('POST', `/api/agent-channels/${room.id}/messages`, {
+      text: 'plan the synthetic trip',
+    });
+    await nod.until(
+      async () =>
+        (
+          await nod.api<{ tasks: Array<{ status: string }> }>(
+            'GET',
+            `/api/agent-channels/${room.id}/tasks`,
+          )
+        ).tasks[0]?.status === 'done',
+    );
+    const [task] = (
+      await nod.api<{ tasks: Array<{ resultText: string }> }>(
+        'GET',
+        `/api/agent-channels/${room.id}/tasks`,
+      )
+    ).tasks;
+    assert.match(task!.resultText, /^Answer: plan the synthetic trip/);
+    assert.equal(
+      (
+        await nod.query(
+          "SELECT 1 FROM messages WHERE role='assistant' AND text LIKE 'Answer: plan%'",
+        )
+      ).length,
+      1,
+    );
+
+    const schedule = await nod.api<{ id: string; agentId: string | null }>(
+      'POST',
+      '/api/schedules',
+      {
+        title: 'Synthetic digest',
+        prompt: 'Summarise the synthetic notes',
+        kind: 'recurring',
+        cron: '0 8 * * *',
+        timeZone: 'UTC',
+      },
+    );
+    assert.equal(schedule.agentId, null);
+    const assigned = await nod.api<{ agentId: string | null; revision: number }>(
+      'PUT',
+      `/api/schedules/${schedule.id}/agent`,
+      { agentId: agent.id },
+    );
+    assert.equal(assigned.agentId, agent.id);
+    await nod.api('POST', `/api/schedules/${schedule.id}/run`, {
+      requestId: crypto.randomUUID(),
+      expectedRevision: assigned.revision,
+    });
+    await nod.until(async () =>
+      (await history()).some(
+        ([role, text]) => role === 'assistant' && /Summarise the synthetic notes/.test(text),
+      ),
+    );
+    await nod.settle();
+    assert.deepEqual(
+      await nod.query(
+        `SELECT u.source,u.status,th.kind,u.agent_id FROM turns u JOIN threads th ON th.id=u.thread_id
+         WHERE u.source='schedule'`,
+      ),
+      [{ source: 'schedule', status: 'succeeded', kind: 'agent_dm', agent_id: agent.id }],
+    );
+    const { runs } = await nod.api<{
+      runs: Array<{ chatAgentId: string | null; messageId: string | null }>;
+    }>('GET', `/api/schedule-runs?scheduleId=${schedule.id}`);
+    assert.equal(runs[0]?.chatAgentId, agent.id);
+    assert.ok(runs[0]?.messageId);
+    const stranger = crypto.randomUUID();
+    await assert.rejects(
+      () => nod.api('PUT', `/api/schedules/${schedule.id}/agent`, { agentId: stranger }),
+      /404/,
+    );
+    await nod.api('DELETE', `/api/schedules/${schedule.id}`);
+
+    const { items } = await nod.api<{ items: Array<{ kind: string }> }>('GET', '/api/attention');
+    assert.deepEqual(items, []);
+    await nod.settle();
+    assert.deepEqual((await nod.violations()).sort(), [
+      'no answer to "hold: a long synthetic job"',
+      'no answer to "plan the synthetic trip"',
     ]);
-    assert.deepEqual(await nod.violations(), []);
   },
 );

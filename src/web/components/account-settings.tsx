@@ -23,21 +23,16 @@ import {
 import { DataSharing } from './data-sharing';
 import { LocalFilesSettings } from './local-files-settings';
 import { ComputerUseSettings } from './computer-use-settings';
+import { PhoneCallSettings } from './phone-call-settings';
 import {
   AppBehaviorSettings,
-  BillingSettings,
   ChannelSettings,
-  DockSettings,
-  InviteSettings,
-  IslandSettings,
-  KeyboardSettings,
-  LimitsSettings,
-  MobileSettings,
-  ProfileSettings,
-  UpdateSettings,
   ChatPreferences,
-} from './preview-settings';
+  UpdateSettings,
+} from './settings-sections';
 import { ModelSettings } from './models';
+import { ApprovalSettings } from './approval-settings';
+import { KeyboardSettings } from './keyboard-settings';
 import { VoiceSettings } from './voice-settings';
 import { Memory, type MemoryNavigationState } from '../pages/memory';
 import { AppearancePreferences, GeneralPreferences, QuietHours } from './settings-preferences';
@@ -52,6 +47,7 @@ import {
 import { guardNavigation } from '../lib/navigation';
 import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
 import { errorMessage } from '../lib/api';
+import { usePageData } from '../hooks/use-page-data';
 
 export const settingsSections = [
   {
@@ -60,8 +56,8 @@ export const settingsSections = [
     path: '/settings',
     icon: 'gear',
     group: '',
-    description: 'Choose how chats work and what Nod shares.',
-    preview: false,
+    description: 'Choose how chats work and what Mates shares.',
+    desktop: false,
   },
   {
     id: 'appearance',
@@ -69,8 +65,8 @@ export const settingsSections = [
     path: '/settings/appearance',
     icon: 'palette',
     group: '',
-    description: 'Choose the theme and text size.',
-    preview: false,
+    description: 'Choose the theme, colors, language and fonts.',
+    desktop: false,
   },
   {
     id: 'notifications',
@@ -78,8 +74,8 @@ export const settingsSections = [
     path: '/settings/notifications',
     icon: 'bell',
     group: '',
-    description: 'Choose how Nod alerts you.',
-    preview: false,
+    description: 'Choose how Mates alerts you.',
+    desktop: false,
   },
   {
     id: 'voice',
@@ -88,7 +84,7 @@ export const settingsSections = [
     icon: 'mic',
     group: '',
     description: 'Choose how dictation and spoken replies work.',
-    preview: false,
+    desktop: false,
   },
   {
     id: 'keyboard',
@@ -96,89 +92,62 @@ export const settingsSections = [
     path: '/settings/keyboard',
     icon: 'kbd',
     group: '',
-    description: 'Change the keyboard shortcuts on this device.',
-    preview: true,
+    description: 'Shortcuts that work in Mates.',
+    desktop: false,
   },
   {
     id: 'models',
     label: 'Models',
     path: '/settings/models',
     icon: 'chip',
-    group: 'Nod',
-    description: 'Choose the models Nod uses.',
-    preview: false,
+    group: 'Mates',
+    description: 'Choose the models Mates uses.',
+    desktop: false,
   },
   {
     id: 'limits',
     label: 'Limits & rules',
     path: '/settings/limits',
-    icon: 'coins',
-    group: 'Nod',
-    description: 'Choose how much Nod can spend and do without asking.',
-    preview: true,
+    icon: 'shield',
+    group: 'Mates',
+    description: 'Choose how much Mates can spend and do without asking.',
+    desktop: false,
   },
   {
     id: 'memory',
     label: 'Memory',
     path: '/settings/memory',
     icon: 'mem',
-    group: 'Nod',
-    description: 'What Nod remembers about you, and the skills it learned.',
-    preview: false,
+    group: 'Mates',
+    description: 'What Mates remembers about you, and the skills it learned.',
+    desktop: false,
   },
   {
     id: 'channels',
     label: 'Telegram & WhatsApp',
     path: '/settings/channels',
     icon: 'send',
-    group: 'Nod',
-    description: 'Talk to Nod from your phone. Both add to the same conversation as the app.',
-    preview: true,
+    group: 'Mates',
+    description: 'Talk to Mates from your phone. Both add to the same conversation as the app.',
+    desktop: false,
+  },
+  {
+    id: 'phone',
+    label: 'Phone calls',
+    path: '/settings/phone-calls',
+    icon: 'phone',
+    group: 'Mates',
+    description: 'Let callers reach an agent through your AgentPhone number.',
+    desktop: false,
   },
   {
     id: 'privacy',
     label: 'Privacy & data',
     path: '/settings/privacy',
     icon: 'privacy',
-    group: 'Nod',
-    description: 'Choose what Nod shares and what it can open on this computer.',
-    preview: false,
-  },
-  {
-    id: 'profile',
-    label: 'Profile',
-    path: '/settings/profile',
-    icon: 'user',
-    group: 'Account',
-    description: 'Manage how you appear in Nod.',
-    preview: true,
-  },
-  {
-    id: 'billing',
-    label: 'Billing',
-    path: '/settings/billing',
-    icon: 'card',
-    group: 'Account',
-    description: 'Each server has its own plan. Stripe handles the payment.',
-    preview: true,
-  },
-  {
-    id: 'invite',
-    label: 'Invite friends',
-    path: '/settings/invite',
-    icon: 'gift',
-    group: 'Account',
-    description: 'Your invite link, your credit and the friends who joined.',
-    preview: true,
-  },
-  {
-    id: 'mobile',
-    label: 'Mobile Connect',
-    path: '/settings/mobile',
-    icon: 'phone',
-    group: 'Account',
-    description: 'Sign in securely on your phone.',
-    preview: true,
+    group: 'Mates',
+    description: 'Choose what Mates shares and what it can open on this computer.',
+    desktop: false,
   },
   {
     id: 'behavior',
@@ -186,35 +155,17 @@ export const settingsSections = [
     path: '/settings/app-behavior',
     icon: 'power',
     group: 'This computer',
-    description: 'Choose how Nod starts and runs on this computer.',
-    preview: true,
-  },
-  {
-    id: 'island',
-    label: 'Dynamic Island',
-    path: '/settings/dynamic-island',
-    icon: 'paneltop',
-    group: 'This computer',
-    description: 'Choose when the island shows and how large it is.',
-    preview: true,
-  },
-  {
-    id: 'dock',
-    label: 'Agent dock',
-    path: '/settings/agent-dock',
-    icon: 'panel',
-    group: 'This computer',
-    description: 'Choose where the dock shows and which agents are on it.',
-    preview: true,
+    description: 'Choose how Mates starts and runs on this computer.',
+    desktop: true,
   },
   {
     id: 'computer',
-    label: 'Computer use',
+    label: 'Computer Use',
     path: '/settings/computer-use',
     icon: 'cursor',
     group: 'This computer',
-    description: 'Let Nod use apps on this computer.',
-    preview: false,
+    description: 'Let Mates use apps on this computer.',
+    desktop: false,
   },
   {
     id: 'updates',
@@ -222,8 +173,8 @@ export const settingsSections = [
     path: '/settings/updates',
     icon: 'update',
     group: 'This computer',
-    description: 'Keep Nod current on this computer.',
-    preview: true,
+    description: 'Keep Mates current on this computer.',
+    desktop: true,
   },
 ] as const satisfies readonly {
   id: string;
@@ -232,10 +183,14 @@ export const settingsSections = [
   icon: LineIconName;
   group: string;
   description: string;
-  preview: boolean;
+  desktop: boolean;
 }[];
 
 type SectionId = (typeof settingsSections)[number]['id'];
+
+const visibleSections = settingsSections.filter(
+  (section) => !section.desktop || desktopSettingsAvailable(),
+);
 
 export function isSettingsPage(path: string) {
   return settingsSections.some((section) => section.path === path);
@@ -265,8 +220,12 @@ export function AccountSettings({
   const native = useDesktopSettings(desktop && open);
   const { drafts, register } = useSettingsDrafts();
   const selected =
-    settingsSections.find((section) => section.label === initialTab) ?? settingsSections[0];
+    visibleSections.find((section) => section.label === initialTab) ?? visibleSections[0];
   const [section, setSection] = useState<string>(selected.id);
+  const phone = usePageData<{ available: boolean }>('/api/agentphone/settings');
+  const navSections = visibleSections.filter(
+    (entry) => entry.id !== 'phone' || phone.data?.available || section === 'phone',
+  );
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState(false);
@@ -313,7 +272,7 @@ export function AccountSettings({
       runExit(action);
       return true;
     },
-    [runExit],
+    [runExit, setReview],
   );
   useEffect(() => {
     active.current = true;
@@ -398,7 +357,7 @@ export function AccountSettings({
     const key = `${openRequest}:${section}`;
     if (recorded.current === key) return;
     recorded.current = key;
-    if (settingsSections.find((entry) => entry.id === section)?.preview) return;
+    if (settingsSections.find((entry) => entry.id === section)?.desktop) return;
     captureAnalytics('settings_viewed', {
       tab: section as AnalyticsProperties<'settings_viewed'>['tab'],
     });
@@ -455,6 +414,7 @@ export function AccountSettings({
     });
   const category = (key: SectionId, body: ReactNode, className?: string) => {
     const meta = settingsSections.find((entry) => entry.id === key)!;
+    if (meta.desktop && !desktop) return null;
     return (
       <section
         className={className ? `settings-category ${className}` : 'settings-category'}
@@ -487,9 +447,9 @@ export function AccountSettings({
                 </h1>
               </header>
               <nav aria-label="Settings categories">
-                {settingsSections.map(({ id: key, label, icon, group }, index) => (
+                {navSections.map(({ id: key, label, icon, group }, index) => (
                   <div key={key} className="settings-nav-entry">
-                    {group && settingsSections[index - 1]?.group !== group && (
+                    {group && navSections[index - 1]?.group !== group && (
                       <h3 className="settings-nav-group">{group}</h3>
                     )}
                     <button
@@ -539,8 +499,6 @@ export function AccountSettings({
                     <>
                       <ChatPreferences />
                       <GeneralPreferences
-                        native={native}
-                        desktop={desktop}
                         onReplayOnboarding={
                           onReplayOnboarding && (() => requestExit(onReplayOnboarding))
                         }
@@ -580,7 +538,7 @@ export function AccountSettings({
                         </div>
                       )}
                       <div className="settings-group">
-                        <h3 className="settings-group-title">Nod</h3>
+                        <h3 className="settings-group-title">Mates</h3>
                         <QuietHours />
                       </div>
                     </>,
@@ -590,6 +548,7 @@ export function AccountSettings({
                   {category(
                     'memory',
                     <Memory
+                      listOnly
                       onDone={() => requestExit(() => onOpenChange(false))}
                       onOpenSource={source}
                       initialView={
@@ -611,7 +570,7 @@ export function AccountSettings({
                       <section className="account-region">
                         <SettingRow
                           title="Share usage data"
-                          hint="Share how you use Nod, including your onboarding answers and your email if you gave it, without your messages or screen recordings."
+                          hint="Share how you use Mates, including your onboarding answers and your email if you gave it, without your messages or screen recordings."
                         >
                           <Switch
                             checked={account.usageData}
@@ -678,17 +637,12 @@ export function AccountSettings({
                     </>,
                   )}
                   {category('keyboard', <KeyboardSettings />)}
-                  {category('limits', <LimitsSettings />)}
+                  {category('limits', <ApprovalSettings />)}
                   {category('channels', <ChannelSettings />)}
-                  {category('profile', <ProfileSettings email={account.user.email ?? undefined} />)}
-                  {category('billing', <BillingSettings />)}
-                  {category('invite', <InviteSettings />)}
-                  {category('mobile', <MobileSettings />)}
-                  {category('behavior', <AppBehaviorSettings />)}
-                  {category('island', <IslandSettings />)}
-                  {category('dock', <DockSettings />)}
+                  {category('phone', <PhoneCallSettings />)}
+                  {category('behavior', <AppBehaviorSettings native={native} />)}
                   {category('computer', <ComputerUseSettings />)}
-                  {category('updates', <UpdateSettings />)}
+                  {category('updates', <UpdateSettings native={native} />)}
                 </div>
               </div>
               {(changes.length > 0 || error) && (

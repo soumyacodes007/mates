@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { isMessageReaction, reactionEmoji } from '../shared/emoji.ts';
 import type { AgentReactionResult, MessageReaction } from '../shared/contracts.ts';
 import { transaction } from './transaction.ts';
-import { lockThread } from './thread.ts';
+import { lockOpenThread } from './thread.ts';
 
 export interface AgentReactionInput {
   threadId: string;
@@ -29,16 +29,14 @@ export function createAgentReactionService(dependencies: {
     let removed: string | null = null;
     let result = await transaction(async (client): Promise<AgentReactionResult> => {
       let result: AgentReactionResult;
-      const thread = await lockThread(client, dependencies.ownerId);
+      const thread = await lockOpenThread(client, input.threadId, dependencies.ownerId);
       input.signal?.throwIfAborted();
-      const current =
-        thread.id === input.threadId
-          ? await client.query(
-              `SELECT u.channel,u.source FROM turns u
-               WHERE u.id=$1 AND u.owner_id=$2 AND u.thread_id=$3 AND u.status='running' FOR NO KEY UPDATE`,
-              [input.turnId, dependencies.ownerId, thread.id],
-            )
-          : { rowCount: 0, rows: [] };
+      if (!thread) throw new Error('This turn is no longer active.');
+      const current = await client.query(
+        `SELECT u.channel,u.source FROM turns u
+         WHERE u.id=$1 AND u.owner_id=$2 AND u.thread_id=$3 AND u.status='running' FOR NO KEY UPDATE`,
+        [input.turnId, dependencies.ownerId, thread.id],
+      );
       if (!current.rowCount) throw new Error('This turn is no longer active.');
       input.signal?.throwIfAborted();
       const turn = current.rows[0];

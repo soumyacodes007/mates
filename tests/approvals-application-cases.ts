@@ -135,6 +135,7 @@ export const approvalCases = inParts(
     const runtimeRoot = await mkdtemp(join(tmpdir(), 'nod-test-runtime-'));
     t.after(() => rm(runtimeRoot, { recursive: true, force: true }));
     process.env.NOD_DATA_ROOT = runtimeRoot;
+    process.env.MATES_ZERO_LLM_APPROVALS = 'false';
     const localHome = await realpath(await mkdtemp(join(tmpdir(), 'nod-test-home-')));
     t.after(() => rm(localHome, { recursive: true, force: true }));
     const { createApplication } = await import('../src/server/composition.ts');
@@ -1350,7 +1351,7 @@ export const approvalCases = inParts(
           assert.equal(models.view().light?.modelId, 'gpt-6-luna');
           assert.ok(
             fallbackChecks.some((input) =>
-              JSON.stringify(input).includes('work Nod starts on its own'),
+              JSON.stringify(input).includes('work Mates starts on its own'),
             ),
           );
           assert.equal((await models.resolve()).definition.choice.id, 'gpt-6.1-sol');
@@ -7341,7 +7342,7 @@ export const approvalCases = inParts(
                   assert.equal(readCount(), reads + (background ? 0 : 1));
                   assert.equal(writeCount(), writes + (background ? 0 : 1));
                   if (background)
-                    assert.match(JSON.stringify(saved), /Nod did not read this source/);
+                    assert.match(JSON.stringify(saved), /Mates did not read this source/);
                 } finally {
                   calendarReadReview = undefined;
                   connectionWait = undefined;

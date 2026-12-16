@@ -24,9 +24,18 @@ export function classifyVerificationReply(text: string): VerificationReply {
 }
 
 export function securityCodeIn(text: string) {
-  const bare = /^\s*(\d{3,4})\s*[.!]?\s*$/.exec(text)?.[1];
+  const bare = /^(\d{3,4})\s*[.!]?$/.exec(text.trim())?.[1];
   const labeled = [
     ...text.matchAll(/\b(?:security\s+code|cvv|cvc)(?:\s+is)?(?:\s*[:=]\s*|\s+)(\d{3,4})(?!\d)/gi),
   ].map((match) => match[1]);
   return bare ?? (labeled.length === 1 ? labeled[0] : undefined);
+}
+
+export function codeForAgents(text: string) {
+  const reply = classifyVerificationReply(text);
+  return (
+    reply.kind === 'code' ||
+    Boolean(securityCodeIn(text)) ||
+    (reply.kind === 'wrapped' && /\b(code|otp|pin|passcode|2fa)\b/i.test(text))
+  );
 }

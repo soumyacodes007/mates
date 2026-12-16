@@ -6,6 +6,7 @@ import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { pageDataCache } from '../lib/page-data-cache';
 import { scheduleExpression, scheduleLabel, scheduleRunAt } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
+import { botImage, useAgents } from '../lib/agents';
 
 type Frequency = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'once';
 
@@ -30,6 +31,10 @@ export function NewRoutine({
   style?: CSSProperties;
   onClose(): void;
 }) {
+  const { agents } = useAgents();
+  const main = agents.find((agent) => agent.isDefault);
+  const [agentId, setAgentId] = useState('');
+  const chosen = agents.find((agent) => agent.id === agentId) ?? main;
   const dateFormat = useDateFormat();
   const titleId = useId();
   const root = useRef<HTMLFormElement>(null);
@@ -89,7 +94,12 @@ export function NewRoutine({
         setError('');
         let body;
         try {
-          body = { title: title.trim(), prompt: prompt.trim(), ...timing() };
+          body = {
+            title: title.trim(),
+            prompt: prompt.trim(),
+            ...timing(),
+            ...(chosen && main && chosen.id !== main.id ? { agentId: chosen.id } : {}),
+          };
         } catch (cause) {
           setError(errorMessage(cause));
           return;
@@ -100,7 +110,10 @@ export function NewRoutine({
             await pageDataCache.refresh(schedulesPath, true);
             onClose();
           })
-          .catch((cause) => setError(`Could not create the routine. ${errorMessage(cause)}`))
+          .catch((cause) => {
+            void pageDataCache.refresh(schedulesPath, true);
+            setError(`Could not create the routine. ${errorMessage(cause)}`);
+          })
           .finally(() => setBusy(false));
       }}
     >
@@ -151,26 +164,39 @@ export function NewRoutine({
           {summary && <output>{summary}</output>}
         </div>
       </div>
-      <div className="new-routine-field">
+      <label className="new-routine-field">
         <span>Agent</span>
-        <output className="new-routine-fixed">
-          <img src="/bots/orbkin-18.png" alt="" width={18} height={18} />
-          Nod
-        </output>
-      </div>
+        <span className="new-routine-fixed new-routine-select">
+          <img src={botImage(chosen?.avatar.species, 18)} alt="" width={18} height={18} />
+          <span>{chosen?.name ?? 'Mates'}</span>
+          <LineIcon name="chev" size={14} />
+          <select
+            aria-label="Agent"
+            value={chosen?.id ?? ''}
+            disabled={busy || agents.length < 2}
+            onChange={(event) => setAgentId(event.target.value)}
+          >
+            {agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
+        </span>
+      </label>
       <label className="new-routine-field">
         <span>Instruction</span>
         <textarea
           value={prompt}
           required
           disabled={busy}
-          placeholder="Describe what Nod should do."
+          placeholder="Describe what this agent should do."
           onChange={(event) => setPrompt(event.target.value)}
         />
       </label>
       <div className="new-routine-field">
         <span>Send answers to</span>
-        <output className="new-routine-fixed">This chat</output>
+        <output className="new-routine-fixed">{chosen?.name ?? 'Mates'} chat</output>
       </div>
       {error && (
         <p className="new-routine-error" role="alert">

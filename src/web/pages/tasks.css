@@ -131,9 +131,24 @@
   cursor: pointer;
 }
 .schedule-row-model {
+  display: flex;
   min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 14px;
 }
-.schedule-row-model .model-picker-trigger {
+.schedule-row-model > img {
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+.schedule-row-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.schedule-row-choices .model-picker-trigger {
   max-width: 100%;
   color: var(--text-secondary);
 }

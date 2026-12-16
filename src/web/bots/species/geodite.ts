@@ -1,4 +1,10 @@
-import type { BotAction, BotSpecies, MaterialRamp, MonsterPose, PartTransform } from '../engine/types.ts';
+import type {
+  BotAction,
+  BotSpecies,
+  MaterialRamp,
+  MonsterPose,
+  PartTransform,
+} from '../engine/types.ts';
 import { computeBaseMotion } from '../engine/pose-helpers.ts';
 import { FLAG_EMISSIVE, VoxelVolumeBuilder } from '../engine/voxel-builder.ts';
 
@@ -57,7 +63,11 @@ function buildStoneBody() {
   b.fillFn((x, y, z) => {
     if (z < 1 || z > 16) return null;
     const u = (z - 1) / 15;
-    const hex = Math.max(Math.abs(x) * 0.95, Math.abs(y) * 0.95, (Math.abs(x) + Math.abs(y)) * 0.68);
+    const hex = Math.max(
+      Math.abs(x) * 0.95,
+      Math.abs(y) * 0.95,
+      (Math.abs(x) + Math.abs(y)) * 0.68,
+    );
     const rad = 8.4 + Math.sin(u * Math.PI) * 1.4 - u * 0.6;
     if (hex <= rad) {
       if (z >= 14 && hex >= rad - 1.6) return { mat: MAT_MOSS };

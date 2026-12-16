@@ -96,13 +96,13 @@
   background: var(--switch-thumb);
   transition: transform 160ms ease;
 }
-.switch:not([aria-checked='true']) > span {
+.switch:not([aria-checked='true'], [data-checked='true']) > span {
   background: var(--switch-off-thumb);
 }
-.switch[aria-checked='true'] {
+.switch:is([aria-checked='true'], [data-checked='true']) {
   background: var(--accent);
 }
-.switch[aria-checked='true'] > span {
+.switch:is([aria-checked='true'], [data-checked='true']) > span {
   transform: translateX(16px);
 }
 .switch:disabled {

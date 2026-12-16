@@ -50,15 +50,15 @@ export function LocalFilesSettings() {
     <section className="account-region">
       <SettingRow
         title="Local file access"
-        hint="Let Nod work with files in your home folder and external drives in work you start. You can also turn this on or off in chat."
+        hint="Let Mates work with files in your home folder and external drives in work you start. You can also turn this on or off in chat."
         extra={
           <>
             {!!data.paths.length && (
               <KeepOutList
                 title="Kept out of local files"
-                hint="Nod never opens or changes anything in these folders. Tell Nod to add one; only you can remove it here."
+                hint="Mates never opens or changes anything in these folders. Tell Mates to add one; only you can remove it here."
                 items={data.paths}
-                removeLabel={(folder) => `Let Nod into ${folder} again`}
+                removeLabel={(folder) => `Let Mates into ${folder} again`}
                 disabled={busy}
                 mono
                 onRemove={(folder) => void letIn(folder)}

@@ -84,7 +84,7 @@ test('source analytics version uses explicit values or a clean checkout revision
   const runGit = (args: string[]) =>
     promisify(execFile)('git', ['-C', root, ...args], { timeout: 5000 });
   await runGit(['init', '--quiet']);
-  await runGit(['config', 'user.name', 'Nod test']);
+  await runGit(['config', 'user.name', 'Mates test']);
   await runGit(['config', 'user.email', 'nod@example.test']);
   const file = join(root, 'sample.txt');
   await writeFile(file, 'original');
@@ -529,7 +529,10 @@ test('onboarding answers and updates email update one profile only while usage s
     assert.equal(profiles[1]?.unset, undefined);
     assert.equal(profiles[1]?.properties.email, 'owner@example.test');
     assert.equal(profiles[1]?.properties.nod_updates_email_consent, true);
-    assert.equal(profiles[1]?.properties.nod_updates_email_consent_version, 2);
+    assert.equal(
+      profiles[1]?.properties.nod_updates_email_consent_version,
+      updatesEmailConsent.version,
+    );
     assert.equal(profiles[1]?.properties.nod_updates_email_consent_text, updatesEmailConsent.text);
     assert.equal(
       profiles[1]?.properties.nod_updates_email_consent_privacy_url,

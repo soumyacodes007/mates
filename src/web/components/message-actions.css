@@ -1,6 +1,6 @@
 .chat-page .message .message-row > .message-bubble {
   --message-action-space: calc(3 * var(--chat-action-size) + 2 * var(--chat-action-gap) + 8px);
-  max-width: min(calc(100% - var(--message-action-space)), 720px);
+  max-width: min(80%, 720px);
 }
 
 .chat-page .message .message-bubble > .message-body {
@@ -255,4 +255,76 @@
     animation: none;
     transition: none;
   }
+}
+
+.chat-page .message-footed .message-row > .message-bubble {
+  display: grid;
+  grid-template-columns: repeat(3, 24px) minmax(0, auto);
+  justify-content: start;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-page .message-footed .message-bubble > :is(.message-body, .message-attachments) {
+  grid-column: 1 / -1;
+}
+
+.chat-page .message-footed .message-bubble > .message-actions {
+  display: contents;
+}
+
+.chat-page .message-footed .message-bubble .message-trigger {
+  color: var(--nav-muted);
+  position: static;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-page .message-footed .message-react-trigger {
+  order: 1;
+  margin-left: 4px;
+}
+
+.chat-page .message-footed .message-reply-trigger {
+  order: 2;
+}
+
+.chat-page .message-footed .message-menu-trigger {
+  order: 3;
+}
+
+.chat-page .message-footed .message-copy-trigger {
+  display: none;
+}
+
+.chat-page .message-footed .message-bubble > :is(.message-steps, .reaction-pin) {
+  order: 4;
+}
+
+.chat-page .message-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 0 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.chat-page button.message-steps {
+  cursor: pointer;
+}
+
+.chat-page button.message-steps:hover {
+  color: var(--foreground);
 }

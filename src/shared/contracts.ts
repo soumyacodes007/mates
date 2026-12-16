@@ -41,6 +41,9 @@ export interface Message {
   approval?: MessageApproval;
   cardAnswer?: true;
   work?: { kind: 'task' | 'schedule'; id: string; title: string; turnId?: string };
+  senderKind?: 'owner' | 'agent' | 'system' | 'schedule';
+  senderAgentId?: string | null;
+  channelTaskId?: string | null;
 }
 export type ApprovalState = 'pending' | 'working' | 'done' | 'declined' | 'expired' | 'uncertain';
 export interface MessageApproval {
@@ -78,6 +81,7 @@ export interface Turn {
   createdAt: string;
   finishedAt?: string | null;
   error?: string | null;
+  steps?: number;
 }
 export interface Activity {
   turnId: string;
@@ -290,6 +294,11 @@ export interface MessageHistoryPage {
   messages: Message[];
   hasMore: boolean;
 }
+export interface FileSearchHit extends Artifact {
+  messageId: string;
+  agentId: string | null;
+  createdAt: string;
+}
 export interface CurrentBrowser {
   browserId: string;
   title: string;
@@ -368,6 +377,7 @@ export interface Schedule {
   baselineObservation: ScheduleObservation | null;
   watch: string[] | null;
   model: ModelSelection | null;
+  agentId: string | null;
   monthlyUsd: number | null;
 }
 export type ScheduleObservation = {
@@ -390,6 +400,7 @@ export interface ScheduleRun {
   messagePreview: string | null;
   messageText: string | null;
   attachmentMessageId: string | null;
+  chatAgentId: string | null;
   costUsd?: number | null;
 }
 export interface ScheduleHistory {

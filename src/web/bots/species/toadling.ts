@@ -1,4 +1,10 @@
-import type { BotAction, BotSpecies, MaterialRamp, MonsterPose, PartTransform } from '../engine/types.ts';
+import type {
+  BotAction,
+  BotSpecies,
+  MaterialRamp,
+  MonsterPose,
+  PartTransform,
+} from '../engine/types.ts';
 import { computeBaseMotion } from '../engine/pose-helpers.ts';
 import { FLAG_EMISSIVE, VoxelVolumeBuilder, hash3 } from '../engine/voxel-builder.ts';
 
@@ -200,9 +206,7 @@ function buildPose(
   const capPitch =
     action === 'sleeping' ? 0.16 : action === 'coding' ? 0.06 : -0.08 + Math.sin(time * 2.4) * 0.02;
   const capRoll =
-    action === 'thinking'
-      ? 0.24 + Math.sin(time * 1.8) * 0.06
-      : 0.08 + Math.sin(time * 1.8) * 0.03;
+    action === 'thinking' ? 0.24 + Math.sin(time * 1.8) * 0.06 : 0.08 + Math.sin(time * 1.8) * 0.03;
 
   const partTransforms: PartTransform[] = [
     { partKey: 'leftFoot', x: -3.9, y: m.leftFootY, z: m.leftFootZ, yaw: 0.2 },

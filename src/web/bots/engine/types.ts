@@ -12,15 +12,7 @@ export type BotAction =
   | 'signature';
 
 export type FaceExpression =
-  | 'happy'
-  | 'blink'
-  | 'wide'
-  | 'squint'
-  | 'joy'
-  | 'talk'
-  | 'dizzy'
-  | 'sleep'
-  | 'poke';
+  'happy' | 'blink' | 'wide' | 'squint' | 'joy' | 'talk' | 'dizzy' | 'sleep' | 'poke';
 
 export interface MaterialRamp {
   id: number;

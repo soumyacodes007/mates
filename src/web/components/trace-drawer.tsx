@@ -89,6 +89,8 @@ const views: { value: View; label: string }[] = [
 const minimumWidth = 360;
 
 const time = (value: string) => new Date(value).getTime();
+const inputOf = (call: TraceCall) =>
+  call.usage.inputTokens + call.usage.cacheReadTokens + call.usage.cacheWriteTokens;
 const seconds = (ms: number) =>
   ms >= 60_000
     ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
@@ -319,8 +321,8 @@ function Timeline({
                 {callLabel(call)} · {call.model}
               </span>
               <span className="trace-call-meta">
-                {seconds(time(call.endedAt) - time(call.startedAt))} ·{' '}
-                {tokens(call.usage.inputTokens)} in · {tokens(call.usage.outputTokens)} out
+                {seconds(time(call.endedAt) - time(call.startedAt))} · {tokens(inputOf(call))} in ·{' '}
+                {tokens(call.usage.outputTokens)} out
                 {call.usage.costUsd !== null && ` · $${call.usage.costUsd.toFixed(4)}`}
                 {call.error && ` · ${call.error}`}
               </span>
@@ -483,13 +485,17 @@ export function TraceDrawer({
     return () => window.removeEventListener('nod:open-trace', open);
   }, [recent]);
   const shown = trace && trace.turn.id === current ? trace : undefined;
+  const listed =
+    shown && !recent.some((item) => item.id === shown.turn.id)
+      ? [{ ...shown.turn, startedAt: shown.turn.startedAt ?? shown.turn.createdAt }, ...recent]
+      : recent;
   const selected =
     shown?.calls.find((call) => call.id === selectedId) ??
     shown?.calls.find((call) => call.source === 'agent' && !call.parentRunId) ??
     shown?.calls[0];
   const totals = shown?.calls.reduce(
     (sum, call) => ({
-      input: sum.input + call.usage.inputTokens,
+      input: sum.input + inputOf(call),
       cached: sum.cached + call.usage.cacheReadTokens,
       output: sum.output + call.usage.outputTokens,
       cost: sum.cost + (call.usage.costUsd ?? 0),
@@ -602,7 +608,9 @@ export function TraceDrawer({
     <aside
       ref={root}
       className={`artifact-drawer trace-drawer${expanded ? ' is-expanded' : ''}`}
-      style={expanded ? undefined : { width, ['--artifact-width' as string]: `${width}px` }}
+      style={
+        expanded ? undefined : { width: width + 1, ['--artifact-width' as string]: `${width}px` }
+      }
       aria-label="Turn trace"
     >
       <div
@@ -667,7 +675,7 @@ export function TraceDrawer({
               }}
             >
               <option value="">Latest turn{recent[0] ? ` · ${recent[0].status}` : ''}</option>
-              {recent.map((turn) => (
+              {listed.map((turn) => (
                 <option key={turn.id} value={turn.id}>
                   {turn.prompt.replace(/\s+/g, ' ').slice(0, 48)} · {started(turn.startedAt)}
                   {turn.status === 'completed' ? '' : ` · ${turn.status}`}

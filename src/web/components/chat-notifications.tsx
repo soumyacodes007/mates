@@ -28,8 +28,8 @@ function DesktopNotificationPrompt({ ownerId, messageId }: { ownerId: string; me
     <aside className="notification-choice" aria-label="Notifications">
       <LineIcon name="bell" size={20} />
       <div className="notification-choice-copy">
-        <strong>Get notified by Nod</strong>
-        <p>Let Nod tell you when a reply is ready while you’re away.</p>
+        <strong>Get notified by Mates</strong>
+        <p>Let Mates tell you when a reply is ready while you’re away.</p>
       </div>
       <div className="notification-choice-actions">
         <Button size="sm" variant="ghost" disabled={native.busy} onClick={dismiss}>

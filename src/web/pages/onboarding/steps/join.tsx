@@ -80,11 +80,10 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
           <Bubble>
             {canSubscribe ? (
               <>
-                <strong>Stay up to date.</strong> Leave your email for updates about Nod and other
-                n8n products.
+                <strong>Stay up to date.</strong> Leave your email for updates about Mates.
               </>
             ) : (
-              <>Join the Nod community on Discord or the forum.</>
+              <>Join the Mates community on GitHub.</>
             )}
           </Bubble>,
           <Bubble>
@@ -162,30 +161,20 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
       )}
       {canSubscribe && (
         <p className="ob-join-consent-note">
-          Unsubscribe via the link in every email. Unlink your email from usage data at
-          privacy@n8n.io.
+          Unsubscribe via the link in every email. To unlink your email from usage data, reply to
+          any Mates update email.
         </p>
       )}
       <div className="ob-join-community" data-analytics-public>
         <div className="ob-join-links">
           <a
-            href={communityLinks.discord}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => captureAnalytics('onboarding_community_opened', { channel: 'discord' })}
-          >
-            <ServiceLogo slug="discord" logoUrl="/logos/discord.svg" size={18} />
-            <span>Chat with the Nod team and community on Discord</span>
-            <ArrowUpRight size={16} aria-hidden="true" />
-          </a>
-          <a
-            href={communityLinks.forum}
+            href={communityLinks.discussions}
             target="_blank"
             rel="noreferrer"
             onClick={() => captureAnalytics('onboarding_community_opened', { channel: 'forum' })}
           >
-            <ServiceLogo slug="n8n" logoUrl="/logos/n8n.svg" size={18} />
-            <span>Share ideas and help shape Nod on the forum</span>
+            <ServiceLogo slug="github" logoUrl="/logos/github.svg" size={18} />
+            <span>Ask questions and share ideas in GitHub Discussions</span>
             <ArrowUpRight size={16} aria-hidden="true" />
           </a>
         </div>

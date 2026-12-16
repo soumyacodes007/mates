@@ -350,6 +350,12 @@ export function createProactivity(options: {
       if (!issue) return reply.code(404).send({ error: 'This prepared work is unavailable.' });
       return issue;
     });
+    app.post<{ Params: { id: string } }>('/api/prepared/:id/control', async (request) =>
+      control({
+        ...z.record(z.string(), z.unknown()).parse(request.body ?? {}),
+        id: request.params.id,
+      }),
+    );
   }
 
   async function ownerStarted(client: PoolClient, turn: TurnRef) {
@@ -1610,7 +1616,8 @@ export function createProactivity(options: {
           ],
         )
       ).rows[0];
-      if (!row) throw new Error('This prepared work is unavailable.');
+      if (!row)
+        throw Object.assign(new Error('This prepared work is unavailable.'), { statusCode: 404 });
       if (
         previous.state !== row.state ||
         previous.feedback !== row.feedback ||

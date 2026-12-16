@@ -16,22 +16,32 @@ import { PauseSwitch, ScheduleEditor, useDirectChange } from '../components/plan
 import { Button, Loading, Notice } from '../components/ui';
 import { money } from '../lib/money';
 import { ScheduleCost, ScheduleModel } from '../components/model-choices';
+import { ScheduleAgent } from '../components/schedule-agent';
+import { botImage, openChatMessage, useAgents } from '../lib/agents';
 
 export function ScheduleRow({
   schedule,
   activity,
   onAsk,
   defaultOpen = false,
+  focused = false,
 }: {
   schedule: Schedule;
   activity: Activity[];
   onAsk(text: string): void;
   defaultOpen?: boolean;
+  focused?: boolean;
 }) {
   const dateFormat = useDateFormat();
   const [showRuns, setShowRuns] = useState(defaultOpen);
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(defaultOpen || focused);
   const detailsId = useId();
+  const titleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focused) return;
+    titleRef.current?.scrollIntoView({ block: 'center' });
+    titleRef.current?.focus({ preventScroll: true });
+  }, [focused]);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [runError, setRunError] = useState('');
@@ -184,9 +194,17 @@ export function ScheduleRow({
       : null,
     schedule.timeZone !== dateFormat.timeZone ? schedule.timeZone : null,
   ].filter(Boolean);
+  const { agents } = useAgents();
+  const runner =
+    agents.length > 1
+      ? (agents.find((agent) => agent.id === schedule.agentId) ??
+        agents.find((agent) => agent.isDefault))
+      : undefined;
   const focusQuestion = () =>
-    window.dispatchEvent(
-      new CustomEvent('nod:focus-message', { detail: { messageId: questionMessageId } }),
+    questionMessageId &&
+    openChatMessage(
+      questionMessageId,
+      agents.find((agent) => agent.id === schedule.agentId),
     );
   return (
     <article
@@ -201,6 +219,7 @@ export function ScheduleRow({
         <div className="schedule-row-name">
           <h2>
             <button
+              ref={titleRef}
               type="button"
               className="schedule-row-title"
               aria-expanded={open}
@@ -240,9 +259,14 @@ export function ScheduleRow({
             )}
           </p>
         </div>
-        <div className="schedule-row-model">
-          <ScheduleModel schedule={schedule} />
-        </div>
+        <span className="schedule-row-model">
+          {runner && (
+            <>
+              <img src={botImage(runner.avatar.species, 18)} alt="" width={18} height={18} />
+              {runner.name}
+            </>
+          )}
+        </span>
         <Button
           variant="ghost"
           size="sm"
@@ -287,6 +311,10 @@ export function ScheduleRow({
         <div className="saved-plan-details-content">
           <div className="schedule-row-more">
             <p className="saved-plan-description">{schedule.prompt}</p>
+            <div className="schedule-row-choices">
+              <ScheduleAgent schedule={schedule} />
+              <ScheduleModel schedule={schedule} />
+            </div>
             <ScheduleCost schedule={schedule} />
             {schedule.baselineObservation?.status === 'verified' && (
               <p className="saved-plan-note">
@@ -316,7 +344,7 @@ export function ScheduleRow({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={`Ask Nod about ${schedule.title}`}
+                aria-label={`Ask Mates about ${schedule.title}`}
                 onClick={() =>
                   onAsk(
                     `Help me adjust the schedule ${JSON.stringify(schedule.title)}, ${schedule.kind === 'once' && schedule.runAt ? date(schedule.runAt) : scheduleLabel(schedule.cron ?? '', dateFormat)} (${schedule.timeZone}). Ask me what I want to change.`,
@@ -324,7 +352,7 @@ export function ScheduleRow({
                 }
               >
                 <Sparkles size={16} aria-hidden="true" />
-                Ask Nod
+                Ask Mates
               </Button>
               <DeletePlan id={schedule.id} title={schedule.title} />
             </div>
@@ -376,6 +404,7 @@ function ScheduleRunLine({
 }
 
 function ScheduleRunDetail({ run, id }: { run: ScheduleRun; id: string }) {
+  const { agents } = useAgents();
   const dateFormat = useDateFormat();
   const date = (value: string) => scheduleDate(value, run.timeZone, dateFormat);
   const text = run.messageText ?? run.messagePreview ?? '';
@@ -422,10 +451,10 @@ function ScheduleRunDetail({ run, id }: { run: ScheduleRun; id: string }) {
           size="sm"
           className="schedule-run-files"
           onClick={() =>
-            window.dispatchEvent(
-              new CustomEvent('nod:focus-message', {
-                detail: { messageId: run.attachmentMessageId },
-              }),
+            run.attachmentMessageId &&
+            openChatMessage(
+              run.attachmentMessageId,
+              agents.find((agent) => agent.id === run.chatAgentId),
             )
           }
         >

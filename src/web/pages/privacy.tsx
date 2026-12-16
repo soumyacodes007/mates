@@ -11,7 +11,7 @@ export function Privacy() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'Privacy · Nod';
+    document.title = 'Privacy · Mates';
     return () => {
       document.title = previousTitle;
     };
@@ -43,12 +43,12 @@ export function Privacy() {
   return (
     <main className="privacy-page">
       <header className="privacy-header">
-        <a className="privacy-brand" href="/" aria-label="Nod home">
+        <a className="privacy-brand" href="/" aria-label="Mates home">
           <BrandMark />
-          <span>Nod</span>
+          <span>Mates</span>
         </a>
         <a className="privacy-back" href="/">
-          Back to Nod
+          Back to Mates
         </a>
       </header>
       <article className="privacy-document">

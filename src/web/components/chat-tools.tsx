@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { visit } from 'unist-util-visit';
-import type { Message, Schedule, Task } from '../../shared/contracts';
+import type { FileSearchHit, Message, Schedule, Task } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage, requestAccountVersion } from '../lib/api';
 import { analyticsForCurrentSession } from '../lib/analytics';
@@ -14,7 +14,7 @@ import {
   shortcutLabel,
   sidebarItems,
 } from '../lib/navigation';
-import { formatDateTime, useDateFormat } from '../lib/date-format';
+import { formatDayLabel, formatTime, useDateFormat } from '../lib/date-format';
 import { useArtifactDrawer } from './artifact-context';
 import { ownedArtifactUrl, type ImagePreview } from './attachment-images';
 import { reuseFile } from './file-actions';
@@ -22,6 +22,7 @@ import { Button, Dialog, DialogContent, DialogTitle, SearchField, Skeleton } fro
 import { Search } from './icons';
 import { LineIcon } from './line-icons';
 import { taskLabels } from '../../shared/task-status';
+import { agentPath, botImage, roomPath, useAgents, useRooms } from '../lib/agents';
 
 const markdown = unified().use(remarkParse);
 
@@ -68,10 +69,11 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState<{
     query: string;
-    items: Array<Message & { snippet?: string }>;
+    items: Array<Message & { snippet?: string; agentId?: string | null }>;
+    files: FileSearchHit[];
     error: string;
     loading: boolean;
-  }>({ query: '', items: [], error: '', loading: false });
+  }>({ query: '', items: [], files: [], error: '', loading: false });
   const [attempt, setAttempt] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const list = useRef<HTMLDivElement>(null);
@@ -80,6 +82,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
   const trimmedQuery = query.trim();
   const currentSearch = search.query === trimmedQuery;
   const results = currentSearch ? search.items : [];
+  const fileHits = currentSearch ? search.files : [];
   const error = currentSearch ? search.error : '';
   const loading =
     opened && mode === 'find' && Boolean(trimmedQuery) && (!currentSearch || search.loading);
@@ -129,25 +132,30 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
     const version = ++active.current;
     if (!opened || mode !== 'find') return;
     if (!trimmedQuery) {
-      setSearch({ query: '', items: [], error: '', loading: false });
+      setSearch({ query: '', items: [], files: [], error: '', loading: false });
       return;
     }
     const controller = new AbortController();
-    setSearch({ query: trimmedQuery, items: [], error: '', loading: true });
+    setSearch({ query: trimmedQuery, items: [], files: [], error: '', loading: true });
     const timer = setTimeout(() => {
-      void api<Array<Message & { snippet?: string }>>(
-        `/api/messages/search?q=${encodeURIComponent(trimmedQuery)}`,
-        { signal: controller.signal },
-      )
-        .then((items) => {
+      const q = encodeURIComponent(trimmedQuery);
+      void Promise.all([
+        api<Array<Message & { snippet?: string; agentId?: string | null }>>(
+          `/api/messages/search?q=${q}`,
+          { signal: controller.signal },
+        ),
+        api<FileSearchHit[]>(`/api/files/search?q=${q}`, { signal: controller.signal }),
+      ])
+        .then(([items, files]) => {
           if (!controller.signal.aborted && active.current === version)
-            setSearch({ query: trimmedQuery, items, error: '', loading: false });
+            setSearch({ query: trimmedQuery, items, files, error: '', loading: false });
         })
         .catch((cause) => {
           if (!controller.signal.aborted && active.current === version)
             setSearch({
               query: trimmedQuery,
               items: [],
+              files: [],
               error: errorMessage(cause),
               loading: false,
             });
@@ -196,52 +204,79 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
     .filter((item) => item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     .slice(0, 30);
   const lowerQuery = trimmedQuery.toLocaleLowerCase();
+  const { agents } = useAgents();
+  const { rooms } = useRooms();
   const schedules = usePageData<Schedule[]>('/api/schedules').data;
   const focusMessage = (messageId: string) =>
     window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
+  const ownerOf = (agentId: string | null | undefined) =>
+    agents.find((agent) => (agentId ? agent.id === agentId : agent.isDefault));
+  const openIn = (agentId: string | null | undefined, messageId: string) => {
+    const owner = ownerOf(agentId);
+    if (owner && !owner.isDefault) navigate(agentPath(owner));
+    else focusMessage(messageId);
+  };
+  const matchingFiles = [
+    ...fileHits,
+    ...files
+      .filter(
+        (file) =>
+          file.name.toLocaleLowerCase().includes(lowerQuery) &&
+          !fileHits.some((hit) => hit.id === file.id),
+      )
+      .map((file) => ({ ...file, messageId: '', agentId: null, createdAt: '' })),
+  ];
   const found = [
-    ...(trimmedQuery &&
-    (filter === 'all' || filter === 'agents') &&
-    ('nod'.includes(lowerQuery) || 'your personal assistant'.includes(lowerQuery))
-      ? [
-          {
-            id: 'agent-nod',
+    ...(trimmedQuery && (filter === 'all' || filter === 'agents')
+      ? agents
+          .filter((agent) =>
+            `${agent.name} ${agent.title}`.toLocaleLowerCase().includes(lowerQuery),
+          )
+          .slice(0, 8)
+          .map((agent) => ({
+            id: `agent-${agent.id}`,
             group: 'Agents',
-            item: { title: 'Nod', sub: 'Your personal assistant', bot: true },
-            action: () => navigate('/'),
-          },
-        ]
+            item: {
+              title: agent.name,
+              sub: agent.title || (agent.isDefault ? 'Your main agent' : 'Agent'),
+              bot: agent.avatar.species ?? 'orbkin',
+            },
+            action: () => navigate(agentPath(agent)),
+          }))
       : []),
-    ...(trimmedQuery &&
-    (filter === 'all' || filter === 'channels') &&
-    'copenhagen trip'.includes(lowerQuery)
-      ? [
-          {
-            id: 'channel-preview',
+    ...(trimmedQuery && (filter === 'all' || filter === 'channels')
+      ? rooms
+          .filter((room) => `${room.name} ${room.title}`.toLocaleLowerCase().includes(lowerQuery))
+          .slice(0, 8)
+          .map((room) => ({
+            id: `room-${room.id}`,
             group: 'Channels',
-            item: { title: 'Copenhagen trip', sub: 'Preview channel · 3 demo agents', bot: false },
-            action: () => navigate('/preview/channel'),
-          },
-        ]
+            item: {
+              title: room.name,
+              sub: `Channel · ${room.memberAgentIds.length} agents`,
+              bot: false as const,
+            },
+            action: () => navigate(roomPath(room)),
+          }))
       : []),
     ...(filter === 'all' || filter === 'messages'
       ? results.map((message) => ({
           id: message.id,
           group: 'Messages',
           message,
-          action: () => focusMessage(message.id),
+          action: () => openIn(message.agentId, message.id),
         }))
       : []),
     ...(trimmedQuery && (filter === 'all' || filter === 'files')
-      ? files
-          .filter((file) => file.name.toLocaleLowerCase().includes(lowerQuery))
-          .slice(0, 8)
-          .map((file) => ({
-            id: `file-${file.id}`,
-            group: 'Files',
-            file,
-            action: () => drawer.open(file.id),
-          }))
+      ? matchingFiles.slice(0, 8).map((file) => ({
+          id: `file-${file.id}`,
+          group: 'Files',
+          file,
+          action: () =>
+            files.some((item) => item.id === file.id)
+              ? drawer.open(file.id)
+              : openIn(file.agentId, file.messageId),
+        }))
       : []),
     ...(trimmedQuery && (filter === 'all' || filter === 'routines')
       ? (schedules ?? [])
@@ -459,7 +494,12 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
                         <>
                           <span className="chat-search-mark" aria-hidden="true">
                             {item.bot ? (
-                              <img src="/bots/orbkin-62.png" alt="" width={24} height={24} />
+                              <img
+                                src={botImage(item.bot === true ? undefined : item.bot, 24)}
+                                alt=""
+                                width={24}
+                                height={24}
+                              />
                             ) : (
                               <LineIcon name={group === 'Channels' ? 'hash' : 'repeat'} size={18} />
                             )}
@@ -475,7 +515,12 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
                         <>
                           <span className="chat-search-mark" aria-hidden="true">
                             {message ? (
-                              <img src="/bots/orbkin-62.png" alt="" width={24} height={24} />
+                              <img
+                                src={botImage(ownerOf(message.agentId)?.avatar.species, 24)}
+                                alt=""
+                                width={24}
+                                height={24}
+                              />
                             ) : (
                               <LineIcon name={file ? 'filetext' : 'check'} size={18} />
                             )}
@@ -490,13 +535,36 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
                             <span className="chat-search-sub">
                               {message ? (
                                 <>
-                                  {message.role === 'user' ? 'You' : 'Nod'} ·{' '}
+                                  {message.role === 'user'
+                                    ? 'You'
+                                    : (ownerOf(message.agentId)?.name ?? 'Mates')}{' '}
+                                  ·{' '}
                                   <time dateTime={message.createdAt}>
-                                    {formatDateTime(message.createdAt, dateFormat)}
+                                    {formatDayLabel(
+                                      message.createdAt,
+                                      dateFormat,
+                                      undefined,
+                                      'short',
+                                    )}
+                                    , {formatTime(message.createdAt, dateFormat)}
                                   </time>
                                 </>
                               ) : file ? (
-                                'File'
+                                file.createdAt ? (
+                                  <>
+                                    {ownerOf(file.agentId)?.name ?? 'Mates'} ·{' '}
+                                    <time dateTime={file.createdAt}>
+                                      {formatDayLabel(
+                                        file.createdAt,
+                                        dateFormat,
+                                        undefined,
+                                        'short',
+                                      )}
+                                    </time>
+                                  </>
+                                ) : (
+                                  'File'
+                                )
                               ) : (
                                 taskLabels[task!.status]
                               )}

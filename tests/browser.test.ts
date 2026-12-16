@@ -1722,7 +1722,7 @@ test('malformed methods and namespaces never reach a computer or filesystem path
   }
 });
 
-test('a failed workspace browser action names only Nod-authored reasons', async () => {
+test('a failed workspace browser action names only Mates-authored reasons', async () => {
   let failure: Error = new RuntimeTimeLimitError();
   const fixture = await harness({
     computer: {
@@ -5644,7 +5644,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         const beforeCatalogLoss = writes.length;
         settings = { ...settings, speechVoice: 'elevenlabs-direct:saved' };
         await act(async () => window.dispatchEvent(new Event('focus')));
-        await settle(() => document.querySelector('.voice-settings > .field-hint[role="status"]'));
+        await settle(() => document.querySelector('.voice-settings .setting-row-hint [role="status"]'));
         assert.equal(document.querySelector('.voice-settings-choice .voice-sample').disabled, true);
         assert.equal(writes.length, beforeCatalogLoss);
         await open();
@@ -8377,7 +8377,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           step: null, site: null, since: '2026-11-19T12:00:00Z' }];
         await act(async () => event({ type: 'activity', items: activity }));
         const approval = { ...message('pending-approval', 'Synthetic pending change'),
-          approval: { id: 'synthetic-approval', state: 'pending', title: 'Save change', app: 'Nod', slug: 'nod' } };
+          approval: { id: 'synthetic-approval', state: 'pending', title: 'Save change', app: 'Mates', slug: 'nod' } };
         await complete(reads[1], state([saved, message('newer-reply', 'Synthetic newer reply'), approval]));
         assert.ok(document.querySelector('[data-message-id="newer-reply"]'));
         assert.ok(document.querySelector('[data-message-id="pending-approval"] button'));
@@ -8707,7 +8707,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const events = event => sent.filter(item => item.event === event);
       const settings = () => events('settings_viewed').map(item => item.properties.tab);
       const tabs = () => events('tab_viewed').map(item => [item.properties.page, item.properties.tab]);
-      const sectionLabels = ['General', 'Notifications', 'Models', 'Voice & audio', 'Memory', 'Computer use', 'Privacy & data'];
+      const sectionLabels = ['General', 'Appearance', 'Notifications', 'Voice', 'Keyboard', 'Models', 'Limits & rules', 'Memory', 'Telegram & WhatsApp', 'Privacy & data', 'Computer Use'];
       try {
         await act(async () => root.render(createElement(AccountSettings, {
           account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
@@ -8717,19 +8717,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         const navigation = [...document.querySelectorAll('.settings-nav-item')];
         assert.deepEqual(navigation.map(item => item.textContent), sectionLabels);
         for (const item of navigation.slice(1)) await act(async () => item.click());
-        assert.deepEqual(settings(), ['general', 'notifications', 'models', 'voice', 'memory', 'computer', 'privacy']);
+        assert.deepEqual(settings(), ['general', 'appearance', 'notifications', 'voice', 'keyboard', 'models', 'limits', 'memory', 'channels', 'privacy', 'computer']);
         await act(async () => navigation.at(-1).click());
-        assert.equal(settings().length, 7);
-        const scroller = document.querySelector('.settings-scroll');
-        Object.defineProperties(scroller, { scrollHeight: { value: 2000 }, clientHeight: { value: 400 } });
-        document.querySelectorAll('.settings-category > h2').forEach((heading, index) => {
-          heading.getBoundingClientRect = () => ({ top: index * 100 });
-        });
-        await act(async () => {
-          scroller.dispatchEvent(new Event('wheel'));
-          scroller.dispatchEvent(new Event('scroll'));
-        });
-        assert.equal(settings().at(-1), 'notifications');
+        assert.equal(settings().length, 11);
         const beforeDisabled = sent.length;
         consent(false);
         await act(async () => navigation[2].click());
@@ -9119,6 +9109,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const startDrafts = async text => {
         const nextHour = preferences.quietStart.startsWith('21') ? '20' : '21';
         await input(document.querySelector('[aria-label="From hours"]'), nextHour);
+        if (!document.querySelector('.memory-detail')) await click(document.querySelector('.memory-row'));
         await click(document.querySelector('[aria-label="Note options"]'));
         await click(button('Edit note'));
         await input(document.querySelector('.memory-detail textarea'), text);
@@ -9175,6 +9166,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         }));
         await act(async () => renderSettings());
         await settle();
+        if (document.querySelector('.memory-back')) await click(document.querySelector('.memory-back'));
         await click([...document.querySelectorAll('.memory-stage')].find(item => item.textContent.startsWith('Learned')));
         await input(document.querySelector('.memory-search input'), 'Source');
         await click([...document.querySelectorAll('.memory-row')].at(-1));
@@ -9185,7 +9177,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(opened, []);
         await click(button('Keep editing', document.querySelector('[role="dialog"]')));
         assert.equal(open, true);
-        assert.equal(document.querySelector('.memory-search input').value, 'Source');
+        assert.ok(document.querySelector('.memory-detail').textContent.includes('Source second note'));
         await click(button('View message'));
         failPreferences = true;
         await click(button('Save and continue', document.querySelector('[role="dialog"]')));
@@ -9198,11 +9190,13 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         open = true;
         await act(async () => renderSettings());
         await settle();
-        assert.equal(document.querySelector('.memory-search input').value, 'Source');
-        assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('Learned'));
-        assert.ok(document.querySelector('.memory-row[aria-current="true"]').textContent.includes('Source second note'));
+        assert.ok(document.querySelector('.memory-detail').textContent.includes('Source second note'));
         assert.equal(document.querySelector('.memory-provenance').open, true);
         assert.equal(document.querySelector('[aria-label="From hours"]').value, preferences.quietStart.slice(0, 2));
+        await click(document.querySelector('.memory-back'));
+        assert.equal(document.querySelector('.memory-search input').value, 'Source');
+        assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('Learned'));
+        await click([...document.querySelectorAll('.memory-row')].find(item => item.textContent.includes('Source second note')));
         await click(button('View message'));
         assert.equal(open, false);
         activeAccount = { ...account, user: { ...account.user, id: 'another-owner' } };
@@ -9212,7 +9206,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await settle();
         assert.equal(document.querySelector('.memory-search input').value, '');
         assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('All'));
-        assert.equal(document.querySelector('.memory-provenance').open, false);
+        assert.equal(document.querySelector('.memory-detail'), null);
         assert.ok(!JSON.stringify(localStorage).includes('Source'));
       } finally {
         await act(async () => root.unmount());
@@ -9397,7 +9391,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await tick();
         assert.equal(Number.parseFloat(tooltip.style.left), first + 120);
         let clicked = 0;
-        await render(h(Button, { disabled: true, title: 'A spending limit pauses control', onClick() { clicked++; } }, 'Return to Nod'));
+        await render(h(Button, { disabled: true, title: 'A spending limit pauses control', onClick() { clicked++; } }, 'Return to Mates'));
         const button = document.querySelector('button');
         assert.equal(button.disabled, true);
         const target = document.querySelector('[data-tooltip-trigger]');
