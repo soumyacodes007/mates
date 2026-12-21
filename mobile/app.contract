@@ -1,0 +1,1049 @@
+use EmptyState from "exact:content"
+use PrimaryButton, ChatRow from "./ui.contract"
+use OnboardingStep from "./onboarding.contract"
+use MatesWidget, MatesWidgetProps from "./widget.contract"
+use TaskActivity, TaskActivityState from "./activities.contract"
+use showNotification, notificationclick, NotificationEvent, NotificationAction from "@exact/notifications"
+use VaultLogin, VaultCard, VaultSession, VaultForm, VaultActivity from "./vault.contract"
+use UsagePage from "./usage.contract"
+use MorePage from "./more.contract"
+use RoutineScreen, TaskScreen, RoutineForm, RunLog from "./scheduled.contract"
+use SettingScreen from "./settings.contract"
+use AgentPage from "./agent.contract"
+use ChatSheet, ChatPage, ShareSheet from "./chatx.contract"
+use LiveReply, LiveConnect, LiveChats, LiveChatScreen, LiveScheduledScreen, LiveVaultScreen, LiveUsageScreen, LiveMore from "./live.contract"
+
+font "Geist" = "assets/Geist-Variable.woff2"
+
+routes nav
+  tab chats "/"
+    chat "/chat/:id"
+    approval "/approval/:id"
+    code "/code/:id"
+    agent "/agent/:id"
+    sheet "/sheet/:id"
+    page "/page/:id"
+    share "/share"
+  tab scheduled "/scheduled"
+    routine "/scheduled/routine/:id"
+    task "/scheduled/task/:id"
+    run "/scheduled/run/:id"
+    rsheet "/scheduled/form/:id"
+  tab vault "/vault"
+    login "/vault/login/:id"
+    card "/vault/card/:id"
+    session "/vault/session/:id"
+    activity "/vault/activity/:id"
+    vsheet "/vault/form/:id"
+  tab usage "/usage"
+    upage "/usage/:id"
+  tab more "/more"
+    setting "/more/:id"
+    msheet "/more/sheet/:id"
+
+shape Waiting
+  id: string
+  title: string
+  chat: string
+
+shape ChatItem
+  id: string
+  name: string
+  time: string
+  preview: string
+  needsYou: bool
+  unread: bool
+  agentPreview: bool
+
+shape ActivityHandle
+  id: string
+
+shape Clock
+  epochAtZero: number
+
+shape Home
+  online: bool
+  computer: string
+  waiting: Waiting[]
+  chats: ChatItem[]
+
+shape Line
+  id: string
+  kind: string
+  body: string
+  detail: string
+
+shape Thread
+  chat: string
+  name: string
+  model: string
+  rows: Line[]
+
+shape Approval
+  id: string
+  title: string
+  from: string
+  to: string
+  subject: string
+  body: string
+  source: string
+  sourceBody: string
+  promise: string
+
+shape Reply
+  ok: bool
+  error: string
+
+shape Running
+  name: string
+  step: string
+  done: number
+  total: number
+
+shape Routine
+  id: string
+  name: string
+  schedule: string
+  status: string
+  warn: bool
+
+shape Upcoming
+  id: string
+  time: string
+  name: string
+  day: string
+
+shape TaskItem
+  id: string
+  name: string
+  status: string
+  warn: bool
+
+shape Scheduled
+  running: Running
+  routines: Routine[]
+  upcoming: Upcoming[]
+  tasks: TaskItem[]
+
+shape Login
+  id: string
+  site: string
+  user: string
+
+shape Card
+  id: string
+  name: string
+  detail: string
+  isDefault: bool
+
+shape Session
+  id: string
+  site: string
+  status: string
+
+shape Vault
+  week: string
+  held: string
+  logins: Login[]
+  cards: Card[]
+  sessions: Session[]
+
+shape Provider
+  id: string
+  name: string
+  share: string
+  amount: string
+
+shape Spend
+  id: string
+  title: string
+  detail: string
+  amount: string
+
+shape Bar
+  id: string
+  h: number
+
+shape Usage
+  span: string
+  total: string
+  used: number
+  usedText: string
+  bars: Bar[]
+  limit: string
+  providers: Provider[]
+  entries: Spend[]
+
+fn nextStep(s: string): string = s == "paired" ? "name" : s == "name" ? "roles" : s == "roles" ? "jobs" : s == "jobs" ? "brain" : s == "brain" ? "connect" : s == "connect" ? "privacy" : s == "privacy" ? "notify" : "ready"
+
+fn isTabRoot(name: string): bool = name == "chats" or name == "scheduled" or name == "vault" or name == "usage" or name == "more"
+fn bigTitle(name: string, id: string): bool = name == "activity" or (name == "setting" and (id == "apps" or id == "memory" or id == "models" or id == "privacy" or id == "language" or id == "voice" or id == "devices" or id == "files" or id == "shortcuts" or id == "keepout" or id == "channels" or id == "browser" or id == "catalog" or id == "agents")) or (name == "agent" and (id == "templates" or id == "skills" or id == "tables" or id == "memories" or id == "files"))
+fn barTitle(name: string, id: string, home: Home, thread: Thread): string = name == "setting" ? settingTitle(id) : (name == "agent" or name == "page" or name == "run" or name == "activity" or name == "upage") ? pageTitle(id) : titleOf(name, home, thread)
+fn sheetTitle(name: string, id: string, home: Home, thread: Thread): string = (name == "approval" or name == "code") ? titleOf(name, home, thread) : name == "share" ? "Send to Mates" : (name == "sheet" or name == "rsheet" or name == "vsheet" or name == "msheet") ? pageTitle(id) : titleOf(name, home, thread)
+fn isMid(name: string, id: string): bool = (name == "sheet" and (id == "attach" or id == "switcher" or id == "cardcode")) or name == "share" or name == "code" or (name == "msheet" and (id == "provider" or id.startsWith("connect-")))
+fn isCard(name: string, id: string): bool = name == "approval" or (name == "vsheet" and (id == "add" or id == "add-card"))
+fn sheetDetent(name: string, id: string): string = name == "code" ? "410" : name == "share" ? "410" : name == "sheet" and id == "attach" ? "240" : name == "sheet" and id == "switcher" ? "540" : name == "sheet" and id == "cardcode" ? "460" : name == "msheet" and id == "provider" ? "410" : name == "msheet" and id.startsWith("connect-") ? "560" : "large"
+fn isSheet(name: string): bool = name == "share" or name == "approval" or name == "code" or name == "sheet" or name == "rsheet" or name == "vsheet" or name == "msheet"
+
+fn pageTitle(id: string): string = id == "home" ? "Mates" : id == "profile" ? "Name and description" : id == "model" ? "Model" : id == "color" ? "Chat colour" : id == "instructions" ? "Instructions" : id == "backup" ? "Backup models" : id == "memories" ? "Memories" : id == "skills" ? "Skills" : id == "tables" ? "Tables" : id == "files" ? "Files" : id == "permissions" ? "Permissions" : id == "notify" ? "Notify me" : id == "advanced" ? "Advanced" : id == "new-agent" ? "New agent" : id == "templates" ? "Templates" : id == "attach" ? "Add to message" : id == "voice" ? "Voice message" : id == "actions" ? "Message" : id == "search" ? "Search" : id == "cardcode" ? "Card security code" : id == "switcher" ? "Talk to" : id == "prepared" ? "Prepared for you" : id == "limit" ? "Mates" : id == "handoff" ? "Mates" : id == "new" ? "New routine" : id == "edit" ? "Edit routine" : id == "add" ? "Add to Vault" : id == "edit-login" ? "Edit login" : id == "import" ? "Import" : id == "breakdown" ? "Breakdown" : id == "log" ? "Request log" : id == "limit-month" ? "Monthly limit" : id == "provider" ? "Connect a service" : id == "diagnostics" ? "Diagnostic report" : id == "unpair" ? "Unpair" : id.startsWith("connect-") ? "Connect an app" : id.startsWith("run-") ? "Run steps" : id.startsWith("activity") ? "Activity" : ""
+
+fn settingTitle(id: string): string = id == "agents" ? "Agents" : id == "apps" ? "Apps" : id == "memory" ? "Memory" : id == "models" ? "Models" : id == "privacy" ? "Privacy and data" : id == "appearance" ? "Appearance" : id == "notifications" ? "Notifications" : id == "voice" ? "Voice" : id == "language" ? "Language" : id == "devices" ? "Devices" : id == "computer" ? "Computer use" : id == "files" ? "Local files" : id == "feedback" ? "Send feedback" : id == "about" ? "About Mates" : id == "account" ? "Account" : id.startsWith("app-") ? "App access" : id == "catalog" ? "Add app" : id == "channels" ? "Channels" : id == "telegram" ? "Telegram" : id == "whatsapp" ? "WhatsApp" : id == "browser" ? "Browser" : id.startsWith("note-") ? "Memory note" : id == "memory-import" ? "Bring memory" : id == "traces" ? "Conversation traces" : id == "keepout" ? "Keep-out list" : id == "device" ? "Computer" : id == "updates" ? "Updates" : id == "shortcuts" ? "Shortcuts" : ""
+
+fn isSettingScreen(id: string): bool = id == "agents" or id == "apps" or id == "memory" or id == "models" or id == "privacy" or id == "appearance" or id == "notifications" or id == "voice" or id == "language" or id == "devices" or id == "computer" or id == "files" or id == "feedback" or id == "about"
+
+fn titleOf(name: string, home: Home, thread: Thread): string = name == "chats" ? "Chats" : name == "scheduled" ? "Scheduled" : name == "vault" ? "Vault" : name == "usage" ? "Usage" : name == "more" ? "More" : name == "chat" ? thread.name : name == "approval" ? "Review email" : name == "routine" ? "Routine" : name == "task" ? "Task" : name == "login" ? "Login" : name == "card" ? "Card" : name == "session" ? "Saved session" : "Verification code"
+
+fn avatarOf(id: string): string = id == "inbox" ? "assets/agents/inbox.png" : id == "calendar" ? "assets/agents/calendar.png" : id == "research" ? "assets/agents/research.png" : id == "trip" ? "assets/agents/trip.png" : "assets/agents/mates.png"
+
+component MatesMobile
+  state onboarding = "welcome" persist
+  state pairCode = ""
+  state pairHow = false
+  state sourceOpen = false
+  state code = ""
+  state span = "month"
+  state segment = "routines"
+  state theme = "System" persist
+  state voice = "Ember" persist
+  state language = "English" persist
+  state notifyApprovals = true
+  state limit = 80 persist
+  state draft = ""
+  state routinesOff: string[] = ["recap"]
+  state vaultQuery = ""
+  state stepsOpen = false
+  mutation started as shape ActivityHandle
+  mutation homeRetry as shape Home
+  mutation left as shape LiveReply
+  resource clock = exactTime() as shape Clock
+  state sentMessages: string[] = []
+  state notifyRoutines = true
+  state notifyReplies = false
+  resource home = loadHome() as shape Home else empty()
+  resource thread = loadThread("mates") as shape Thread else empty()
+  resource approval = loadApproval("a1") as shape Approval else empty()
+  resource scheduled = loadScheduled() as shape Scheduled else empty()
+  resource vault = loadVault() as shape Vault else empty()
+  resource usage = loadUsage(span) as shape Usage else empty()
+  mutation decided as shape Reply then afterDecide
+  mutation codeSent as shape Reply then afterCode
+  derive codeError = match codeSent { case some(r) => r.ok ? "" : "Enter all six digits.", case none => "" }
+
+  action follow(url: string)
+    nav = go(nav, url)
+  action pick(name: string)
+    nav = select(nav, name)
+  action startConnect
+    onboarding = "server"
+  action liveReady
+    onboarding = "live"
+    nav = select(nav, "chats")
+  action liveLeave
+    send left = liveSignOut()
+    onboarding = "welcome"
+    nav = select(nav, "chats")
+  action startPairing
+    onboarding = "pair"
+  action backToWelcome
+    onboarding = "welcome"
+  action togglePairHow
+    pairHow = not pairHow
+  action toggleSource
+    sourceOpen = not sourceOpen
+  action editPairCode(v: string)
+    pairCode = v.toUpperCase()
+  action pair
+    if pairCode.replaceAll("-", "").trim().length == 6
+      onboarding = "paired"
+  action advance
+    onboarding = nextStep(onboarding)
+  action startWith(p: string)
+    onboarding = "done"
+    if p != ""
+      draft = p
+      nav = push(nav, path("chat", "mates"))
+  action setNotifyApprovals(on: bool)
+    notifyApprovals = on
+  action setNotifyRoutines(on: bool)
+    notifyRoutines = on
+  action setNotifyReplies(on: bool)
+    notifyReplies = on
+  action back
+    nav = back(nav)
+  action openCardCode
+    nav = push(nav, path("sheet", "cardcode"))
+  action testNotify(kind: string)
+    if kind == "approve"
+      showNotification(title="Send reply to Lena Fischer?", body="To lena.fischer@junipertools.example · Hi Lena, Thursday at 2:00 PM works for me. See you then. Best, Rick", tag="approve-a1", data="a1", actions=[NotificationAction(action="send", title="Send", foreground=false, destructive=false, authenticationRequired=true, placeholder=none), NotificationAction(action="open", title="Open in Mates", foreground=true, destructive=false, authenticationRequired=false, placeholder=none), NotificationAction(action="later", title="Not now", foreground=false, destructive=false, authenticationRequired=false, placeholder=none)])
+    else
+      showNotification(title="Lena asked to move Thursday to 3 PM", body="Want me to accept? You’re free from 2:30 to 5:00 PM.", tag="reply-lena", data="mates", actions=[NotificationAction(action="accept", title="Accept", foreground=false, destructive=false, authenticationRequired=false, placeholder=none), NotificationAction(action="reply", title="Suggest 4 PM instead", foreground=false, destructive=false, authenticationRequired=false, placeholder=some("Could we do 4 PM instead?")), NotificationAction(action="open-chat", title="Open chat", foreground=true, destructive=false, authenticationRequired=false, placeholder=none)])
+  action onNotification(tag: string, e: NotificationEvent)
+    match e.action
+      case some(a)
+        if a == "send"
+          send decided = decide("a1", "send")
+        else if a == "open"
+          nav = push(nav, path("approval", "a1"))
+        else if a == "open-chat"
+          nav = push(nav, path("chat", "mates"))
+        else if a == "accept"
+          sentMessages = sentMessages.concat(["Accepted. Lena gets a reply from you."])
+        else if a == "reply"
+          sentMessages = sentMessages.concat([match e.reply { case some(r) => r, case none => "Could we do 4 PM instead?" }])
+      case none
+        nav = push(nav, tag == "approve-a1" ? path("approval", "a1") : path("chat", "mates"))
+  action followTask
+    if not pending(started)
+      send started = startActivity("task", TaskActivityState(title="Book the Absalon Hotel", detail="booking.com · step 3 of 4", waiting="Waiting for your card code", step=3, steps=4, startedAt=clock.epochAtZero + performanceNow() - 360000))
+  action retryOnline
+    send homeRetry = loadHome()
+  action openApproval(id: string)
+    nav = push(nav, path("approval", id))
+  action send(id: string)
+    send decided = decide(id, "send")
+  action editDraft(v: string)
+    draft = v
+  action sendDraft
+    if draft.trim() != ""
+      sentMessages = sentMessages.concat([draft.trim()])
+      draft = ""
+  action sendText(v: string)
+    sentMessages = sentMessages.concat([v])
+    nav = back(nav)
+  action setLimit(v: number)
+    limit = v
+  action unpairPhone
+    onboarding = "welcome"
+    pairCode = ""
+    nav = select(nav, "chats")
+  action closeSheet
+    nav = back(nav)
+  action editVaultQuery(v: string)
+    vaultQuery = v
+  action toggleRoutine(id: string, on: bool)
+    routinesOff = on ? routinesOff.filter(x => x != id) : routinesOff.concat([id])
+  action toggleSteps
+    stepsOpen = not stepsOpen
+  action openActions
+    nav = push(nav, path("sheet", "actions"))
+  action notNow(id: string)
+    send decided = decide(id, "decline")
+  action afterDecide
+    nav = back(nav)
+  action editCode(v: string)
+    code = v
+  action submitCode
+    send codeSent = sendCode(code)
+  action afterCode
+    if codeError == ""
+      code = ""
+      nav = back(nav)
+  action setTheme(v: string)
+    theme = v
+    setScheme(v.toLowerCase())
+  action setVoice(v: string)
+    voice = v
+  action setLanguage(v: string)
+    language = v
+  action setSpan(v: string)
+    span = v
+  action setSegment(v: string)
+    segment = v
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="close" navigate=follow notificationclick=onNotification testId="app"
+      width="100%" height="100%" display="flex" flex-direction="column"
+      font-family="family.text" background-color="surface.page" color="text.primary"
+      column flex=1 min-height=0 position="relative"
+        for t in nav.tabs key=t.name
+          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
+            for e in t.stack key=e.id
+              if onboarding == "live"
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color="surface.page"
+                  if e.name == "chat"
+                    LiveChatScreen(id=e.params.id, shown=(nav.tab == t.name and top(nav).id == e.id), scrollId=`content-${e.id}`, close=back)
+                  else
+                    text titleOf(e.name, home, thread) role="heading" aria-level=1 padding="44px 16px 8px" font-size=34 line-height="41px" font-weight=700 letter-spacing="-0.6px"
+                    if e.name == "chats"
+                      LiveChats(shown=(nav.tab == t.name and top(nav).id == e.id), scrollId=`content-${e.id}`, leave=liveLeave)
+                    else if e.name == "scheduled"
+                      LiveScheduledScreen(shown=(nav.tab == t.name), scrollId=`content-${e.id}`)
+                    else if e.name == "vault"
+                      LiveVaultScreen(shown=(nav.tab == t.name), scrollId=`content-${e.id}`)
+                    else if e.name == "usage"
+                      LiveUsageScreen(shown=(nav.tab == t.name), scrollId=`content-${e.id}`)
+                    else if e.name == "more"
+                      LiveMore(shown=(nav.tab == t.name), scrollId=`content-${e.id}`, theme=theme, chooseTheme=setTheme, leave=liveLeave)
+                    else
+                      EmptyState(symbol="symbol:info", title="Open this on the web", message="This part isn’t in the phone app yet.")
+              else if e.name == "chats" and onboarding != "done"
+                column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+                  display="flex" flex-direction="column" testId="onboarding"
+                  if onboarding == "welcome"
+                    scroll flex=1 min-height=0
+                      column padding="0 0 24px"
+                        row height=230 align-items="center" justify-content="center"
+                          image "assets/agents/mates.png" width=96 height=96 border-radius=48 alt="" box-shadow="0 0 0 5px #141414, 0 0 0 6px rgba(255, 255, 255, 0.1), 0 20px 50px -10px rgba(255, 111, 150, 0.5)"
+                        column gap=10 padding="18px 28px 0" align-items="center"
+                          text "Mates, in your pocket" role="heading" aria-level=1 font-size=34 line-height="40px" font-weight=700 letter-spacing="-0.9px" text-align="center"
+                          text "Mates keeps working on your server. Your phone lets you follow along and answer when it needs you." font-size=16 line-height="23px" color="text.secondary" text-align="center"
+                        column margin="26px 16px 0" padding="6px 16px" border-radius=26 background-color="surface.group"
+                          row gap=14 align-items="center" padding="12px 0"
+                            row width=40 height=40 border-radius=12 align-items="center" justify-content="center" flex-shrink=0 background-color="surface.raised2" color="text.primary"
+                              image "symbol:ic.wl-shield" width=20 height=20 aria-hidden=true
+                            column gap=2 flex=1 min-width=0
+                              text "Approve actions while you’re away" font-size=16 line-height="21px" font-weight=600
+                              text "Mates asks before it sends, pays or signs in." font-size=14 line-height="19px" color="text.secondary"
+                          row gap=14 align-items="center" padding="12px 0"
+                            row width=40 height=40 border-radius=12 align-items="center" justify-content="center" flex-shrink=0 background-color="surface.raised2" color="text.primary"
+                              image "symbol:ic.wl-key" width=20 height=20 aria-hidden=true
+                            column gap=2 flex=1 min-width=0
+                              text "Send the codes Mates asks for" font-size=16 line-height="21px" font-weight=600
+                              text "Verification and card codes go straight to your server." font-size=14 line-height="19px" color="text.secondary"
+                          row gap=14 align-items="center" padding="12px 0"
+                            row width=40 height=40 border-radius=12 align-items="center" justify-content="center" flex-shrink=0 background-color="surface.raised2" color="text.primary"
+                              image "symbol:ic.wl-chat" width=20 height=20 aria-hidden=true
+                            column gap=2 flex=1 min-width=0
+                              text "Chat with Mates from anywhere" font-size=16 line-height="21px" font-weight=600
+                              text "Follow along as it works and reply in a tap." font-size=14 line-height="19px" color="text.secondary"
+                        button press=togglePairHow aria-expanded=pairHow testId="pair-how" appearance="none" margin="14px 16px 0" padding="12px 16px" border-radius=20 display="flex" flex-direction="column" align-items="stretch" gap=8 background-color="fill.seg" color="text.primary" text-align="left"
+                          row align-items="center" justify-content="space-between"
+                            text "How connecting works" font-size=15 line-height="20px" font-weight=600
+                            image "symbol:ic.chev" width=15 height=15 color="text.secondary" transform=(pairHow ? "rotate(-90deg)" : "rotate(90deg)") aria-hidden=true
+                          if pairHow
+                            text "Enter the HTTPS address of the server you run Mates on, and its token. The phone talks only to that server. Mates in the desktop app can’t accept phones yet." font-size=15 line-height="20px" color="text.secondary"
+                    column padding="18px 16px 34px" gap=10
+                      PrimaryButton(label="Connect to your server", press=startConnect, disabled=false, testId="start-connect")
+                      button press=startPairing testId="start-pairing" appearance="none" height=44 display="flex" align-items="center" justify-content="center" background-color="transparent" color="AccentColor" font-size=16 font-weight=500
+                        text "Look around with sample data"
+                      row gap=5 align-items="center" justify-content="center" color="text.tertiary"
+                        image "symbol:ic.wl-lock" width=13 height=13 aria-hidden=true
+                        text "Your chats and Vault stay on your server." font-size=13 line-height="18px"
+                  else if onboarding == "server"
+                    LiveConnect(connected=liveReady, cancel=backToWelcome)
+                  else if onboarding == "pair"
+                    scroll flex=1 min-height=0
+                      column padding="4px 0 24px"
+                        row height=44 padding="0 16px" align-items="center" position="relative"
+                          button press=backToWelcome aria-label="Back" testId="pair-back" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.glass" backgroundMaterial="glass" color="text.primary"
+                            image "symbol:ic.bar-back" width=22 height=22
+                          text "Pair with computer" position="absolute" left=80 right=80 text-align="center" font-size=17 font-weight=600 letter-spacing="-0.3px"
+                        column padding="16px 24px 0" gap=8 align-items="center"
+                          text "Enter the code" role="heading" aria-level=1 font-size=28 line-height="34px" font-weight=700 letter-spacing="-0.6px" text-align="center"
+                          text "Type the 6-character code shown under Settings › Mobile › Pair a phone on your computer." font-size=15 line-height="21px" color="text.secondary" text-align="center"
+                        row gap=8 align-items="center" justify-content="center" margin-top=28 position="relative"
+                          for i in [0, 1, 2] key=i
+                            row width=46 height=58 border-radius=14 align-items="center" justify-content="center" background-color="surface.cell" border-style="solid" border-width=(i == pairCode.replaceAll("-", "").length ? 1.5 : 1) border-color=(i == pairCode.replaceAll("-", "").length ? "AccentColor" : "line.cell")
+                              text pairCode.replaceAll("-", "").slice(i, i + 1) font-size=26 font-weight=600 aria-hidden=true
+                          row width=12 height=3 border-radius=2 background-color="text.tertiary"
+                          for i in [3, 4, 5] key=i
+                            row width=46 height=58 border-radius=14 align-items="center" justify-content="center" background-color="surface.cell" border-style="solid" border-width=(i == pairCode.replaceAll("-", "").length ? 1.5 : 1) border-color=(i == pairCode.replaceAll("-", "").length ? "AccentColor" : "line.cell")
+                              text pairCode.replaceAll("-", "").slice(i, i + 1) font-size=26 font-weight=600 aria-hidden=true
+                          input value=pairCode input=editPairCode submit=pair aria-label="Pairing code" autocapitalize="characters" autocorrect="off" spellcheck=false maxlength=7 testId="pair-code" position="absolute" inset=0 opacity=0
+                        text `${6 - pairCode.replaceAll("-", "").length} left · The code changes every few minutes.` text-align="center" font-size=13 line-height="18px" color="text.tertiary" margin-top=14
+                        column padding="22px 16px 0"
+                          PrimaryButton(label="Pair", press=pair, disabled=(pairCode.replaceAll("-", "").trim().length != 6), testId="pair")
+                  else if onboarding != "notify"
+                    OnboardingStep(step=onboarding, next=advance, start=startWith)
+                  else
+                    scroll flex=1 min-height=0
+                      column padding="48px 24px 24px" gap=20
+                        column gap=8
+                          text "Know when Mates needs you" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px" text-align="center"
+                          text "Mates waits for you before it sends, pays or signs in. A notification lets you answer right away." font-size=16 line-height="23px" color="text.secondary" text-align="center"
+                        list appearance="none" margin="0 -16px"
+                          section
+                            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                                  image "symbol:ic.d5a210e50" width=23 height=23 aria-hidden=true
+                                column flex=1 min-width=0 gap=1 padding="11px 0"
+                                  text "Approvals and codes" font-size=16 line-height="21px"
+                                  text "When Mates needs your OK or a code to keep going." color="text.secondary" font="-exact-footnote"
+                                input type="checkbox" switch checked=notifyApprovals change=setNotifyApprovals aria-label="Approvals and codes" testId="notify-approvals"
+                              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                                  image "symbol:ic.d3d6345b5" width=23 height=23 aria-hidden=true
+                                column flex=1 min-width=0 gap=1 padding="11px 0"
+                                  text "Routine results" font-size=16 line-height="21px"
+                                  text "When a scheduled routine finishes or fails." color="text.secondary" font="-exact-footnote"
+                                input type="checkbox" switch checked=notifyRoutines change=setNotifyRoutines aria-label="Routine results" testId="notify-routines"
+                              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                                  image "symbol:ic.d3a25b7aa" width=23 height=23 aria-hidden=true
+                                column flex=1 min-width=0 gap=1 padding="11px 0"
+                                  text "Replies from Mates" font-size=16 line-height="21px"
+                                  text "When Mates answers a message you sent." color="text.secondary" font="-exact-footnote"
+                                input type="checkbox" switch checked=notifyReplies change=setNotifyReplies aria-label="Replies from Mates" testId="notify-replies"
+                            footer padding="7px 32px 0"
+                              text "You can change these any time in More › Notifications." font-size=13 line-height="18px" color="text.tertiary"
+                    column padding="18px 16px 34px" gap=10
+                      PrimaryButton(label="Allow notifications", press=advance, disabled=false, testId="allow-notifications")
+                      button press=advance testId="skip-notifications" appearance="none" height=40 display="flex" align-items="center" justify-content="center" background-color="transparent" color="AccentColor" font-size=16 font-weight=500
+                        text "Not now"
+              else
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` position="absolute" inset=0
+                  navigationPresentation=(e.name == "rsheet" and (e.params.id == "new" or e.params.id == "edit") ? "fullscreen" : isSheet(e.name) ? "modal" : "push")
+                  navigationDetent=sheetDetent(e.name, e.params.id) background-color=(isMid(e.name, e.params.id) ? "transparent" : isCard(e.name, e.params.id) ? "surface.mid" : "surface.page")
+                  display="flex" flex-direction="column"
+                  column flex=1 min-height=0 display="flex" flex-direction="column" margin=(isMid(e.name, e.params.id) ? "0 8px 8px" : "0") border-radius=(isMid(e.name, e.params.id) ? 38 : 0) overflow="hidden" background-color=(isMid(e.name, e.params.id) ? "surface.mid" : "transparent") padding-bottom=(isMid(e.name, e.params.id) ? 20 : 0) box-shadow=(isMid(e.name, e.params.id) ? "0 20px 60px rgba(0, 0, 0, 0.55)" : "none")
+                    if isSheet(e.name)
+                      if isMid(e.name, e.params.id) or isCard(e.name, e.params.id)
+                        row width=36 height=5 border-radius=3 background-color="fill.grab" margin="6px auto 2px" flex-shrink=0
+                      header appearance="none" display=((e.name == "code" or e.name == "share" or (e.name == "sheet" and (e.params.id == "cardcode" or e.params.id == "search")) or (e.name == "msheet" and e.params.id.startsWith("connect-"))) ? "none" : "flex") align-items="center" height=44 padding=((isMid(e.name, e.params.id) or isCard(e.name, e.params.id)) ? "0 14px" : "0 16px") margin-top=((isMid(e.name, e.params.id) or isCard(e.name, e.params.id)) ? 0 : 10) flex-shrink=0 position="relative"
+                        if isMid(e.name, e.params.id) or isCard(e.name, e.params.id)
+                          button id="close" press=back aria-label="Close" testId=`close-${e.name}` appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-close" width=20 height=20
+                        else
+                          button id="close" press=back testId=`close-${e.name}` appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary" font-size=17 font-weight=500
+                            text "Cancel"
+                        text sheetTitle(e.name, e.params.id, home, thread) role="heading" aria-level=2 position="absolute" left=96 right=96 text-align="center" font-size=17 line-height="22px" font-weight=600 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                    else if e.name == "chat"
+                      header appearance="none" display="flex" align-items="center" gap=8 height=44 padding="0 12px" flex-shrink=0
+                        button press=back aria-label="Chats" testId="back-chat" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                          image "symbol:ic.bar-back" width=22 height=22
+                        link href=path("sheet", "switcher") aria-label="Switch agent" testId="open-switcher" flex=1 min-width=0 display="flex" flex-direction="column" align-items="center" color="text.primary" text-decoration="none"
+                          row gap=6 align-items="center"
+                            image avatarOf(thread.chat) width=22 height=22 border-radius=11 alt=""
+                            text thread.name role="heading" aria-level=2 font-size=16 line-height="20px" font-weight=600
+                          text thread.model font-size=12 line-height="16px" color="text.secondary"
+                        row height=44 padding="0 4px" border-radius=22 align-items="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)"
+                          link href=path("sheet", "search") aria-label="Search" testId="chat-search" width=40 height=40 display="flex" align-items="center" justify-content="center" color="text.primary"
+                            image "symbol:ic.bar-search" width=20 height=20
+                          link href=path("code", "booking") aria-label="Verification code" testId="open-code" width=40 height=40 display="flex" align-items="center" justify-content="center" color="text.primary"
+                            image "symbol:lock" width=18 height=18
+                          link href=path("agent", "home") aria-label="Agent settings" testId="open-agent" width=40 height=40 display="flex" align-items="center" justify-content="center" color="text.primary"
+                            image "symbol:ic.chat-more" width=20 height=20
+                    else if e.name != "chat"
+                      header appearance="none" display="flex" align-items="center" gap=8 height=44 padding="0 16px" flex-shrink=0 position="relative"
+                        if t.stack.length > 1
+                          button press=back aria-label="Back" testId=`back-${e.name}` appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-back" width=22 height=22
+                        if t.stack.length > 1 and not bigTitle(e.name, e.params.id) and not (e.name == "agent" and e.params.id == "home")
+                          text barTitle(e.name, e.params.id, home, thread) role="heading" aria-level=2 position="absolute" left=70 right=70 text-align="center" font-size=17 line-height="22px" font-weight=600 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        row flex=1
+                        if e.name == "chats"
+                          row height=44 padding="0 4px" border-radius=22 align-items="center" background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)"
+                            link href=path("sheet", "search") aria-label="Search" testId="open-search" width=40 height=40 display="flex" align-items="center" justify-content="center" color="text.primary"
+                              image "symbol:ic.bar-search" width=22 height=22
+                            link href=path("chat", "mates") aria-label="New chat" testId="open-compose" width=40 height=40 display="flex" align-items="center" justify-content="center" color="text.primary"
+                              image "symbol:ic.bar-compose" width=22 height=22
+                        else if e.name == "scheduled"
+                          link href=path("rsheet", "new") aria-label="New routine" testId="new-routine" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-add" width=22 height=22
+                        else if e.name == "vault"
+                          link href=path("vsheet", "add") aria-label="Add" testId="vault-add" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-add" width=22 height=22
+                        else if e.name == "usage"
+                          link href=path("upage", "log") aria-label="All activity" testId="bar-usage-log" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-list" width=22 height=22
+                        else if e.name == "login"
+                          link href=path("vsheet", "edit-login") testId="bar-edit-login" appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary" font-size=17 font-weight=500
+                            text "Edit"
+                        else if e.name == "routine"
+                          link href=path("rsheet", "edit") testId="bar-edit-routine" appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary" font-size=17 font-weight=500
+                            text "Edit"
+                        else if e.name == "agent" and e.params.id == "color"
+                          button press=back testId="bar-save-colour" appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="AccentColor" font-size=17 font-weight=600
+                            text "Save"
+                        else if e.name == "agent" and e.params.id == "home"
+                          link href=path("agent", "profile") testId="bar-edit-agent" appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary" font-size=17 font-weight=500
+                            text "Edit"
+                        else if e.name == "setting" and e.params.id == "apps"
+                          link href=path("setting", "catalog") aria-label="Add app" testId="bar-add-app" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-add" width=22 height=22
+                        else if e.name == "setting" and e.params.id == "agents"
+                          link href=path("agent", "new-agent") aria-label="New agent" testId="bar-new-agent" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-add" width=22 height=22
+                        else if e.name == "setting" and e.params.id == "memory"
+                          link href=path("setting", "memory-import") aria-label="Bring memory" testId="bar-bring-memory" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-bring" width=22 height=22
+                      if t.stack.length == 1 or bigTitle(e.name, e.params.id)
+                        column padding="0 16px 8px" flex-shrink=0
+                          if e.name == "vault"
+                            row gap=6 align-items="center" margin-bottom=1 color="text.secondary"
+                              image "symbol:lock" width=13 height=13 aria-hidden=true
+                              text "Locked with Face ID" font-size=13 line-height="18px" font-weight=500
+                          if e.name == "chats"
+                            row gap=6 align-items="center" margin-bottom=1
+                              row width=7 height=7 border-radius=4 background-color=(home.online ? "text.secondary" : "text.danger")
+                              text home.computer font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+                          text barTitle(e.name, e.params.id, home, thread) role="heading" aria-level=1 font-size=34 line-height="41px" font-weight=700 letter-spacing="-0.6px"
+                    if e.name == "chats"
+                      list id=`content-${e.id}` appearance="none" flex=1 min-height=0 testId="chats"
+                        if not home.online
+                          section
+                            row padding-top=8 padding-bottom=8
+                              column flex=1 min-width=0 gap=4
+                                text `${home.computer} is offline` font-weight=600 testId="offline"
+                                text "Mates runs on your computer. Wake it or open Mates there. Messages you send wait here, and routines that were due run late, not twice." color="text.secondary" font="-exact-subheadline"
+                            row
+                              button press=retryOnline flex=1 disabled=pending(homeRetry) testId="retry-online"
+                                text (pending(homeRetry) ? "Looking for your computer…" : "Try again")
+                        for w in home.waiting key=w.id
+                          link href=path("approval", w.id) testId=`waiting-${w.id}` display="flex" align-items="center" gap=12
+                            margin="6px 16px 10px" padding="12px 12px 12px 14px" border-radius=22 background-color="surface.group"
+                            column width=28 height=36 align-items="center" justify-content="center" flex-shrink=0
+                              image "symbol:mail" width=18 height=18 color="text.secondary"
+                            column flex=1 min-width=0
+                              text "Waiting for your OK" font-size=13 line-height="17px" font-weight=500 color="text.warn"
+                              text w.title font-size=15 line-height="20px" font-weight=600
+                            row height=34 padding="0 14px" border-radius=17 align-items="center" background-color="fill.selected"
+                              text "Review" color="ink.on-selected" font-size=14 font-weight=600
+                        for c in home.chats.filter(x => not x.agentPreview) key=c.id
+                          link href=path("chat", c.id) testId=`chat-${c.id}`
+                            ChatRow(id=c.id, avatar=avatarOf(c.id), name=c.name, time=c.time, preview=c.preview, unread=c.unread, needsYou=c.needsYou, last=true)
+                        text "More agents · preview" padding="22px 32px 7px" font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+                        for c, i in home.chats.filter(x => x.agentPreview) key=c.id
+                          link href=path("page", "handoff") testId=`chat-${c.id}`
+                            ChatRow(id=c.id, avatar=avatarOf(c.id), name=c.name, time=c.time, preview=c.preview, unread=c.unread, needsYou=c.needsYou, last=(i == home.chats.filter(x => x.agentPreview).length - 1))
+                        text "Other agents are a preview. Only Mates can act for you today." padding="14px 32px 0" text-align="center" font-size=13 line-height="18px" color="text.tertiary"
+                        text "Prepared for you" padding="22px 32px 7px" font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+                        link href=path("page", "prepared") testId="open-prepared" display="flex" flex-direction="column" gap=2
+                          margin="0 16px 24px" padding="12px 16px" border-radius=22 background-color="surface.group"
+                          text "Recover €480" font-weight=600
+                          text "Unused Juniper Tools credit · draft ready" color="text.secondary" font-size=15 line-height="20px"
+                    else if e.name == "chat"
+                      list id=`content-${e.id}` appearance="none" virtualized=true scroll-start="end" flex=1 min-height=0 align-content="end" padding-bottom=40 testId="transcript"
+                        for r in thread.rows key=r.id
+                          column padding="7px 16px"
+                            if r.kind == "day"
+                              text r.body align-self="center" color="text.day" font-size=12 line-height="16px" font-weight=500 padding="4px 0"
+                            else if r.kind == "mine"
+                              text r.body align-self="flex-end" max-width="80%" padding="10px 14px" border-radius="20px 20px 6px 20px"
+                                background-color="bubble.mine" color="ink.mine" font-size=16 line-height="22px" white-space="pre-wrap" testId=`message-${r.id}`
+                            else if r.kind == "steps"
+                              column align-self="flex-start" testId=`steps-${r.id}`
+                                button press=toggleSteps aria-expanded=stepsOpen testId=`toggle-steps-${r.id}` appearance="none" display="flex" align-items="center" gap=6 height=28 padding="0 10px" border-radius=14 background-color="fill.steps" color="text.secondary" font-size=13 line-height="18px" font-weight=500
+                                  image "symbol:ic.chat-stepok" width=15 height=15 aria-hidden=true
+                                  text r.body
+                                  image "symbol:ic.chat-stepchev" width=14 height=14 aria-hidden=true transform=(stepsOpen ? "rotate(180deg)" : "none")
+                                if stepsOpen
+                                  text r.detail white-space="pre-line" color="text.secondary" font-size=13 line-height="24px" margin="8px 0 0 13px" padding-left=12 border-left-width=1.5 border-left-style="solid" border-left-color="line.hair"
+                            else if r.kind == "agent"
+                              text r.body padding-right=12 font-size=16 line-height="24px" color="text.body" white-space="pre-wrap" testId=`message-${r.id}` contextmenu=openActions
+                            else
+                              column gap=12 padding=14 border-radius=24 background-color="surface.group" testId=`approval-${r.id}`
+                                row gap=10 align-items="center"
+                                  row width=34 height=34 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                                    image "symbol:ic.chat-okicon" width=23 height=23 aria-hidden=true
+                                  column flex=1 min-width=0
+                                    text r.body font-size=16 line-height="21px" font-weight=600 color="text.ok"
+                                    text r.detail color="text.secondary" font-size=13 line-height="17px" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                  text "Needs your OK" color="text.warn" font-size=13 line-height="18px" font-weight=500 white-space="nowrap"
+                                column border-radius=14 background-color="surface.raised2" padding="2px 12px" gap="0.5px"
+                                  row gap=10 padding="9px 0"
+                                    text "To" color="text.label" width=58 flex-shrink=0 font-size=14 line-height="19px"
+                                    text approval.to flex=1 font-size=14 line-height="19px"
+                                  row gap=10 padding="9px 0" border-top-width=0.5 border-top-style="solid" border-top-color="line.hair"
+                                    text "Subject" color="text.label" width=58 flex-shrink=0 font-size=14 line-height="19px"
+                                    text approval.subject flex=1 font-size=14 line-height="19px"
+                                text approval.body color="text.body2" font-size=14 line-height="20px" padding="0 2px" line-clamp=2
+                                row gap=8
+                                  button press=notNow(r.id) testId="not-now" appearance="none" flex=1 height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.seg" color="text.primary" font-size=16 font-weight=600
+                                    text "Not now"
+                                  button press=openApproval(r.id) testId="review" appearance="none" flex=1 height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="AccentColor" color="ink.on-accent" box-shadow="0 10px 26px -12px rgba(255, 145, 172, 0.7)" font-size=16 font-weight=600
+                                    text "Review"
+                        column padding="7px 16px 16px" gap=14
+                          for m in sentMessages key=m
+                            text m align-self="flex-end" max-width="80%" padding="10px 14px" border-radius="20px 20px 6px 20px" background-color="bubble.mine" color="ink.mine" font-size=16 line-height="22px" white-space="pre-wrap" testId="sent-message"
+                          row gap=6 align-items="center" padding-left=4 color="text.day"
+                            image "symbol:ic.chat-hold" width=14 height=14 aria-hidden=true
+                            text "Mates is waiting. Nothing is sent without your OK." font-size=13 line-height="18px"
+                      row padding="8px 12px 12px" gap=8 align-items="center" flex-shrink=0
+                        link href=path("sheet", "attach") aria-label="Add photos or files" testId="open-attach" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                          image "symbol:ic.chat-attach" width=22 height=22
+                        row flex=1 min-width=0 height=44 border-radius=22 align-items="center" padding="0 6px 0 16px" background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)"
+                          input value=draft input=editDraft submit=sendDraft placeholder="Message Mates" aria-label="Message" flex=1 min-width=0 testId="composer" background-color="transparent" border-width=0 padding=0 font-size=17 color="text.primary"
+                          if draft.trim() == ""
+                            link href=path("sheet", "voice") aria-label="Voice message" testId="open-voice" width=34 height=34 display="flex" align-items="center" justify-content="center" color="text.secondary"
+                              image "symbol:ic.chat-mic" width=20 height=20
+                          else
+                            button press=sendDraft aria-label="Send" testId="send-message" appearance="none" width=34 height=34 border-radius=17 display="flex" align-items="center" justify-content="center" background-color="fill.selected" color="ink.on-selected"
+                              image "symbol:send" width=18 height=18
+                    else if e.name == "approval"
+                      column flex=1 min-height=0
+                        list appearance="none" id=`content-${e.id}` flex=1 min-height=0 testId="approval"
+                          column margin="0 16px" border-radius=22 overflow="hidden" background-color="line.card" gap="0.5px"
+                            row min-height=46 padding="0 16px" gap=12 align-items="center" background-color="surface.group"
+                              text "From" width=56 flex-shrink=0 font-size=14 line-height="19px" color="text.label"
+                              text approval.from flex=1 min-width=0 font-size=14 line-height="19px"
+                            row min-height=46 padding="0 16px" gap=12 align-items="center" background-color="surface.group"
+                              text "To" width=56 flex-shrink=0 font-size=14 line-height="19px" color="text.label"
+                              row padding="4px 10px" border-radius=14 background-color="fill.seg"
+                                text approval.to font-size=14 line-height="19px" font-weight=500
+                            row min-height=46 padding="0 16px" gap=12 align-items="center" background-color="surface.group"
+                              text "Subject" width=56 flex-shrink=0 font-size=14 line-height="19px" color="text.label"
+                              text approval.subject flex=1 min-width=0 font-size=14 line-height="19px"
+                            column padding="14px 16px" gap=14 background-color="surface.group"
+                              text approval.body white-space="pre-line" testId="approval-body" font-size=16 line-height="25px"
+                              button press=toggleSource aria-expanded=sourceOpen testId="approval-source" appearance="none" padding="10px 12px" border-radius=14 display="flex" flex-direction="column" align-items="stretch" gap=8 background-color="fill.seg" color="text.primary" text-align="left"
+                                row align-items="center" justify-content="space-between"
+                                  text approval.source font-size=13 line-height="18px" color="text.secondary"
+                                  image "symbol:ic.chev" width=13 height=13 color="text.secondary" transform=(sourceOpen ? "rotate(-90deg)" : "rotate(90deg)") aria-hidden=true
+                                if sourceOpen
+                                  text approval.sourceBody font-size=14 line-height="20px" color="text.secondary"
+                          row margin="12px 16px 16px" padding="12px 14px" gap=10 border-radius=18 align-items="flex-start" background-color="surface.group" color="text.secondary"
+                            image "symbol:ic.cx-shield" width=16 height=16 aria-hidden=true
+                            text approval.promise flex=1 min-width=0 font-size=13 line-height="18px"
+                        column padding="8px 16px 27px" gap=10 flex-shrink=0
+                          PrimaryButton(label="Send", press=send(e.params.id), disabled=false, testId="send")
+                          button press=back testId="edit-first" appearance="none" height=52 border-radius=26 display="flex" align-items="center" justify-content="center" background-color="fill.seg" color="text.primary" font-size=17 font-weight=600
+                            text "Edit first"
+                    else if e.name == "code"
+                      column id=`content-${e.id}` padding="0 20px"
+                        row gap=10 align-items="center" padding-top=10
+                          row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                            image "symbol:ic.code-key" width=23 height=23 aria-hidden=true
+                          text "Verification code" flex=1 font-size=14 font-weight=500 color="text.secondary"
+                          button press=back aria-label="Cancel" testId="cancel-code" appearance="none" width=34 height=34 padding=0 border-radius=17 display="flex" align-items="center" justify-content="center" flex-shrink=0 background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)" color="text.primary"
+                            image "symbol:ic.bar-close" width=18 height=18
+                        text "Enter the code from booking.com" role="heading" aria-level=1 font-size=22 line-height="28px" font-weight=700 letter-spacing="-0.4px" margin-top=14
+                        text "Sent to your phone by text just now." font-size=14 line-height="20px" color="text.secondary" margin-top=2
+                        row gap=7 margin-top=16 position="relative"
+                          for i in [0, 1, 2, 3, 4, 5] key=i
+                            row flex=1 height=54 border-radius=14 align-items="center" justify-content="center" background-color="surface.cell" border-style="solid" border-width=(i == code.length ? 1.5 : 1) border-color=(i == code.length ? "AccentColor" : "line.cell")
+                              text code.slice(i, i + 1) font-size=26 font-weight=600 aria-hidden=true
+                          input value=code input=editCode submit=submitCode inputmode="numeric" autocomplete="one-time-code" maxlength=6 aria-label="Verification code" testId="code" position="absolute" inset=0 opacity=0
+                        if codeError != "" and not pending(codeSent)
+                          text codeError color="text.danger" font-size=13 margin-top=10 testId="code-error"
+                        row gap=6 align-items="center" margin="12px 2px 14px" color="text.secondary"
+                          image "symbol:ic.code-note" width=14 height=14 aria-hidden=true
+                          text "Mates types it in privately. It never shows in the chat." font-size=13 line-height="18px"
+                        PrimaryButton(label="Send code", press=submitCode, disabled=(code.trim().length != 6), testId="send-code")
+                    else if e.name == "scheduled"
+                      list appearance="none" id=`content-${e.id}` flex=1 min-height=0 testId="scheduled"
+                        row role="radiogroup" aria-label="Show" display="flex" height=34 padding=2 margin="3px 16px 0" border-radius=17 background-color="fill.seg" box-sizing="border-box"
+                          button role="radio" aria-checked=(segment == "routines") press=setSegment("routines") testId="seg-routines" appearance="none" flex=1 height=30 border-radius=15 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(segment == "routines" ? "fill.thumb" : "transparent") box-shadow=(segment == "routines" ? "0 3px 8px rgba(0, 0, 0, 0.18)" : "none")
+                            text "Routines"
+                          button role="radio" aria-checked=(segment == "calendar") press=setSegment("calendar") testId="seg-calendar" appearance="none" flex=1 height=30 border-radius=15 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(segment == "calendar" ? "fill.thumb" : "transparent") box-shadow=(segment == "calendar" ? "0 3px 8px rgba(0, 0, 0, 0.18)" : "none")
+                            text "Calendar"
+                          button role="radio" aria-checked=(segment == "tasks") press=setSegment("tasks") testId="seg-tasks" appearance="none" flex=1 height=30 border-radius=15 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(segment == "tasks" ? "fill.thumb" : "transparent") box-shadow=(segment == "tasks" ? "0 3px 8px rgba(0, 0, 0, 0.18)" : "none")
+                            text "Tasks"
+                        if segment == "routines"
+                          section
+                            header padding="22px 16px 7px"
+                              text "Running now" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                            link href=path("routine", "brief") testId="running-card" display="flex" align-items="center" gap=14 margin="0 16px" padding="14px 16px" border-radius=24 background-color="surface.group" color="text.primary" text-decoration="none"
+                              row width=44 height=44 border-radius=22 flex-shrink=0 align-items="center" justify-content="center" border-width=3 border-style="solid" border-color="line.ring" box-sizing="border-box"
+                                text `${scheduled.running.done}/${scheduled.running.total}` font-size=11 font-weight=600 color="text.body2" font-variant-numeric="tabular-nums"
+                              column flex=1 min-width=0 gap=2
+                                text scheduled.running.name font-size=16 line-height="21px" font-weight=600
+                                text scheduled.running.step font-size=13 line-height="18px" color="text.secondary" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                              button testId="stop-running" appearance="none" height=32 padding="0 14px" border-radius=16 display="flex" align-items="center" background-color="fill.seg" color="text.primary" font-size=14 font-weight=600
+                                text "Stop"
+                          section
+                            header padding="22px 16px 7px"
+                              text "Routines" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                              for r in scheduled.routines key=r.id
+                                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary"
+                                  link href=path("routine", r.id) testId=`routine-${r.id}` flex=1 min-width=0 display="flex" flex-direction="column" gap=1 padding="11px 0" color="text.primary" text-decoration="none"
+                                    text r.name font-size=16 line-height="21px" font-weight=600
+                                    text r.schedule color="text.secondary" font-size=13 line-height="18px"
+                                    text r.status color=(r.warn ? "text.warn" : "text.secondary") font-size=13 line-height="18px"
+                                  input type="checkbox" switch checked=(not routinesOff.includes(r.id)) change=toggleRoutine(r.id) aria-label=r.name testId=`routine-on-${r.id}`
+                          section
+                            header padding="22px 16px 7px"
+                              text "Coming up" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                              for u in scheduled.upcoming key=u.id
+                                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary"
+                                  text u.time width=72 font-weight=600 font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+                                  text u.name flex=1 font-size=16 line-height="21px"
+                                  text u.day color="text.secondary" font-size=16 line-height="21px"
+                        else if segment == "calendar"
+                          section
+                            header padding="22px 16px 7px"
+                              text "Coming up" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                              for u in scheduled.upcoming key=u.id
+                                row testId=`upcoming-${u.id}` display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                  text u.time width=72 color="text.secondary" font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+                                  text u.name flex=1 font-size=16 line-height="21px"
+                                  text u.day color="text.secondary" font-size=16 line-height="21px"
+                        else
+                          section
+                            header padding="22px 16px 7px"
+                              text "Tasks" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                              for k in scheduled.tasks key=k.id
+                                link href=path("task", k.id) testId=`task-${k.id}` display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                  column flex=1 min-width=0 gap=1 padding="11px 0" padding-top=4 padding-bottom=4
+                                    text k.name font-size=16 line-height="21px"
+                                    text k.status color=(k.warn ? "text.warn" : "text.secondary") font="-exact-footnote"
+                                  image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                    else if e.name == "vault"
+                      list appearance="none" id=`content-${e.id}` flex=1 min-height=0 testId="vault"
+                        row margin="4px 16px 12px" height=38 border-radius=19 background-color="fill.seg" align-items="center" gap=7 padding="0 12px" color="text.label"
+                          image "symbol:ic.bar-search" width=17 height=17 aria-hidden=true
+                          input value=vaultQuery input=editVaultQuery type="search" placeholder="Search logins and cards" aria-label="Search logins and cards" testId="vault-search" flex=1 min-width=0 background-color="transparent" border-width=0 padding=0 font-size=17 color="text.primary"
+                        link href=path("activity", "week") testId="vault-activity-link" display="flex" align-items="center" gap=12 margin="0 16px" padding="12px 14px" border-radius=22 background-color="surface.group" color="text.primary" text-decoration="none"
+                          row width=40 height=40 border-radius=10 align-items="center" justify-content="center" flex-shrink=0 background-color="surface.raised" color="text.icon"
+                            image "symbol:ic.bar-list" width=22 height=22 aria-hidden=true
+                          column flex=1 min-width=0 gap=1
+                            text "This week" font-size=13 line-height="18px" color="text.secondary"
+                            text vault.week font-size=17 line-height="22px" font-weight=600
+                            text vault.held font-size=13 line-height="18px" color="text.secondary"
+                          image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                        section
+                          header padding="22px 16px 7px"
+                            text "Logins" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            for l in vault.logins.filter(x => vaultQuery == "" or x.site.toLowerCase().includes(vaultQuery.toLowerCase())) key=l.id
+                              link href=path("login", l.id) testId=`login-${l.id}` display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                image "symbol:globe" color="text.secondary"
+                                column flex=1 min-width=0 gap=1 padding="11px 0"
+                                  text l.site font-size=16 line-height="21px"
+                                  text l.user color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                        section
+                          header padding="22px 16px 7px"
+                            text "Cards" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            for c in vault.cards.filter(x => vaultQuery == "" or x.name.toLowerCase().includes(vaultQuery.toLowerCase())) key=c.id
+                              link href=path("card", c.id) testId=`card-${c.id}` display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                column flex=1 min-width=0 gap=1 padding="11px 0"
+                                  text c.name font-size=16 line-height="21px"
+                                  text c.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                if c.isDefault
+                                  text "Default" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                        section
+                          header padding="22px 16px 7px"
+                            text "Saved sessions" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            for s in vault.sessions key=s.id
+                              link href=path("session", s.id) testId=`session-${s.id}` display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                image "symbol:globe" color="text.secondary"
+                                column flex=1 min-width=0 gap=1 padding="11px 0"
+                                  text s.site font-size=16 line-height="21px"
+                                  text s.status color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                          footer padding="7px 32px 0"
+                            text "Mates never sees your passwords, codes or card numbers. Your computer fills them in when you say so." font-size=13 line-height="18px" color="text.tertiary"
+                    else if e.name == "agent"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        AgentPage(id=e.params.id, scrollId=`content-${e.id}`)
+                    else if e.name == "sheet"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        ChatSheet(id=e.params.id, scrollId=`content-${e.id}`, sendText=sendText, done=closeSheet)
+                    else if e.name == "share"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        ShareSheet(scrollId=`content-${e.id}`, title=searchParam(e, "title"), body=searchParam(e, "text"), link=searchParam(e, "url"), files=sharedFiles(e, "files").files, sendText=sendText, close=back)
+                    else if e.name == "page"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        ChatPage(id=e.params.id, scrollId=`content-${e.id}`)
+                    else if e.name == "routine"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        RoutineScreen(id=e.params.id, scrollId=`content-${e.id}`)
+                    else if e.name == "task"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        TaskScreen(id=e.params.id, scrollId=`content-${e.id}`, enterCode=openCardCode, follow=followTask)
+                    else if e.name == "login"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        VaultLogin(id=e.params.id, scrollId=`content-${e.id}`)
+                    else if e.name == "card"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        VaultCard(id=e.params.id, scrollId=`content-${e.id}`)
+                    else if e.name == "session"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        VaultSession(id=e.params.id, scrollId=`content-${e.id}`)
+                    else if e.name == "usage"
+                      list appearance="none" id=`content-${e.id}` flex=1 min-height=0 testId="usage"
+                        row role="radiogroup" aria-label="Period" display="flex" height=34 padding=2 margin="3px 16px 0" border-radius=17 background-color="fill.seg" box-sizing="border-box"
+                          button role="radio" aria-checked=(span == "week") press=setSpan("week") testId="span-week" appearance="none" flex=1 height=30 border-radius=15 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(span == "week" ? "fill.thumb" : "transparent") box-shadow=(span == "week" ? "0 3px 8px rgba(0, 0, 0, 0.18)" : "none")
+                            text "Week"
+                          button role="radio" aria-checked=(span == "month") press=setSpan("month") testId="span-month" appearance="none" flex=1 height=30 border-radius=15 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(span == "month" ? "fill.thumb" : "transparent") box-shadow=(span == "month" ? "0 3px 8px rgba(0, 0, 0, 0.18)" : "none")
+                            text "Month"
+                        column padding="18px 16px 0" gap=0
+                          text usage.span font-size=15 line-height="20px" font-weight=500 color="text.secondary"
+                          text usage.total font-size=52 line-height="60px" font-weight=700 letter-spacing="-1.8px" font-variant-numeric="tabular-nums" testId="usage-total"
+                          row height=10 margin-top=12 border-radius=5 background-color="fill.seg" overflow="hidden" role="meter" aria-label="Monthly limit used"
+                            row width=`${usage.used * 100}%` height=10 border-radius=5 background-color="AccentColor"
+                          row justify-content="space-between" margin="6px 0 8px" font-size=12 line-height="16px" font-weight=500 color="text.label"
+                            text usage.usedText
+                            text usage.limit
+                          link href=path("upage", "limit-month") testId="open-limit" display="flex" align-items="center" gap=2 margin-top=6 color="AccentColor" font-size=14 font-weight=500 text-decoration="none"
+                            text "Monthly limit"
+                            text `$${limit}` testId="limit-value"
+                            image "symbol:ic.chev" width=12 height=12 color="AccentColor" aria-hidden=true
+                        link href=path("upage", "breakdown") testId="open-breakdown" display="flex" flex-direction="column" margin="14px 16px 0" padding="16px 14px 12px" border-radius=26 background-color="surface.group" color="text.primary" text-decoration="none" aria-label="Breakdown"
+                          row height=124 align-items="flex-end" gap=3
+                            for b in usage.bars key=b.id
+                              row flex=1 height=b.h border-radius=3 background-color="fill.thumb"
+                          row justify-content="space-between" margin-top=8 font-size=11 line-height="13px" color="text.tertiary"
+                            text "4 Nov"
+                            text "Today"
+                        section
+                          header padding="22px 16px 7px"
+                            text "By provider" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            for p in usage.providers key=p.id
+                              row testId=`provider-${p.id}` flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
+                                  image `assets/${p.id}.svg` width=18 height=18 alt=""
+                                text p.name flex=1 font-size=16 line-height="21px"
+                                text p.share color="text.secondary" font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+                                text p.amount font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+                        section
+                          header padding="22px 16px 7px"
+                            text "Today" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            for s in usage.entries key=s.id
+                              link href=path("upage", "log") testId=`spend-${s.id}` flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                                column flex=1 min-width=0 gap=1 padding="11px 0"
+                                  text s.title font-size=16 line-height="21px"
+                                  text s.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                text s.amount font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+                                image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                    else if e.name == "more"
+                      list appearance="none" id=`content-${e.id}` flex=1 min-height=0 testId="more"
+                        section
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            row flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:person" color="text.secondary"
+                              link href=path("setting", "account") testId="open-account" flex=1 min-width=0
+                                column flex=1 min-width=0 gap=2
+                                  text "Rick" font-weight=600
+                                  text `Paired with ${home.computer}` color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        section
+                          header padding="22px 16px 7px"
+                            text "Mates" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            link href=path("setting", "agents") testId="more-agents" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:people" color="text.secondary"
+                              text "Agents" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "1 · preview" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "apps") testId="more-apps" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:layers" color="text.secondary"
+                              text "Apps" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "4 connected" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "memory") testId="more-memory" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:book" color="text.secondary"
+                              text "Memory" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "41 notes" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "models") testId="more-models" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:sparkles" color="text.secondary"
+                              text "Models" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "Anthropic, OpenAI" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "privacy") testId="more-privacy" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:lock" color="text.secondary"
+                              text "Privacy" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                        section
+                          header padding="22px 16px 7px"
+                            text "This phone" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            link href=path("setting", "appearance") testId="more-appearance" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:moon" color="text.secondary"
+                              text "Appearance" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text theme color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "notifications") testId="more-notifications" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:notifications" color="text.secondary"
+                              text "Notifications" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text (notifyApprovals ? "On" : "Off") color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "voice") testId="more-voice" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:waveform" color="text.secondary"
+                              text "Voice" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text voice color="text.secondary" testId="more-voice-value" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "language") testId="more-language" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:translate" color="text.secondary"
+                              text "Language" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text language color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                        section
+                          header padding="22px 16px 7px"
+                            text "Your computer" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            link href=path("setting", "devices") testId="more-devices" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:smartphone" color="text.secondary"
+                              text "Devices" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "MacBook Pro" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "computer") testId="more-computer" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:adjust" color="text.secondary"
+                              text "Computer use" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "On" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "files") testId="more-files" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:document" color="text.secondary"
+                              text "Local files" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "2 folders" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                        section
+                          header padding="22px 16px 7px"
+                            text "Help" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+                          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                            link href=path("setting", "feedback") testId="more-feedback" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:mail" color="text.secondary"
+                              text "Send feedback" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                            link href=path("setting", "about") testId="more-about" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                              image "symbol:info" color="text.secondary"
+                              text "About Mates" flex="1 1 6rem" min-width=0 font-size=16 line-height="21px"
+                              text "0.9.8" color="text.secondary" font-size=16 line-height="21px"
+                              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+                          footer padding="7px 32px 0"
+                            text "Mates 0.9.8 · Mobile 1.0 (1)" font-size=13 line-height="18px" color="text.tertiary"
+                    else if e.name == "setting" and not isSettingScreen(e.params.id)
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        MorePage(id=e.params.id, scrollId=`content-${e.id}`, done=closeSheet, unpair=unpairPhone)
+                    else if e.name == "msheet"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        MorePage(id=e.params.id, scrollId=`content-${e.id}`, done=closeSheet, unpair=unpairPhone)
+                    else if e.name == "run"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        RunLog(id=e.params.id, scrollId=`content-${e.id}`)
+                    else if e.name == "rsheet"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        RoutineForm(id=e.params.id, scrollId=`content-${e.id}`, done=closeSheet)
+                    else if e.name == "activity"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        VaultActivity(scrollId=`content-${e.id}`)
+                    else if e.name == "vsheet"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        VaultForm(id=e.params.id, scrollId=`content-${e.id}`, done=closeSheet)
+                    else if e.name == "upage"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        UsagePage(id=e.params.id, scrollId=`content-${e.id}`, limit=limit, setLimit=setLimit)
+                    else if e.name == "setting"
+                      column flex=1 min-height=0 display="flex" flex-direction="column"
+                        SettingScreen(id=e.params.id, scrollId=`content-${e.id}`, theme=theme, voice=voice, language=language, approvals=notifyApprovals, routines=notifyRoutines, replies=notifyReplies, chooseTheme=setTheme, chooseVoice=setVoice, chooseLanguage=setLanguage, setApprovals=setNotifyApprovals, setRoutines=setNotifyRoutines, setReplies=setNotifyReplies, testNotify=testNotify)
+                    else
+                      EmptyState(symbol="symbol:info", title="Not here yet", message="This screen is still being built.")
+      row role="tablist" appearance="none" testId="tabs" display=((onboarding == "done" or onboarding == "live") and isTabRoot(top(nav).name) ? "flex" : "none")
+        margin="0 16px 24px" height=64 padding=4 gap=0 box-sizing="border-box" border-radius=32
+        background-color="surface.bar" backgroundMaterial="glass" box-shadow="0 14px 40px rgba(0, 0, 0, 0.5)"
+        button role="tab" appearance="none" aria-controls="panel-chats" aria-selected=(nav.tab == "chats") press=pick("chats") testId="tab-chats" flex=1 min-width=0
+          display="flex" flex-direction="column" align-items="center" justify-content="center" gap=1 border-radius=28 padding=0
+          background-color=(nav.tab == "chats" ? "fill.tab" : "transparent") color=(nav.tab == "chats" ? "AccentColor" : "text.tab")
+          image (nav.tab == "chats" ? "symbol:ic.tab-chats-on" : "symbol:ic.tab-chats") width=26 height=26
+          text "Chats" font-size=10 line-height="12px" font-weight=600
+        button role="tab" appearance="none" aria-controls="panel-scheduled" aria-selected=(nav.tab == "scheduled") press=pick("scheduled") testId="tab-scheduled" flex=1 min-width=0
+          display="flex" flex-direction="column" align-items="center" justify-content="center" gap=1 border-radius=28 padding=0
+          background-color=(nav.tab == "scheduled" ? "fill.tab" : "transparent") color=(nav.tab == "scheduled" ? "AccentColor" : "text.tab")
+          image (nav.tab == "scheduled" ? "symbol:ic.tab-scheduled-on" : "symbol:ic.tab-scheduled") width=26 height=26
+          text "Scheduled" font-size=10 line-height="12px" font-weight=600
+        button role="tab" appearance="none" aria-controls="panel-vault" aria-selected=(nav.tab == "vault") press=pick("vault") testId="tab-vault" flex=1 min-width=0
+          display="flex" flex-direction="column" align-items="center" justify-content="center" gap=1 border-radius=28 padding=0
+          background-color=(nav.tab == "vault" ? "fill.tab" : "transparent") color=(nav.tab == "vault" ? "AccentColor" : "text.tab")
+          image (nav.tab == "vault" ? "symbol:ic.tab-vault-on" : "symbol:ic.tab-vault") width=26 height=26
+          text "Vault" font-size=10 line-height="12px" font-weight=600
+        button role="tab" appearance="none" aria-controls="panel-usage" aria-selected=(nav.tab == "usage") press=pick("usage") testId="tab-usage" flex=1 min-width=0
+          display="flex" flex-direction="column" align-items="center" justify-content="center" gap=1 border-radius=28 padding=0
+          background-color=(nav.tab == "usage" ? "fill.tab" : "transparent") color=(nav.tab == "usage" ? "AccentColor" : "text.tab")
+          image (nav.tab == "usage" ? "symbol:ic.tab-usage-on" : "symbol:ic.tab-usage") width=26 height=26
+          text "Usage" font-size=10 line-height="12px" font-weight=600
+        button role="tab" appearance="none" aria-controls="panel-more" aria-selected=(nav.tab == "more") press=pick("more") testId="tab-more" flex=1 min-width=0
+          display="flex" flex-direction="column" align-items="center" justify-content="center" gap=1 border-radius=28 padding=0
+          background-color=(nav.tab == "more" ? "fill.tab" : "transparent") color=(nav.tab == "more" ? "AccentColor" : "text.tab")
+          image (nav.tab == "more" ? "symbol:ic.tab-more-on" : "symbol:ic.tab-more") width=26 height=26
+          text "More" font-size=10 line-height="12px" font-weight=600

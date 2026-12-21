@@ -1,0 +1,439 @@
+test "pairing waits for a full code, then asks about notifications and opens Chats for good"
+  expect tree has "onboarding"
+  tap "start-pairing"
+  expect disabled "pair"
+  type "pair-code" "7kq-4pm"
+  expect enabled "pair"
+  tap "pair"
+  expect tree has "paired-continue"
+  tap "paired-continue"
+  expect disabled "continue-name"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "role-Founder"
+  tap "continue-roles"
+  tap "skip-jobs"
+  tap "brain-opus"
+  tap "continue-brain"
+  expect tree has "ob-connected-gmail"
+  tap "ob-connect-slack"
+  expect tree has "ob-connected-slack"
+  tap "continue-connect"
+  tap "continue-privacy"
+  expect tree has "notify-approvals"
+  tap "allow-notifications"
+  expect text "ob-step" == "Step 7 of 7"
+  tap "start-chatting"
+  clock data
+  expect tree has "chats"
+  reload
+  clock data
+  expect tree missing "onboarding"
+  expect tree has "chats"
+
+test "an approval is reviewed and sent, then the chat shows again"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "chat-mates"
+  clock data
+  expect tree has "approval-a1"
+  tap "review"
+  clock data
+  clock settle
+  expect text "approval-body" == "Hi Lena,\n\nThursday at 2:00 PM works for me. See you then.\n\nBest,\nRick"
+  tap "send"
+  clock data
+  expect tree has "transcript"
+
+test "a verification code needs six digits before it is sent"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "chat-mates"
+  clock data
+  tap "open-code"
+  clock settle
+  expect disabled "send-code"
+  type "code" "481236"
+  expect enabled "send-code"
+  tap "send-code"
+  clock data
+  expect tree has "transcript"
+
+test "each tab opens its own screen"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-scheduled"
+  clock data
+  expect tree has "routine-brief"
+  tap "seg-calendar"
+  expect tree has "upcoming-u1"
+  tap "tab-vault"
+  clock data
+  expect tree has "login-l1"
+  tap "tab-usage"
+  clock data
+  expect text "usage-total" == "$40.80"
+  tap "span-week"
+  clock data
+  expect text "usage-total" == "$9.12"
+  tap "tab-more"
+  expect tree has "more"
+
+test "a waiting task asks for the card code and can be stopped"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-scheduled"
+  clock data
+  tap "seg-tasks"
+  tap "task-t1"
+  clock data
+  clock settle
+  expect tree has "step-s3"
+  expect tree has "enter-card-code"
+  tap "enter-card-code"
+  clock settle
+  expect disabled "pay"
+  type "cvc" "123"
+  tap "pay"
+  expect tree has "card-paid"
+  back
+  clock settle
+  tap "stop-task"
+  expect tree missing "enter-card-code"
+  back
+  clock settle
+  tap "tab-vault"
+  clock data
+  tap "session-s1"
+  clock data
+  clock settle
+  tap "check-session"
+  expect text "session-status" == "Signed in · checked just now"
+
+test "More settings change what More shows and forget a memory"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-more"
+  tap "more-voice"
+  clock data
+  clock settle
+  tap "voice-sol"
+  back
+  clock settle
+  expect text "more-voice-value" == "Sol"
+  tap "more-memory"
+  clock data
+  clock settle
+  expect tree has "note-n1"
+  tap "forget-n1"
+  expect tree missing "note-n1"
+  tap "kind-Places"
+  expect tree has "note-n3"
+  expect tree missing "note-n2"
+  back
+  clock settle
+  tap "more-appearance"
+  clock settle
+  tap "theme-Light"
+  expect tree has "theme-Light"
+  back
+  clock settle
+  tap "more-feedback"
+  clock settle
+  expect disabled "send-feedback"
+  type "feedback-text" "The review sheet is clear."
+  tap "send-feedback"
+  expect tree has "feedback-sent"
+
+test "a suggestion from setup starts the chat with it typed"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "ob-suggestion"
+  clock data
+  clock settle
+  expect tree has "send-message"
+  tap "send-message"
+  expect tree has "sent-message"
+  expect tree has "open-voice"
+
+test "a new routine needs a name and a weekday before it saves"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-scheduled"
+  clock data
+  tap "new-routine"
+  clock settle
+  expect enabled "save-routine"
+  type "routine-name" ""
+  expect disabled "save-routine"
+  type "routine-name" "Market report"
+  tap "day-Mon"
+  tap "day-Tue"
+  tap "day-Wed"
+  tap "day-Thu"
+  tap "day-Fri"
+  expect disabled "save-routine"
+  tap "repeat-Daily"
+  expect enabled "save-routine"
+  tap "save-routine"
+  clock settle
+  expect tree has "routine-brief"
+
+test "a monthly limit saved on its screen shows on Usage"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-usage"
+  clock data
+  expect text "limit-value" == "$80"
+  tap "open-limit"
+  clock settle
+  expect disabled "save-limit"
+  tap "limit-120"
+  tap "save-limit"
+  back
+  clock settle
+  expect text "limit-value" == "$120"
+
+test "a card needs a full number before Vault saves it"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-vault"
+  clock data
+  tap "vault-add"
+  clock settle
+  tap "kind-card"
+  expect disabled "save-card"
+  type "card-number" "4921 8830 1247 6411"
+  type "Expiry" "08 / 28"
+  expect enabled "save-card"
+
+test "unpairing from the computer screen goes back to the start"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-more"
+  tap "more-devices"
+  clock settle
+  tap "open-device"
+  clock settle
+  tap "unpair"
+  tap "confirm-unpair"
+  clock settle
+  expect tree has "start-pairing"
+  expect tree missing "chats"
+
+test "an API key pasted from the clipboard can be connected"
+  answer source pasteText with {"text": "  sk-ant-synthetic-key-0000000000  "}
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "tab-more"
+  tap "more-models"
+  clock data
+  clock settle
+  tap "open-provider"
+  clock settle
+  expect disabled "connect-key"
+  tap "paste-key"
+  clock data
+  expect enabled "connect-key"
+
+test "a custom chat colour is used only when it is a full hex colour"
+  tap "start-pairing"
+  type "pair-code" "7KQ4PM"
+  tap "pair"
+  tap "paired-continue"
+  type "ob-name" "Rick"
+  tap "continue-name"
+  tap "skip-roles"
+  tap "skip-jobs"
+  tap "continue-brain"
+  tap "skip-connect"
+  tap "continue-privacy"
+  tap "skip-notifications"
+  tap "start-chatting"
+  clock data
+  tap "chat-mates"
+  clock data
+  tap "open-agent"
+  clock settle
+  tap "agent-color"
+  clock settle
+  type "custom-hex" "#12G45Z"
+  expect disabled "use-custom"
+  type "custom-hex" "#1E6B5A"
+  expect enabled "use-custom"
+  tap "use-custom"
+  expect text "use-custom" == "Used"
+  tap "bubble-ocean"
+  expect text "use-custom" == "Use"
+
+test "an address without https is refused before the token is sent"
+  tap "start-connect"
+  expect disabled "connect"
+  type "server-address" "http://mates.example.com"
+  type "server-token" "synthetic-token-0000000000000000000000000000000"
+  tap "connect"
+  clock data
+  expect text "connect-error" == "The address must start with https:// so your token stays private."
+  expect tree missing "live-chats"
+
+test "a refused token keeps the person on the connect screen"
+  answer fetch "https://mates.example.com/api/session" with 401 {"error": "Enter your server authentication token."}
+  tap "start-connect"
+  type "server-address" "mates.example.com"
+  type "server-token" "synthetic-token-0000000000000000000000000000000"
+  tap "connect"
+  clock data
+  expect text "connect-error" == "Your server didn’t accept this token. Enter the current one."
+  expect tree missing "live-chats"
+
+test "a connected phone shows the server's own chats and answers its approval"
+  answer fetch "https://mates.example.com/api/session" with 200 {"user": {"id": "owner"}}
+  answer fetch "https://mates.example.com/api/agents" with 200 {"agents": [{"id": "7a000000-0000-4000-8000-000000000001", "name": "Synthetic Mate", "title": "Assistant", "isDefault": true}]}
+  answer fetch "https://mates.example.com/api/state" with 200 {"threadId": "7a000000-0000-4000-8000-000000000002", "turns": [], "verificationRequests": [], "messages": [{"id": "7a000000-0000-4000-8000-000000000003", "role": "user", "text": "Email the synthetic contact", "createdAt": "2026-01-05T10:00:00.000Z"}, {"id": "7a000000-0000-4000-8000-000000000004", "role": "assistant", "text": "Ready to send.", "createdAt": "2026-01-05T10:01:00.000Z", "approval": {"id": "7a000000-0000-4000-8000-000000000005", "state": "pending", "title": "Send email", "app": "Synthetic Mail", "slug": "mail", "fields": [{"label": "To", "value": "contact@example.com"}]}}]}
+  answer fetch "https://mates.example.com/api/messages" method POST with 409 {"error": "This approval is no longer waiting."}
+  tap "start-connect"
+  type "server-address" "mates.example.com"
+  type "server-token" "synthetic-token-0000000000000000000000000000000"
+  tap "connect"
+  clock data
+  expect tree has "live-chat-7a000000-0000-4000-8000-000000000001"
+  expect tree missing "chat-mates"
+  expect text "live-server" == "mates.example.com"
+  tap "live-chat-7a000000-0000-4000-8000-000000000001"
+  clock data
+  expect text "live-agent-7a000000-0000-4000-8000-000000000004" == "Ready to send."
+  expect tree has "live-approval-7a000000-0000-4000-8000-000000000005"
+  tap "live-accept"
+  clock data
+  expect text "live-answer-error" == "This approval is no longer waiting."
+  expect tree has "live-accept"

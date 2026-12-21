@@ -1,0 +1,456 @@
+use PrimaryButton, ChatRow from "./ui.contract"
+
+shape LiveReply
+  ok: bool
+  error: string
+
+shape LiveChat
+  id: string
+  name: string
+  time: string
+  preview: string
+  needsYou: bool
+
+shape LiveHome
+  server: string
+  error: string
+  signedOut: bool
+  chats: LiveChat[]
+
+shape LiveField
+  id: string
+  label: string
+  value: string
+
+shape LiveOption
+  id: string
+  label: string
+  detail: string
+
+shape LiveRow
+  id: string
+  kind: string
+  body: string
+  approval: string
+  app: string
+  state: string
+  fields: LiveField[]
+  options: LiveOption[]
+  decline: string
+  accept: string
+  failure: string
+
+shape LiveThread
+  id: string
+  name: string
+  thread: string
+  error: string
+  working: bool
+  code: string
+  codeKind: string
+  rows: LiveRow[]
+
+shape LiveRoutine
+  id: string
+  name: string
+  schedule: string
+  status: string
+  warn: bool
+  on: bool
+  revision: number
+  running: bool
+
+shape LiveTask
+  id: string
+  name: string
+  status: string
+  detail: string
+  warn: bool
+  open: bool
+
+shape LiveScheduled
+  error: string
+  routines: LiveRoutine[]
+  tasks: LiveTask[]
+
+shape LiveItem
+  id: string
+  title: string
+  detail: string
+
+shape LiveVault
+  error: string
+  logins: LiveItem[]
+  cards: LiveItem[]
+  sessions: LiveItem[]
+
+shape LiveSpend
+  id: string
+  title: string
+  detail: string
+  amount: string
+
+shape LiveUsage
+  error: string
+  total: string
+  used: number
+  limit: string
+  plan: string
+  entries: LiveSpend[]
+
+component LiveConnect
+  props
+    connected: action
+    cancel: action
+  state address = ""
+  state token = ""
+  mutation joined as shape LiveReply then joinedOk
+  derive problem = match joined { case some(r) => r.error, case none => "" }
+  action editAddress(v: string)
+    address = v
+  action editToken(v: string)
+    token = v
+  action join
+    if address.trim() != "" and token.trim() != "" and not pending(joined)
+      send joined = liveConnect(address, token)
+  action joinedOk
+    if problem == ""
+      connected()
+  view
+    column flex=1 min-height=0 testId="live-connect"
+      row height=44 padding="0 16px" align-items="center" margin-top=4 flex-shrink=0
+        button press=cancel aria-label="Back" testId="connect-back" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.glass" backgroundMaterial="glass" color="text.primary"
+          image "symbol:ic.bar-back" width=22 height=22
+      scroll flex=1 min-height=0
+        column padding="16px 24px 0" gap=8 align-items="center"
+          text "Connect to your server" role="heading" aria-level=1 font-size=28 line-height="34px" font-weight=700 letter-spacing="-0.6px" text-align="center"
+          text "Use the address you open Mates at, and the token from your server’s settings file (NOD_AUTH_TOKEN)." font-size=15 line-height="21px" color="text.secondary" text-align="center"
+        column margin="24px 16px 0" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          column padding="11px 16px" gap=2 background-color="surface.group"
+            text "Server address" font-size=13 line-height="18px" color="text.secondary"
+            input value=address input=editAddress inputmode="url" placeholder="https://mates.example.com" aria-label="Server address" autocapitalize="none" autocorrect="off" spellcheck=false testId="server-address" background-color="transparent" border-width=0 padding="4px 0" font-size=16 line-height="21px" color="text.primary"
+          column padding="11px 16px" gap=2 background-color="surface.group"
+            text "Server token" font-size=13 line-height="18px" color="text.secondary"
+            input type="password" value=token input=editToken submit=join autocomplete="off" placeholder="Paste your token" aria-label="Server token" testId="server-token" background-color="transparent" border-width=0 padding="4px 0" font-size=16 line-height="21px" color="text.primary"
+        if problem != "" and not pending(joined)
+          text problem role="alert" testId="connect-error" margin="12px 32px 0" font-size=14 line-height="20px" color="text.danger"
+        text "The token gives full control of Mates. This phone keeps it in secure storage and sends it only to this address." margin="12px 32px 0" font-size=13 line-height="18px" color="text.tertiary"
+      column padding="18px 16px 34px"
+        PrimaryButton(label=(pending(joined) ? "Connecting…" : "Connect"), press=join, disabled=(address.trim() == "" or token.trim() == "" or pending(joined)), testId="connect")
+
+component LiveError
+  props
+    message: string
+    label: string
+    retry: action
+  view
+    column margin="6px 16px 12px" padding=16 gap=12 border-radius=22 background-color="surface.group" testId="live-error"
+      text message role="alert" font-size=15 line-height="21px" color="text.warn"
+      button press=retry testId="live-retry" appearance="none" height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.seg" color="text.primary" font-size=16 font-weight=600
+        text label
+
+component LiveHeading
+  props
+    label: string
+  view
+    text label role="heading" aria-level=2 padding="22px 32px 7px" font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+
+component LiveChats
+  props
+    shown: bool
+    scrollId: string
+    leave: action
+  resource home = liveHome() when shown as shape LiveHome else empty()
+  action reload
+    refresh home
+  task poll mount
+    every(5000, tick)
+  action tick
+    if shown and not pending(home)
+      refresh home
+  view
+    list id=scrollId appearance="none" flex=1 min-height=0 testId="live-chats"
+      if home.server != ""
+        text home.server padding="0 16px 8px" font-size=13 line-height="18px" color="text.secondary" testId="live-server"
+      if home.signedOut
+        LiveError(message=home.error, label="Sign in again", retry=leave)
+      else if home.error != ""
+        LiveError(message=home.error, label="Try again", retry=reload)
+      else if home.chats.isEmpty()
+        row justify-content="center" padding=40
+          progress aria-label="Loading chats"
+      for c, i in home.chats key=c.id
+        link href=path("chat", c.id) testId=`live-chat-${c.id}`
+          ChatRow(id=c.id, avatar="assets/agents/mates.png", name=c.name, time=c.time, preview=c.preview, unread=false, needsYou=c.needsYou, last=(i == home.chats.length - 1))
+
+component LiveChatScreen
+  props
+    id: string
+    shown: bool
+    scrollId: string
+    close: action
+  state draft = ""
+  state code = ""
+  resource thread = liveThread(id) when shown as shape LiveThread else empty()
+  mutation sent as shape LiveReply refreshes thread then sentOk
+  mutation answered as shape LiveReply refreshes thread
+  mutation coded as shape LiveReply refreshes thread then codedOk
+  mutation stopped as shape LiveReply refreshes thread
+  derive sendError = match sent { case some(r) => r.error, case none => "" }
+  derive answerError = match answered { case some(r) => r.error, case none => "" }
+  derive codeError = match coded { case some(r) => r.error, case none => "" }
+  derive stopError = match stopped { case some(r) => r.error, case none => "" }
+  task poll mount
+    every(3000, tick)
+  action tick
+    if shown and not pending(thread)
+      refresh thread
+  action reload
+    refresh thread
+  action editDraft(v: string)
+    draft = v
+  action submit
+    if draft.trim() != "" and thread.id == id and thread.name != "" and not pending(sent)
+      send sent = liveSend(id, thread.thread, draft.trim())
+  action sentOk
+    if sendError == ""
+      draft = ""
+  action approve(row: string, approval: string, yes: bool, label: string)
+    if not pending(answered)
+      send answered = liveApprove(id, thread.thread, row, approval, yes, label)
+  action choose(row: string, option: string, label: string)
+    if not pending(answered)
+      send answered = liveChoose(id, thread.thread, row, option, label)
+  action editCode(v: string)
+    code = v
+  action submitCode
+    if code.trim() != "" and not pending(coded)
+      send coded = liveCode(id, thread.thread, thread.code, code)
+  action codedOk
+    if codeError == ""
+      code = ""
+  action stop
+    if not pending(stopped)
+      send stopped = liveStop(id, thread.thread)
+  view
+    column flex=1 min-height=0
+      row height=44 padding="0 12px" gap=8 align-items="center" flex-shrink=0
+        button press=close aria-label="Chats" testId="live-back" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.glass" backgroundMaterial="glass" color="text.primary"
+          image "symbol:ic.bar-back" width=22 height=22
+        text thread.name role="heading" aria-level=1 flex=1 min-width=0 text-align="center" font-size=17 line-height="22px" font-weight=600 white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="live-chat-name"
+        row width=44
+      list id=scrollId appearance="none" virtualized=true scroll-start="end" flex=1 min-height=0 align-content="end" padding-bottom=24 testId="live-transcript"
+        if thread.error != ""
+          LiveError(message=thread.error, label="Try again", retry=reload)
+        else if thread.name == ""
+          row justify-content="center" padding=40
+            progress aria-label="Loading messages"
+        else if thread.rows.isEmpty()
+          text `${thread.name} is ready. Send a message to start.` padding="40px 32px" text-align="center" font-size=15 line-height="21px" color="text.secondary"
+        for r in thread.rows key=r.id
+          column padding="7px 16px"
+            if r.kind == "day"
+              text r.body align-self="center" color="text.day" font-size=12 line-height="16px" font-weight=500 padding="4px 0"
+            else if r.kind == "mine"
+              text r.body align-self="flex-end" max-width="80%" padding="10px 14px" border-radius="20px 20px 6px 20px" background-color="bubble.mine" color="ink.mine" font-size=16 line-height="22px" white-space="pre-wrap" testId=`live-mine-${r.id}`
+            else if r.kind == "agent"
+              text r.body padding-right=12 font-size=16 line-height="24px" color="text.body" white-space="pre-wrap" testId=`live-agent-${r.id}`
+            else if r.kind == "choice"
+              column gap=8
+                for o in r.options key=o.id
+                  button press=choose(r.id, o.id, o.label) disabled=pending(answered) testId=`live-option-${o.id}` appearance="none" padding="12px 16px" border-radius=20 display="flex" flex-direction="column" align-items="flex-start" gap=2 background-color="surface.group" color="text.primary" text-align="left"
+                    text o.label font-size=16 line-height="21px" font-weight=600
+                    if o.detail != ""
+                      text o.detail font-size=14 line-height="19px" color="text.secondary"
+            else
+              column gap=12 padding=14 border-radius=24 background-color="surface.group" testId=`live-approval-${r.approval}`
+                row gap=10 align-items="center"
+                  column flex=1 min-width=0
+                    text r.body font-size=16 line-height="21px" font-weight=600
+                    if r.app != ""
+                      text r.app color="text.secondary" font-size=13 line-height="17px"
+                  if r.state == "pending"
+                    text "Needs your OK" color="text.warn" font-size=13 line-height="18px" font-weight=500 white-space="nowrap"
+                if not r.fields.isEmpty()
+                  column border-radius=14 background-color="surface.raised2" padding="2px 12px"
+                    for f in r.fields key=f.id
+                      column gap=2 padding="9px 0"
+                        text f.label color="text.label" font-size=13 line-height="18px"
+                        text f.value font-size=15 line-height="21px" white-space="pre-wrap"
+                if r.state == "pending"
+                  row gap=8
+                    button press=approve(r.id, r.approval, false, r.decline) disabled=pending(answered) testId="live-decline" appearance="none" flex=1 min-height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.seg" color="text.primary" font-size=16 font-weight=600
+                      text r.decline
+                    button press=approve(r.id, r.approval, true, r.accept) disabled=pending(answered) testId="live-accept" appearance="none" flex=1 min-height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="AccentColor" color="ink.on-accent" font-size=16 font-weight=600
+                      text r.accept
+                else
+                  text r.failure color=((r.state == "uncertain" or r.state == "expired") ? "text.warn" : "text.secondary") font-size=14 line-height="20px" testId="live-approval-state"
+        if answerError != "" and not pending(answered)
+          text answerError role="alert" padding="7px 16px" font-size=14 line-height="20px" color="text.danger" testId="live-answer-error"
+        if thread.code != ""
+          column margin="7px 16px" gap=12 padding=14 border-radius=24 background-color="surface.group" testId="live-code-card"
+            text (thread.codeKind == "payment" ? "Card security code" : "Verification code") font-size=16 line-height="21px" font-weight=600
+            text "Mates types it in privately. It never shows in the chat." font-size=14 line-height="20px" color="text.secondary"
+            input type="password" value=code input=editCode submit=submitCode inputmode="numeric" autocomplete="one-time-code" maxlength=8 placeholder="Enter the code" aria-label="Code" testId="live-code" background-color="surface.cell" border-width=0 border-radius=14 padding="12px 14px" font-size=18 color="text.primary"
+            if codeError != "" and not pending(coded)
+              text codeError role="alert" font-size=14 line-height="20px" color="text.danger" testId="live-code-error"
+            PrimaryButton(label="Send code", press=submitCode, disabled=(code.trim().length < 3 or pending(coded)), testId="live-send-code")
+        if thread.working
+          row gap=10 align-items="center" padding="7px 16px"
+            text `${thread.name} is working…` flex=1 font-size=14 line-height="20px" color="text.secondary" testId="live-working"
+            button press=stop disabled=pending(stopped) testId="live-stop" appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" background-color="fill.seg" color="text.primary" font-size=15 font-weight=600
+              text "Stop"
+        if stopError != "" and not pending(stopped)
+          text stopError role="alert" padding="7px 16px" font-size=14 line-height="20px" color="text.danger"
+      if sendError != "" and not pending(sent)
+        text sendError role="alert" padding="4px 20px" font-size=14 line-height="20px" color="text.danger" testId="live-send-error"
+      row padding="8px 12px 12px" gap=8 align-items="center" flex-shrink=0
+        row flex=1 min-width=0 height=44 border-radius=22 align-items="center" padding="0 6px 0 16px" background-color="fill.glass" backgroundMaterial="glass" box-shadow="0 6px 18px rgba(0, 0, 0, 0.25)"
+          input value=draft input=editDraft submit=submit placeholder="Message" aria-label="Message" flex=1 min-width=0 testId="live-composer" background-color="transparent" border-width=0 padding=0 font-size=17 color="text.primary"
+          if draft.trim() != ""
+            button press=submit disabled=pending(sent) aria-label="Send" testId="live-send" appearance="none" width=34 height=34 border-radius=17 display="flex" align-items="center" justify-content="center" background-color="fill.selected" color="ink.on-selected"
+              image "symbol:send" width=18 height=18
+
+component LiveScheduledScreen
+  props
+    shown: bool
+    scrollId: string
+  resource plan = liveScheduled() when shown as shape LiveScheduled else empty()
+  mutation changed as shape LiveReply refreshes plan
+  derive problem = match changed { case some(r) => r.error, case none => "" }
+  task poll mount
+    every(10000, tick)
+  action tick
+    if shown and not pending(plan)
+      refresh plan
+  action reload
+    refresh plan
+  action toggle(id: string, revision: number, on: bool)
+    if not pending(changed)
+      send changed = liveToggle(id, revision, on)
+  action run(id: string, revision: number)
+    if not pending(changed)
+      send changed = liveRun(id, revision)
+  action stop(id: string)
+    if not pending(changed)
+      send changed = liveStopTask(id)
+  view
+    list id=scrollId appearance="none" flex=1 min-height=0 testId="live-scheduled"
+      if plan.error != ""
+        LiveError(message=plan.error, label="Try again", retry=reload)
+      else if current(plan) and plan.routines.isEmpty() and plan.tasks.isEmpty()
+        text "Nothing scheduled. Ask Mates in a chat to do something later or on repeat." padding="40px 32px" text-align="center" font-size=15 line-height="21px" color="text.secondary"
+      if problem != "" and not pending(changed)
+        text problem role="alert" padding="4px 32px 8px" font-size=14 line-height="20px" color="text.danger" testId="live-plan-error"
+      if not plan.routines.isEmpty()
+        LiveHeading(label="Routines")
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for r in plan.routines key=r.id
+            row align-items="center" gap=12 min-height=52 padding="11px 16px" background-color="surface.group"
+              column flex=1 min-width=0 gap=1
+                text r.name font-size=16 line-height="21px" font-weight=600
+                text r.schedule color="text.secondary" font-size=13 line-height="18px"
+                text r.status color=(r.warn ? "text.warn" : "text.secondary") font-size=13 line-height="18px" testId=`live-routine-status-${r.id}`
+              button press=run(r.id, r.revision) disabled=(r.running or pending(changed)) aria-label=`Run ${r.name} now` testId=`live-run-${r.id}` appearance="none" height=44 padding="0 14px" border-radius=22 display="flex" align-items="center" background-color="fill.seg" color="text.primary" font-size=14 font-weight=600
+                text "Run"
+              input type="checkbox" switch checked=r.on change=toggle(r.id, r.revision) disabled=pending(changed) aria-label=r.name testId=`live-on-${r.id}`
+      if not plan.tasks.isEmpty()
+        LiveHeading(label="Tasks")
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for k in plan.tasks key=k.id
+            row align-items="center" gap=12 min-height=52 padding="11px 16px" background-color="surface.group"
+              column flex=1 min-width=0 gap=1
+                text k.name font-size=16 line-height="21px"
+                text k.status color=(k.warn ? "text.warn" : "text.secondary") font-size=13 line-height="18px"
+                if k.open and k.detail != ""
+                  text k.detail color="text.secondary" font-size=13 line-height="18px"
+              if k.open
+                button press=stop(k.id) disabled=pending(changed) aria-label=`Stop ${k.name}` testId=`live-stop-${k.id}` appearance="none" height=44 padding="0 14px" border-radius=22 display="flex" align-items="center" background-color="fill.seg" color="text.primary" font-size=14 font-weight=600
+                  text "Stop"
+
+component LiveItems
+  props
+    label: string
+    items: LiveItem[]
+  view
+    column
+      if not items.isEmpty()
+        LiveHeading(label=label)
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for i in items key=i.id
+            column gap=1 min-height=52 padding="11px 16px" justify-content="center" background-color="surface.group" testId=`live-item-${i.id}`
+              text i.title font-size=16 line-height="21px"
+              text i.detail color="text.secondary" font-size=13 line-height="18px"
+
+component LiveVaultScreen
+  props
+    shown: bool
+    scrollId: string
+  resource vault = liveVault() when shown as shape LiveVault else empty()
+  action reload
+    refresh vault
+  view
+    list id=scrollId appearance="none" flex=1 min-height=0 testId="live-vault"
+      if vault.error != ""
+        LiveError(message=vault.error, label="Try again", retry=reload)
+      else if current(vault) and vault.logins.isEmpty() and vault.cards.isEmpty() and vault.sessions.isEmpty()
+        text "Your Vault is empty. Add logins and cards in Mates on the web." padding="40px 32px" text-align="center" font-size=15 line-height="21px" color="text.secondary"
+      LiveItems(label="Logins", items=vault.logins)
+      LiveItems(label="Cards", items=vault.cards)
+      LiveItems(label="Saved sessions", items=vault.sessions)
+      text "Passwords, codes and full card numbers stay on your server. Add or change them in Mates on the web." padding="14px 32px 24px" font-size=13 line-height="18px" color="text.tertiary"
+
+component LiveUsageScreen
+  props
+    shown: bool
+    scrollId: string
+  resource usage = liveUsage() when shown as shape LiveUsage else empty()
+  action reload
+    refresh usage
+  view
+    list id=scrollId appearance="none" flex=1 min-height=0 testId="live-usage"
+      if usage.error != ""
+        LiveError(message=usage.error, label="Try again", retry=reload)
+      else if usage.total != ""
+        column padding="4px 16px 0"
+          text "This month" font-size=15 line-height="20px" font-weight=500 color="text.secondary"
+          text usage.total font-size=52 line-height="60px" font-weight=700 letter-spacing="-1.8px" font-variant-numeric="tabular-nums" testId="live-total"
+          row height=10 margin-top=12 border-radius=5 background-color="fill.seg" overflow="hidden" role="meter" aria-label="Monthly limit used"
+            row width=`${usage.used * 100}%` height=10 border-radius=5 background-color="AccentColor"
+          text usage.limit margin-top=6 font-size=13 line-height="18px" color="text.label"
+          if usage.plan != ""
+            text usage.plan font-size=13 line-height="18px" color="text.label"
+      if not usage.entries.isEmpty()
+        LiveHeading(label="Recent activity")
+        column margin="0 16px 24px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for s in usage.entries key=s.id
+            row align-items="center" gap=12 min-height=52 padding="11px 16px" background-color="surface.group"
+              column flex=1 min-width=0 gap=1
+                text s.title font-size=16 line-height="21px"
+                text s.detail color="text.secondary" font-size=13 line-height="18px"
+              text s.amount font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+
+component LiveMore
+  props
+    shown: bool
+    scrollId: string
+    theme: string
+    chooseTheme: action
+    leave: action
+  resource home = liveHome() when shown as shape LiveHome else empty()
+  view
+    list id=scrollId appearance="none" flex=1 min-height=0 testId="live-more"
+      LiveHeading(label="Server")
+      column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+        column gap=1 min-height=52 padding="11px 16px" justify-content="center" background-color="surface.group"
+          text home.server font-size=16 line-height="21px" testId="live-more-server"
+          text (home.error != "" ? home.error : home.chats.isEmpty() ? "Checking…" : "Connected") color=(home.error != "" ? "text.warn" : "text.secondary") font-size=13 line-height="18px"
+      LiveHeading(label="Appearance")
+      row role="radiogroup" aria-label="Appearance" height=48 padding=2 margin="0 16px" border-radius=24 background-color="fill.seg" box-sizing="border-box"
+        for o in ["System", "Light", "Dark"] key=o
+          button role="radio" aria-checked=(theme == o) press=chooseTheme(o) testId=`live-theme-${o}` appearance="none" flex=1 height=44 border-radius=22 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(theme == o ? "fill.thumb" : "transparent")
+            text o
+      column padding="28px 16px 8px"
+        button press=leave testId="live-sign-out" appearance="none" height=52 border-radius=26 display="flex" align-items="center" justify-content="center" background-color="surface.group" color="text.danger" font-size=17 font-weight=600
+          text "Disconnect this phone"
+      text "This removes the address and token from this phone. Your chats stay on your server. If you lose a phone, change NOD_AUTH_TOKEN on the server." padding="0 32px 24px" font-size=13 line-height="18px" color="text.tertiary"

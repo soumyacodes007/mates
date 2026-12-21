@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "mates-mobile",
+      "dependencies": {
+        "@exact/clipboard": "file:.exact/checkout/packages/clipboard",
+        "@exact/notifications": "file:.exact/checkout/packages/notifications",
+      },
+    },
+  },
+  "packages": {
+    "@exact/clipboard": ["@exact/clipboard@file:.exact/checkout/packages/clipboard", {}],
+
+    "@exact/notifications": ["@exact/notifications@file:.exact/checkout/packages/notifications", {}],
+  }
+}

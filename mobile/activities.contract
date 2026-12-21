@@ -1,0 +1,41 @@
+shape TaskActivityState
+  title: string
+  detail: string
+  waiting: string
+  step: number
+  steps: number
+  startedAt: number
+
+component TaskActivity
+  props
+    title: string
+    detail: string
+    waiting: string
+    step: number
+    steps: number
+    startedAt: number
+  view
+    view slot="lockScreen"
+      column gap=6
+        row gap=8
+          text title flex=1 font-weight=600 line-clamp=1
+          time datetime=startedAt format="timer" font-variant-numeric="tabular-nums"
+        text detail color="light-dark(#6e6e73, #a1a1a6)" line-clamp=1
+        progress value=step max=steps aria-label="Progress"
+        if waiting != ""
+          text waiting color="light-dark(#a15c00, #ffb340)" line-clamp=1
+    view slot="compactLeading" data-privacy="public"
+      image "symbol:checkmark" aria-label="Mates"
+    view slot="compactTrailing" data-privacy="public"
+      text `${step}/${steps}` font-variant-numeric="tabular-nums"
+    view slot="minimal" data-privacy="public"
+      text `${step}/${steps}` font-variant-numeric="tabular-nums"
+    view slot="expanded"
+      view slot="leading"
+        text title line-clamp=1
+      view slot="trailing" data-privacy="public"
+        text `${step}/${steps}` font-variant-numeric="tabular-nums"
+      view slot="center" data-privacy="public"
+        time datetime=startedAt format="timer" font-variant-numeric="tabular-nums"
+      view slot="bottom"
+        text (waiting != "" ? waiting : detail) line-clamp=1

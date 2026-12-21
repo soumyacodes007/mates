@@ -1,0 +1,79 @@
+{
+  "host": {
+    "web": {},
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": ["iphone", "ipad"]
+    },
+    "android": {}
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "ios": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Mates",
+  "short_name": "Mates",
+  "id": "dev.mates.mobile",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "dev.mates.mobile",
+    "name": "Mates"
+  },
+  "widgets": [
+    {
+      "kind": "needs-you",
+      "title": "Mates",
+      "description": "What needs you, what’s next and this month’s spend.",
+      "families": ["systemSmall", "systemMedium", "accessoryRectangular"],
+      "component": "MatesWidget",
+      "props": "MatesWidgetProps",
+      "refresh": "loadWidget",
+      "preview": {
+        "ready": true,
+        "needs": "Card code for booking.com",
+        "next": "Market report · 5:00 PM",
+        "working": 2,
+        "spent": "$41.00",
+        "limit": "of $80.00"
+      }
+    }
+  ],
+  "live_activities": [
+    {
+      "kind": "task",
+      "title": "Mates task",
+      "description": "Follow a task Mates is working on.",
+      "component": "TaskActivity",
+      "state": "TaskActivityState",
+      "preview": {
+        "title": "Book the Absalon Hotel",
+        "detail": "booking.com · step 3 of 4",
+        "waiting": "Waiting for your card code",
+        "step": 3,
+        "steps": 4,
+        "startedAt": 1796300760000
+      }
+    }
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": ["image/*", "application/pdf"]
+        }
+      ]
+    }
+  },
+  "data": ["privacy"]
+}

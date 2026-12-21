@@ -1,0 +1,673 @@
+import type { Sources } from './app.contract.d.ts';
+
+type Store = Parameters<Sources['liveHome']>[1];
+type Json = Record<string, unknown>;
+
+interface ApiMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  displayText?: string;
+  createdAt: string;
+  attachments?: { name: string }[];
+  presentation?: unknown;
+  answerChoices?: {
+    multiple: boolean;
+    options: { id: string; label: string; description?: string }[];
+  };
+  answerChoicesPending?: boolean;
+  approval?: {
+    id: string;
+    state: string;
+    title: string;
+    app: string;
+    decline?: string;
+    failure?: string;
+    fields?: { label: string; value: string }[];
+    body?: string;
+    bodyCut?: boolean;
+  };
+}
+
+interface ApiAgent {
+  id: string;
+  name: string;
+  title: string;
+  isDefault: boolean;
+  avatar?: { species?: string };
+  latest?: { text: string; at: string; failed?: boolean };
+}
+
+interface ApiState {
+  threadId: string;
+  messages: ApiMessage[];
+  turns: { id: string; status: string; error?: string | null }[];
+  verificationRequests?: { id: string; kind: 'otp' | 'payment' }[];
+}
+
+interface ApiSchedule {
+  id: string;
+  title: string;
+  cron: string | null;
+  enabled: boolean;
+  revision: number;
+  nextRun: string | null;
+  runAt: string | null;
+  lastRun: { status: string; createdAt: string; error: string | null } | null;
+  activeRun: { status: string } | null;
+}
+
+interface ApiTask {
+  id: string;
+  title: string;
+  now: string;
+  status: string;
+  question: string | null;
+  updatedAt: string;
+}
+
+class ServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+const timeout = 20_000;
+const local = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export function serverOrigin(input: string) {
+  const typed = input.trim();
+  if (!typed) throw new Error('Enter your server address.');
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
+  } catch {
+    throw new Error('This isn’t a web address. Use one like https://mates.example.com.');
+  }
+  if (url.username || url.password)
+    throw new Error('Leave any name or password out of the address.');
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local.has(url.hostname)))
+    throw new Error('The address must start with https:// so your token stays private.');
+  return url.origin;
+}
+
+async function request(origin: string, token: string, path: string, method = 'GET', body?: Json) {
+  let response: Response;
+  try {
+    response = await fetch(`${origin}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      exactTimeout: timeout,
+    });
+  } catch {
+    throw new ServerError(
+      method === 'GET'
+        ? 'Can’t reach your server. Check that it’s running and that this phone is online.'
+        : 'No answer from your server. It may have received this, so check before you try again.',
+      0,
+    );
+  }
+  const text = await response.text();
+  let parsed: unknown = null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    const reason = (parsed as { error?: unknown } | null)?.error;
+    throw new ServerError(
+      response.status === 401
+        ? 'Your server didn’t accept this token. Enter the current one.'
+        : typeof reason === 'string' && reason
+          ? reason
+          : `Your server answered with error ${response.status}.`,
+      response.status,
+    );
+  }
+  if (text && parsed === null)
+    throw new ServerError('This address isn’t a Mates server.', response.status);
+  return parsed;
+}
+
+async function call<T>(store: Store, path: string, method = 'GET', body?: Json) {
+  const origin = store.get('server');
+  const token = store.get('token');
+  if (!origin || !token) throw new ServerError('This phone isn’t connected to a server.', 401);
+  return (await request(origin, token, path, method, body)) as T;
+}
+
+const reason = (cause: unknown) =>
+  cause instanceof Error ? cause.message : 'Something went wrong.';
+const done = { ok: true, error: '' };
+const reply = async (work: () => Promise<unknown>) => {
+  try {
+    await work();
+    return done;
+  } catch (cause) {
+    return { ok: false, error: reason(cause) };
+  }
+};
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+function dayName(date: Date, now = new Date()) {
+  if (sameDay(date, now)) return 'Today';
+  const other = new Date(now);
+  other.setDate(now.getDate() - 1);
+  if (sameDay(date, other)) return 'Yesterday';
+  other.setDate(now.getDate() + 1);
+  if (sameDay(date, other)) return 'Tomorrow';
+  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+const clock = (date: Date) =>
+  date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const moment = (value: string) => {
+  const date = new Date(value);
+  return `${dayName(date)}, ${clock(date)}`;
+};
+const short = (value: string) => {
+  const date = new Date(value);
+  return sameDay(date, new Date()) ? clock(date) : dayName(date);
+};
+const dollars = (value: number) => `$${value.toFixed(2)}`;
+const site = (origin: string) => origin.replace(/^https?:\/\//, '');
+
+const approvalStates: Record<string, string> = {
+  pending: 'Needs your OK',
+  working: 'Working',
+  done: 'Done',
+  declined: 'Declined',
+  expired: 'Expired',
+  uncertain: 'May have run',
+};
+
+function bodyOf(message: ApiMessage) {
+  const text = (message.displayText ?? message.text).trim();
+  const files = (message.attachments ?? []).map((file) => `📎 ${file.name}`).join('\n');
+  const body = [text, files].filter(Boolean).join('\n\n');
+  return body || (message.presentation ? 'Open Mates on the web to see this.' : '');
+}
+
+function rowsOf(messages: ApiMessage[]) {
+  const rows: Awaited<ReturnType<Sources['liveThread']>>['rows'] = [];
+  let day = '';
+  const blank = {
+    approval: '',
+    state: '',
+    app: '',
+    fields: [],
+    options: [],
+    decline: '',
+    accept: '',
+    failure: '',
+  };
+  for (const message of messages) {
+    const at = new Date(message.createdAt);
+    if (dayName(at) !== day) {
+      day = dayName(at);
+      rows.push({ ...blank, id: `day-${message.id}`, kind: 'day', body: `${day} ${clock(at)}` });
+    }
+    const body = bodyOf(message);
+    const approval = message.approval;
+    if (body && !(approval && approval.title === body))
+      rows.push({
+        ...blank,
+        id: message.id,
+        kind: message.role === 'user' ? 'mine' : 'agent',
+        body,
+      });
+    if (approval)
+      rows.push({
+        ...blank,
+        id: `ok-${message.id}`,
+        kind: 'approval',
+        body: approval.title,
+        approval: approval.id,
+        app: approval.app,
+        state: approval.state,
+        fields: [
+          ...(approval.fields ?? []),
+          ...(approval.body
+            ? [
+                {
+                  label: 'Text',
+                  value: approval.bodyCut
+                    ? `${approval.body}…\n(Shortened. Open Mates on the web to read all of it.)`
+                    : approval.body,
+                },
+              ]
+            : []),
+        ].map((field, index) => ({ id: `${index}`, ...field })),
+        decline: approval.decline ?? (/^cancel\b/i.test(approval.title) ? 'No' : 'Cancel'),
+        accept: approval.title.split(' ')[0] || 'Approve',
+        failure:
+          approval.failure ??
+          (approval.state === 'uncertain'
+            ? 'Mates won’t run this again. Check the app before you ask again.'
+            : (approvalStates[approval.state] ?? '')),
+      });
+    if (message.answerChoices && message.answerChoicesPending && !message.answerChoices.multiple)
+      rows.push({
+        ...blank,
+        id: `pick-${message.id}`,
+        kind: 'choice',
+        body: '',
+        options: message.answerChoices.options.map((option) => ({
+          id: option.id,
+          label: option.label,
+          detail: option.description ?? '',
+        })),
+      });
+  }
+  return rows;
+}
+
+const messageId = (row: string) => row.replace(/^(ok|pick)-/, '');
+
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export function cronLabel(cron: string | null) {
+  const match = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) \* (\*|1-5|0,6|6,0|\d)$/.exec(cron ?? '');
+  if (!match) return cron ? 'Custom schedule' : 'Once';
+  const [, minute, hour, date, day] = match as unknown as string[];
+  const at = clock(new Date(2026, 0, 1, Number(hour), Number(minute)));
+  if (date !== '*') return day === '*' ? `Day ${date} of each month at ${at}` : 'Custom schedule';
+  if (day === '*') return `Every day at ${at}`;
+  if (day === '1-5') return `Weekdays at ${at}`;
+  if (day.includes(',')) return `Weekends at ${at}`;
+  return `${weekdays[Number(day) % 7]}s at ${at}`;
+}
+
+const taskStates: Record<string, string> = {
+  queued: 'Queued',
+  working: 'Working',
+  needs_you: 'Needs you',
+  waiting: 'Waiting',
+  scheduled: 'Scheduled',
+  failed: 'Failed',
+  done: 'Done',
+  cancelled: 'Stopped',
+};
+const openTasks = new Set(['queued', 'working', 'needs_you', 'waiting', 'scheduled']);
+
+const needsYou = (state: ApiState) =>
+  Boolean(state.verificationRequests?.length) ||
+  state.messages.some(
+    (message) => message.approval?.state === 'pending' || message.answerChoicesPending,
+  );
+
+async function agentById(store: Store, id: string) {
+  const { agents } = await call<{ agents: ApiAgent[] }>(store, '/api/agents');
+  const agent = agents.find((item) => item.id === id);
+  if (!agent) throw new Error('This agent was removed.');
+  return agent;
+}
+
+export const liveSources: Pick<
+  Sources,
+  | 'liveConnect'
+  | 'liveSignOut'
+  | 'liveHome'
+  | 'liveThread'
+  | 'liveSend'
+  | 'liveApprove'
+  | 'liveChoose'
+  | 'liveCode'
+  | 'liveStop'
+  | 'liveScheduled'
+  | 'liveToggle'
+  | 'liveRun'
+  | 'liveStopTask'
+  | 'liveVault'
+  | 'liveUsage'
+  | 'loadWidget'
+> = {
+  liveConnect: ([address, token], store) =>
+    reply(async () => {
+      const origin = serverOrigin(address);
+      const key = token.trim();
+      if (!key) throw new Error('Enter your server token.');
+      const session = (await request(origin, key, '/api/session')) as { user?: unknown } | null;
+      if (!session?.user) throw new Error('This address isn’t a Mates server.');
+      store.set('server', origin);
+      store.set('token', key);
+    }),
+  liveSignOut: (_args, store) => {
+    store.forget('token');
+    store.forget('server');
+    return done;
+  },
+  liveHome: async (_args, store) => {
+    const server = site(store.get('server') ?? '');
+    try {
+      const [{ agents }, state] = await Promise.all([
+        call<{ agents: ApiAgent[] }>(store, '/api/agents'),
+        call<ApiState>(store, '/api/state'),
+      ]);
+      return {
+        server,
+        error: '',
+        signedOut: false,
+        chats: agents.map((agent) => {
+          const own = agent.isDefault ? state.messages.at(-1) : undefined;
+          const at = own?.createdAt ?? agent.latest?.at;
+          const preview = own ? bodyOf(own) : (agent.latest?.text ?? '');
+          return {
+            id: agent.id,
+            name: agent.name,
+            time: at ? short(at) : '',
+            preview: preview.split('\n')[0] || agent.title || 'No messages yet',
+            needsYou: agent.isDefault && needsYou(state),
+          };
+        }),
+      };
+    } catch (cause) {
+      return {
+        server,
+        error: reason(cause),
+        signedOut: cause instanceof ServerError && cause.status === 401,
+        chats: [],
+      };
+    }
+  },
+  liveThread: async ([id], store) => {
+    const empty = {
+      id,
+      name: '',
+      thread: '',
+      error: '',
+      working: false,
+      code: '',
+      codeKind: '',
+      rows: [],
+    };
+    try {
+      const agent = await agentById(store, id);
+      if (agent.isDefault) {
+        const state = await call<ApiState>(store, '/api/state');
+        const code = state.verificationRequests?.[0];
+        const last = state.turns[0];
+        return {
+          ...empty,
+          name: agent.name,
+          thread: state.threadId,
+          error: last?.status === 'failed' && last.error ? last.error : '',
+          working: state.turns.some(
+            (turn) => turn.status === 'running' || turn.status === 'queued',
+          ),
+          code: code?.id ?? '',
+          codeKind: code?.kind ?? '',
+          rows: rowsOf(state.messages),
+        };
+      }
+      const [page, queue] = await Promise.all([
+        call<{ messages: ApiMessage[]; verificationRequests?: ApiState['verificationRequests'] }>(
+          store,
+          `/api/messages?agentId=${encodeURIComponent(id)}`,
+        ),
+        call<{ queue: { status: string }[] }>(store, `/api/agents/${encodeURIComponent(id)}/queue`),
+      ]);
+      return {
+        ...empty,
+        name: agent.name,
+        working: queue.queue.some((item) => item.status === 'running' || item.status === 'queued'),
+        code: page.verificationRequests?.[0]?.id ?? '',
+        codeKind: page.verificationRequests?.[0]?.kind ?? '',
+        rows: rowsOf(page.messages),
+      };
+    } catch (cause) {
+      return { ...empty, error: reason(cause) };
+    }
+  },
+  liveSend: ([id, thread, text], store) =>
+    reply(async () => {
+      if (thread)
+        return call(store, '/api/messages', 'POST', {
+          text,
+          threadId: thread,
+          clientMessageId: crypto.randomUUID(),
+        });
+      await call(store, `/api/agents/${encodeURIComponent(id)}/queue`, 'POST', { text });
+      return call(store, `/api/agents/${encodeURIComponent(id)}/drain`, 'POST');
+    }),
+  liveApprove: ([id, thread, row, approvalId, approved, label], store) =>
+    reply(() =>
+      call(store, '/api/messages', 'POST', {
+        text: label,
+        replyToMessageId: messageId(row),
+        approvalAnswer: { approvalId, approved },
+        clientMessageId: crypto.randomUUID(),
+        ...(thread ? { threadId: thread } : { agentId: id }),
+      }),
+    ),
+  liveChoose: ([id, thread, row, choiceId, label], store) =>
+    reply(() =>
+      call(store, '/api/messages', 'POST', {
+        text: label,
+        replyToMessageId: messageId(row),
+        questionAnswer: { choiceIds: [choiceId] },
+        clientMessageId: crypto.randomUUID(),
+        ...(thread ? { threadId: thread } : { agentId: id }),
+      }),
+    ),
+  liveCode: ([id, thread, requestId, code], store) =>
+    reply(async () => {
+      const digits = code.replace(/\s/g, '');
+      if (!/^\d{3,8}$/.test(digits)) throw new Error('Enter only the digits of the code.');
+      const result = await call<{ verificationStatus?: string }>(store, '/api/messages', 'POST', {
+        text: digits,
+        ...(thread ? { threadId: thread } : { agentId: id }),
+        verificationRequestId: requestId,
+        clientMessageId: crypto.randomUUID(),
+      });
+      if (result.verificationStatus === 'unavailable')
+        throw new Error(
+          'The result could not be confirmed. Check the sign-in or payment before trying again.',
+        );
+    }),
+  liveStop: ([id, thread], store) =>
+    reply(() =>
+      call(
+        store,
+        thread ? '/api/thread/stop' : `/api/agents/${encodeURIComponent(id)}/stop`,
+        'POST',
+      ),
+    ),
+  liveScheduled: async (_args, store) => {
+    try {
+      const [schedules, tasks] = await Promise.all([
+        call<ApiSchedule[]>(store, '/api/schedules'),
+        call<ApiTask[]>(store, '/api/tasks'),
+      ]);
+      return {
+        error: '',
+        routines: schedules.map((item) => ({
+          id: item.id,
+          name: item.title,
+          schedule: cronLabel(item.cron),
+          status: item.activeRun
+            ? 'Running now'
+            : !item.enabled
+              ? 'Paused'
+              : item.lastRun?.status === 'failed'
+                ? `Failed ${moment(item.lastRun.createdAt)}`
+                : item.nextRun
+                  ? `Next: ${moment(item.nextRun)}`
+                  : 'No run planned',
+          warn: item.enabled && !item.activeRun && item.lastRun?.status === 'failed',
+          on: item.enabled,
+          revision: item.revision,
+          running: Boolean(item.activeRun),
+        })),
+        tasks: tasks.slice(0, 30).map((task) => ({
+          id: task.id,
+          name: task.title,
+          status: `${taskStates[task.status] ?? task.status} · ${moment(task.updatedAt)}`,
+          detail: task.question ?? task.now ?? '',
+          warn: task.status === 'needs_you' || task.status === 'failed',
+          open: openTasks.has(task.status),
+        })),
+      };
+    } catch (cause) {
+      return { error: reason(cause), routines: [], tasks: [] };
+    }
+  },
+  liveToggle: ([id, revision, enabled], store) =>
+    reply(() =>
+      call(store, `/api/schedules/${encodeURIComponent(id)}`, 'PATCH', {
+        enabled,
+        expectedRevision: revision,
+      }),
+    ),
+  liveRun: ([id, revision], store) =>
+    reply(() =>
+      call(store, `/api/schedules/${encodeURIComponent(id)}/run`, 'POST', {
+        requestId: crypto.randomUUID(),
+        expectedRevision: revision,
+      }),
+    ),
+  liveStopTask: ([id], store) =>
+    reply(() => call(store, `/api/tasks/${encodeURIComponent(id)}/stop`, 'POST')),
+  liveVault: async (_args, store) => {
+    try {
+      const [entries, sessions] = await Promise.all([
+        call<
+          (
+            | { kind: 'login'; id: string; label: string; origin: string; username: string }
+            | {
+                kind: 'card';
+                id: string;
+                label: string;
+                brand: string;
+                last4: string;
+                expiryMonth: number;
+                expiryYear: number;
+              }
+          )[]
+        >(store, '/api/vault'),
+        call<{ id: string; label: string; origin: string; state: string; checkedAt?: string }[]>(
+          store,
+          '/api/vault/sessions',
+        ),
+      ]);
+      return {
+        error: '',
+        logins: entries.flatMap((entry) =>
+          entry.kind === 'login'
+            ? [{ id: entry.id, title: entry.label || site(entry.origin), detail: entry.username }]
+            : [],
+        ),
+        cards: entries.flatMap((entry) =>
+          entry.kind === 'card'
+            ? [
+                {
+                  id: entry.id,
+                  title: `${entry.label || entry.brand} •••• ${entry.last4}`,
+                  detail: `Expires ${String(entry.expiryMonth).padStart(2, '0')}/${String(entry.expiryYear).slice(-2)}`,
+                },
+              ]
+            : [],
+        ),
+        sessions: sessions.map((item) => ({
+          id: item.id,
+          title: item.label || site(item.origin),
+          detail:
+            item.state === 'needs_sign_in'
+              ? 'Sign in again on the web'
+              : item.checkedAt
+                ? `Signed in · checked ${moment(item.checkedAt)}`
+                : 'Signed in',
+        })),
+      };
+    } catch (cause) {
+      return { error: reason(cause), logins: [], cards: [], sessions: [] };
+    }
+  },
+  loadWidget: async ([now], store) => {
+    const blank = {
+      ready: false,
+      needs: '',
+      next: 'Open Mates to connect to your server',
+      working: 0,
+      spent: '',
+      limit: '',
+    };
+    if (!store.has('token')) return [{ date: now, props: blank }];
+    try {
+      const [state, schedules, tasks, trust] = await Promise.all([
+        call<ApiState>(store, '/api/state'),
+        call<ApiSchedule[]>(store, '/api/schedules'),
+        call<ApiTask[]>(store, '/api/tasks'),
+        call<{ month: { spentUsd: number }; limit: { monthlyUsd: number } | null }>(
+          store,
+          '/api/trust',
+        ),
+      ]);
+      const approval = state.messages.find(
+        (message) => message.approval?.state === 'pending',
+      )?.approval;
+      const task = tasks.find((item) => item.status === 'needs_you');
+      const code = state.verificationRequests?.[0];
+      const next = schedules
+        .flatMap((item) =>
+          item.enabled && item.nextRun ? [{ title: item.title, at: item.nextRun }] : [],
+        )
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
+      const limit = trust.limit?.monthlyUsd ?? 0;
+      return [
+        {
+          date: now,
+          props: {
+            ready: true,
+            needs:
+              approval?.title ??
+              (code ? 'A code is needed' : (task?.question ?? task?.title ?? '')),
+            next: next ? `${moment(next.at)} · ${next.title}` : 'Nothing scheduled',
+            working: tasks.filter((item) => item.status === 'working').length,
+            spent: dollars(trust.month.spentUsd),
+            limit: limit > 0 ? `of ${dollars(limit)}` : 'No limit',
+          },
+        },
+      ];
+    } catch (cause) {
+      return [{ date: now, props: { ...blank, next: reason(cause) } }];
+    }
+  },
+  liveUsage: async (_args, store) => {
+    try {
+      const view = await call<{
+        month: { spentUsd: number; planUsd: number };
+        limit: { monthlyUsd: number } | null;
+        entries: {
+          id: string;
+          title: string;
+          at: string;
+          costUsd: number | null;
+          error: string | null;
+        }[];
+      }>(store, '/api/trust');
+      const limit = view.limit?.monthlyUsd ?? 0;
+      return {
+        error: '',
+        total: dollars(view.month.spentUsd),
+        used: limit > 0 ? Math.min(1, view.month.spentUsd / limit) : 0,
+        limit: limit > 0 ? `${dollars(limit)} monthly limit` : 'No monthly limit',
+        plan: view.month.planUsd > 0 ? `${dollars(view.month.planUsd)} covered by your plan` : '',
+        entries: view.entries.slice(0, 30).map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          detail: entry.error ? `${moment(entry.at)} · Failed` : moment(entry.at),
+          amount: entry.costUsd === null ? '' : dollars(entry.costUsd),
+        })),
+      };
+    } catch (cause) {
+      return { error: reason(cause), total: '', used: 0, limit: '', plan: '', entries: [] };
+    }
+  },
+};
