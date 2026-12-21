@@ -1,6 +1,7 @@
 import { memo, useState, type ReactNode } from 'react';
 import { LineIcon } from './line-icons';
 import { agentUnread, useAgentSeen } from '../lib/agent-seen';
+import { useDevicePreference } from '../lib/device-preferences';
 import { formatDayLabel, formatTime, isSameDay } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
 import {
@@ -227,6 +228,7 @@ export const AgentList = memo(function AgentList({
 }) {
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const [menu, setMenu] = useState(false);
+  const sort = useDevicePreference('chatSort');
   const status = presence ?? (unread ? 'unread' : undefined);
   const main = agents.find((agent) => agent.isDefault);
   const others = agents.filter((agent) => !agent.isDefault && !agent.archivedAt);
@@ -238,7 +240,12 @@ export const AgentList = memo(function AgentList({
   const unreadOnly = tab === 'unread';
   const mainListed = !unreadOnly || unread > 0;
   const listedOthers = unreadOnly ? others.filter((agent) => othersUnread.get(agent.id)) : others;
-  const empty = unreadOnly ? !mainListed && !listedOthers.length : false;
+  const chats: { agent?: AgentProfile; at: string }[] = [
+    ...(mainListed ? [{ at: updatedAt ?? '' }] : []),
+    ...listedOthers.map((agent) => ({ agent, at: agent.latest?.at ?? '' })),
+  ];
+  if (sort === 'recent') chats.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+  const empty = unreadOnly && !chats.length;
   return (
     <aside className="agent-list" aria-label="Agents">
       <div className="agent-list-find">
@@ -317,9 +324,15 @@ export const AgentList = memo(function AgentList({
             )}
           </button>
         </div>
-        <span className="agent-list-tabs-edit" aria-hidden="true">
+        <button
+          type="button"
+          className="agent-list-tabs-edit"
+          aria-label="Chat list settings"
+          title="Chat list settings"
+          onClick={() => navigate('/settings')}
+        >
           <LineIcon name="sliders" size={16} />
-        </span>
+        </button>
       </div>
       <div className="agent-list-rows">
         {!unreadOnly &&
@@ -332,45 +345,47 @@ export const AgentList = memo(function AgentList({
               attention={attentionFor(attention, { room })}
             />
           ))}
-        {mainListed && (
-          <Row
-            href="/"
-            current={path === '/'}
-            avatar={botImage(main?.avatar.species, 46)}
-            badge={
-              status ? (
-                <span className="agent-row-badge" data-status={status}>
-                  {status === 'working' ? (
-                    <>
-                      <i />
-                      <i />
-                      <i />
-                    </>
-                  ) : status === 'waiting' ? (
-                    <LineIcon name="alert" size={12} strokeWidth={2.6} />
-                  ) : unread > 99 ? (
-                    '99+'
-                  ) : (
-                    unread
-                  )}
-                </span>
-              ) : undefined
-            }
-            name={main?.name ?? 'Mates'}
-            attention={attentionFor(attention, { agent: main })}
-            time={activityTime(updatedAt)}
-            preview={preview}
-          />
+        {chats.map(({ agent }) =>
+          agent ? (
+            <AgentRow
+              key={agent.id}
+              agent={agent}
+              current={path === agentPath(agent) || path === `${agentPath(agent)}/computer`}
+              attention={attentionFor(attention, { agent })}
+              unread={othersUnread.get(agent.id) ?? 0}
+            />
+          ) : (
+            <Row
+              key="main"
+              href="/"
+              current={path === '/'}
+              avatar={botImage(main?.avatar.species, 46)}
+              badge={
+                status ? (
+                  <span className="agent-row-badge" data-status={status}>
+                    {status === 'working' ? (
+                      <>
+                        <i />
+                        <i />
+                        <i />
+                      </>
+                    ) : status === 'waiting' ? (
+                      <LineIcon name="alert" size={12} strokeWidth={2.6} />
+                    ) : unread > 99 ? (
+                      '99+'
+                    ) : (
+                      unread
+                    )}
+                  </span>
+                ) : undefined
+              }
+              name={main?.name ?? 'Mates'}
+              attention={attentionFor(attention, { agent: main })}
+              time={activityTime(updatedAt)}
+              preview={preview}
+            />
+          ),
         )}
-        {listedOthers.map((agent) => (
-          <AgentRow
-            key={agent.id}
-            agent={agent}
-            current={path === agentPath(agent) || path === `${agentPath(agent)}/computer`}
-            attention={attentionFor(attention, { agent })}
-            unread={othersUnread.get(agent.id) ?? 0}
-          />
-        ))}
         {empty && <p className="agent-list-empty">No unread chats</p>}
       </div>
     </aside>

@@ -974,6 +974,36 @@ async function openExternal(value) {
   await shell.openExternal(url.href);
 }
 
+function webLink(value) {
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function openLinkWindow(url) {
+  const links = session.fromPartition('persist:mates-links');
+  links.setPermissionCheckHandler(() => false);
+  links.setPermissionRequestHandler((_sender, _permission, callback) => callback(false));
+  const window = new BrowserWindow({
+    width: 1100,
+    height: 820,
+    autoHideMenuBar: true,
+    webPreferences: { ...rendererSecurity, partition: 'persist:mates-links' },
+  });
+  window.webContents.setWindowOpenHandler(({ url: next }) => {
+    void openExternal(next).catch(() => {});
+    return { action: 'deny' };
+  });
+  window.webContents.on('will-navigate', (event, next) => {
+    if (!webLink(next)) event.preventDefault();
+  });
+  window.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  void window.loadURL(url).catch(() => {});
+}
+
 function protectWindow(window, origin) {
   if (origin) trackZoomFactor(window);
   window.on('focus', updateReadinessNotice);
@@ -982,8 +1012,12 @@ function protectWindow(window, origin) {
   window.webContents.on('will-prevent-unload', (event) => {
     if (quitting) event.preventDefault();
   });
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  window.webContents.setWindowOpenHandler(({ url, frameName }) => {
     if (quitting) return { action: 'deny' };
+    if (origin && frameName === 'mates-chat-link' && preferences.openLinksInMates && webLink(url)) {
+      openLinkWindow(url);
+      return { action: 'deny' };
+    }
     if (origin && trustedAppURL(url))
       return {
         action: 'allow',

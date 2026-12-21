@@ -293,6 +293,7 @@ export interface AppState {
 export interface MessageHistoryPage {
   messages: Message[];
   hasMore: boolean;
+  verificationRequests?: VerificationRequest[];
 }
 export interface FileSearchHit extends Artifact {
   messageId: string;

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { post } from '../lib/api';
+import { desktopSettingsAvailable } from '../lib/desktop';
 import { safeMessageLink } from '../lib/message-links';
 import { ArrowUpRight } from './icons';
 
@@ -154,7 +155,7 @@ export function MessageLinkTooltip({
             tabIndex={-1}
             className={`tooltip-surface message-link-tooltip${tip.below ? ' message-link-tooltip-below' : ''}`}
             href={tip.url}
-            target="_blank"
+            target={desktopSettingsAvailable() ? 'mates-chat-link' : '_blank'}
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
             style={{

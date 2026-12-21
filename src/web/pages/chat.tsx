@@ -982,7 +982,7 @@ export function Chat({
           ...collapseScreenshotMessages(displayMessages.slice(unreadIndex)),
         ]
       : collapseScreenshotMessages(displayMessages);
-  const turnSteps = new Map<string, string>();
+  const turnSteps = new Map<string, { label: string; turnId: string }>();
   for (const turn of state.turns) {
     if (!turn.steps || !turn.finishedAt) continue;
     const last = visibleMessages.findLast(
@@ -994,7 +994,10 @@ export function Chat({
       Math.round((Date.parse(turn.finishedAt) - Date.parse(turn.createdAt)) / 1000),
     );
     const took = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-    turnSteps.set(last.id, `${turn.steps} ${turn.steps === 1 ? 'step' : 'steps'} · ${took}`);
+    turnSteps.set(last.id, {
+      label: `${turn.steps} ${turn.steps === 1 ? 'step' : 'steps'} · ${took}`,
+      turnId: turn.id,
+    });
   }
   const fileKey = visibleMessages
     .map(
@@ -2431,14 +2434,7 @@ export function Chat({
                   ) : (
                     <MessageBubble
                       message={message}
-                      steps={
-                        turnSteps.has(message.id)
-                          ? {
-                              label: turnSteps.get(message.id)!,
-                              onOpen: turnTraces ? () => toggleTrace(true) : undefined,
-                            }
-                          : undefined
-                      }
+                      steps={turnSteps.get(message.id)}
                       work={startedTask(message) ? undefined : workOf(message)}
                       task={chipOf(message)}
                       onStopTask={

@@ -497,7 +497,7 @@ export function AccountSettings({
                   {category(
                     'general',
                     <>
-                      <ChatPreferences />
+                      <ChatPreferences native={native} />
                       <GeneralPreferences
                         onReplayOnboarding={
                           onReplayOnboarding && (() => requestExit(onReplayOnboarding))

@@ -8,6 +8,7 @@ export type DesktopBehavior = {
   restoreWorkspace: boolean;
   downloadUpdates: boolean;
   installUpdates: boolean;
+  openLinksInMates: boolean;
 };
 
 export type DesktopPreferences = {

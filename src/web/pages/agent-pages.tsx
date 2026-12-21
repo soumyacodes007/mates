@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, Notice } from '../components/ui';
 import { LineIcon } from '../components/line-icons';
 import { api, errorMessage } from '../lib/api';
@@ -16,7 +16,9 @@ import {
   reorderQueued,
   sendQueuedNow,
   agentPath,
+  sendAgentCode,
   sendToAgent,
+  sendAgentFiles,
   stopAgent,
   useAgentHandoffs,
   useAgentMessages,
@@ -27,7 +29,8 @@ import {
   type MailboxDelivery,
 } from '../lib/agents';
 import { navigate } from '../lib/navigation';
-import type { Message } from '../../shared/contracts';
+import type { Artifact, Message } from '../../shared/contracts';
+import { codeForAgents } from '../../shared/verification-code';
 import { agentBubble, useAppearance } from '../lib/appearance';
 import { markAgentSeen } from '../lib/agent-seen';
 import { MessageBubble, MessageText } from '../components/message';
@@ -208,29 +211,59 @@ export function CreateAgentPage({
   );
 }
 
+type PendingFile = { key: string; name: string; artifact?: Artifact; error?: string };
+
 export function MessageBox({
   name,
   above,
+  attach = false,
   onSend,
 }: {
   name: string;
   above?: ReactNode;
-  onSend(text: string): Promise<void>;
+  attach?: boolean;
+  onSend(text: string, attachments: Artifact[]): Promise<void>;
 }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  const uploading = files.some((file) => !file.artifact && !file.error);
+  const ready = files.flatMap((file) => (file.artifact ? [file.artifact] : []));
+  const canSend = Boolean(text.trim() || ready.length) && !uploading && !sending;
+  const upload = async (chosen: File[]) => {
+    const added = chosen.map((file) => ({ key: crypto.randomUUID(), name: file.name, file }));
+    setFiles((current) => [...current, ...added.map(({ key, name }) => ({ key, name }))]);
+    for (const { key, file } of added) {
+      const body = new FormData();
+      body.append('file', file);
+      try {
+        const artifact = await api<Artifact>('/api/uploads', { method: 'POST', body });
+        setFiles((current) =>
+          current.map((item) => (item.key === key ? { ...item, artifact } : item)),
+        );
+      } catch (cause) {
+        setFiles((current) =>
+          current.map((item) =>
+            item.key === key ? { ...item, error: errorMessage(cause) } : item,
+          ),
+        );
+      }
+    }
+  };
   const dictation = useDictation((spoken) =>
     setText((current) => (current.trim() ? `${current.trimEnd()} ${spoken}` : spoken)),
   );
   const send = async () => {
     const value = text.trim();
-    if (!value || sending) return;
+    if (!canSend) return;
     setSending(true);
     setError('');
     try {
-      await onSend(value);
+      await onSend(value, ready);
       setText('');
+      setFiles([]);
     } catch (cause) {
       setError(`The message couldn’t be sent: ${errorMessage(cause)}`);
     } finally {
@@ -241,13 +274,62 @@ export function MessageBox({
     <div className="preview-composer-wrap agent-page-composer">
       {above}
       {(error || dictation.error) && <Notice>{error || dictation.error}</Notice>}
+      {files.length > 0 && (
+        <ul className="agent-files" aria-label="Attached files">
+          {files.map((file) => (
+            <li
+              key={file.key}
+              data-state={file.error ? 'failed' : file.artifact ? 'ready' : 'uploading'}
+            >
+              <span>
+                {file.name}
+                {file.error ? ` · ${file.error}` : file.artifact ? '' : ' · Uploading…'}
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${file.name}`}
+                onClick={() =>
+                  setFiles((current) => current.filter((item) => item.key !== file.key))
+                }
+              >
+                <LineIcon name="xcirc" size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form
-        className="preview-composer"
+        className={`preview-composer${attach ? ' has-attach' : ''}`}
         onSubmit={(event) => {
           event.preventDefault();
           void send();
         }}
       >
+        {attach && (
+          <>
+            <button
+              type="button"
+              className="preview-round is-muted"
+              aria-label="Attach files"
+              disabled={sending}
+              onClick={() => picker.current?.click()}
+            >
+              <LineIcon name="plus" size={16} strokeWidth={2} />
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              tabIndex={-1}
+              className="sr-only"
+              aria-label="Choose files"
+              onChange={(event) => {
+                void upload(Array.from(event.target.files ?? []));
+                event.target.value = '';
+              }}
+            />
+          </>
+        )}
         <input
           aria-label={`Message ${name}`}
           placeholder={`Message ${name}`}
@@ -283,7 +365,7 @@ export function MessageBox({
             type="submit"
             className="preview-round is-strong"
             aria-label="Send"
-            disabled={!text.trim() || sending}
+            disabled={!canSend}
           >
             <LineIcon name="send2" size={16} strokeWidth={2} />
           </button>
@@ -601,6 +683,7 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
   const ids = waiting.map((item) => item.id);
   const {
     messages,
+    codes,
     loaded,
     refresh: refreshMessages,
   } = useAgentMessages(agent.id, Boolean(running || queue.length || handoffs.some(handoffActive)));
@@ -615,6 +698,14 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
     ...messages.map((message, index) => ({ at: message.createdAt, message, index })),
     ...handoffs.map((handoff) => ({ at: handoff.createdAt, handoff })),
   ].sort((a, b) => a.at.localeCompare(b.at));
+  const codeRequests = new Map(
+    codes.flatMap((request) => {
+      const target = messages.findLast(
+        (message) => message.role === 'assistant' && message.turnId === request.turnId,
+      );
+      return target ? [[target.id, request.kind] as const] : [];
+    }),
+  );
   const showRunningBubble =
     Boolean(running) &&
     !messages.some((message) => message.role === 'user' && message.text === running?.text);
@@ -671,6 +762,7 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
                       message={message}
                       grouped={messagesAreGrouped(messages[index - 1], message, dateFormat)}
                       answersDisabled={Boolean(running)}
+                      codeRequest={codeRequests.get(message.id)}
                       onAnswer={async (value, answer) => {
                         await answerAgent(agent.id, message.id, value, { questionAnswer: answer });
                         await refresh();
@@ -734,8 +826,16 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
       </div>
       <MessageBox
         name={agent.name}
-        onSend={async (text) => {
-          await sendToAgent(agent.id, text);
+        attach
+        onSend={async (text, attachments) => {
+          if (attachments.length) await sendAgentFiles(agent.id, text, attachments);
+          else if (codes.length && codeForAgents(text)) {
+            if (codes.length > 1)
+              throw new Error(
+                'More than one sign-in needs a code here. Stop the one you don’t need, then send the code again.',
+              );
+            await sendAgentCode(agent.id, codes[0]!.id, text);
+          } else await sendToAgent(agent.id, text);
           await refresh();
         }}
         above={

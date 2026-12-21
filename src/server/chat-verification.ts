@@ -11,6 +11,7 @@ interface VerificationInput {
   clientMessageId: string;
   channel?: string;
   threadId?: string;
+  agentThreadId?: string;
   replyToMessageId?: string;
   verificationRequestId?: string;
   receiptOnly?: boolean;
@@ -124,14 +125,14 @@ export async function createChatVerification(
       .digest('hex');
   }
 
-  async function pending(channel = 'web'): Promise<VerificationRequest[]> {
+  async function pending(channel = 'web', threadId?: string): Promise<VerificationRequest[]> {
     const result = await pool.query<VerificationRequest>(
       `SELECT r.id,u.id AS "turnId",r.kind
        FROM ${codeRequests} r JOIN turns u ON u.id=r.turn_id
        WHERE r.owner_id=$1 AND u.owner_id=$1 AND u.channel=$2
-         AND r.status='pending' AND ${waitingTurnSql('u', 'credentials')}
+         AND ($3::uuid IS NULL OR r.thread_id=$3) AND r.status='pending' AND ${waitingTurnSql('u', 'credentials')}
          ORDER BY u.created_at,r.id LIMIT 50`,
-      [options.ownerId, channel],
+      [options.ownerId, channel, threadId ?? null],
     );
     return result.rows;
   }
@@ -161,7 +162,7 @@ export async function createChatVerification(
       throw conflict('Send the verification code by itself in the sign-in conversation.');
     const channel = input.channel ?? 'web';
     const reserve = async (client: PoolClient) => {
-      const thread = await lockThread(client, options.ownerId);
+      const thread = await lockThread(client, options.ownerId, input.agentThreadId);
       input.signal?.throwIfAborted();
       if (input.threadId !== undefined && input.threadId !== thread.id)
         throw conflict('This conversation has been reset. Reload it before continuing.');

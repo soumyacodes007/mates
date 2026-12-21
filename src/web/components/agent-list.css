@@ -111,12 +111,21 @@
   color: var(--text-secondary);
   font-size: 11px;
 }
-.agent-list-tabs-edit {
+.agent-list-tabs .agent-list-tabs-edit {
   display: grid;
+  flex: none;
   place-items: center;
   width: 28px;
   height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--nav-muted);
+  cursor: pointer;
+}
+.agent-list-tabs .agent-list-tabs-edit:hover {
+  color: var(--foreground);
 }
 .agent-list-rows {
   display: flex;

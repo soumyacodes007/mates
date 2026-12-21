@@ -433,7 +433,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
           AND waiting.waiting_reason='question' AND ${pendingAnswerChoicesSql}`,
         [ownerId, thread.id],
       ),
-      dependencies.verification?.pending() ?? [],
+      dependencies.verification?.pending('web', thread.id) ?? [],
       dependencies.activity?.() ?? [],
       chatRecovery(thread.id),
     ]);
@@ -596,6 +596,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return {
       messages: await messageViews(page.reverse()),
       hasMore: rows.rows.length > 60,
+      ...(query.agentId
+        ? {
+            verificationRequests:
+              (await dependencies.verification?.pending('web', targetThreadId)) ?? [],
+          }
+        : {}),
     } satisfies MessageHistoryPage;
   });
   app.post<{ Params: { id: string } }>('/api/messages/:id/reaction', async (request) => {
@@ -671,11 +677,19 @@ export async function createApp(dependencies: AppDependencies = {}) {
       return clearChatContext(input.threadId, clientMessageId);
     }
     const signal = await messageIntakeSignal(arrival, input);
+    const target =
+      input.agentId && dependencies.resolveTargetThread
+        ? await dependencies.resolveTargetThread({
+            threadId: input.threadId,
+            agentId: input.agentId,
+          })
+        : { threadId: input.threadId, agentId: input.agentId };
     const verification =
       (input.questionAnswer && !('custom' in input.questionAnswer)) || input.approvalAnswer
         ? undefined
         : await dependencies.verification?.accept(input.text, {
             ...input,
+            ...(input.agentId ? { threadId: undefined, agentThreadId: target.threadId } : {}),
             clientMessageId,
             channel: 'web',
             signal,
@@ -685,10 +699,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
       throw Object.assign(new Error('This verification request is no longer available.'), {
         statusCode: 409,
       });
+    if (input.agentId && !input.questionAnswer && !input.approvalAnswer)
+      refuseCodeForAgents(input.text);
     if (!publicConfiguration().llmReady)
       throw Object.assign(
         new Error('Configure an agent provider before starting a conversation.'),
-        { statusCode: 503 },
+        { statusCode: 409 },
       );
     const result = await pool.query(
       'SELECT * FROM artifacts WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND deleting_at IS NULL',
@@ -704,13 +720,6 @@ export async function createApp(dependencies: AppDependencies = {}) {
         messageId: posted.messageId,
       };
     }
-    const target =
-      input.agentId && dependencies.resolveTargetThread
-        ? await dependencies.resolveTargetThread({
-            threadId: input.threadId,
-            agentId: input.agentId,
-          })
-        : { threadId: input.threadId, agentId: input.agentId };
     const submitted = await (dependencies.submitMessage ?? submitUserMessage)(
       input.text,
       input.attachmentIds.map((id) =>

@@ -11,6 +11,12 @@ import {
   type DesktopBehavior,
   type DesktopUpdateStatus,
 } from '../lib/desktop';
+import {
+  saveDevicePreference,
+  useDevicePreference,
+  type DevicePreference,
+  type DevicePreferenceValue,
+} from '../lib/device-preferences';
 import { navigate } from '../lib/navigation';
 import {
   saveSendShortcut,
@@ -68,15 +74,61 @@ export function ChannelSettings() {
   );
 }
 
-export function ChatPreferences() {
+function Choices<Value extends string>({
+  labelledBy,
+  value,
+  options,
+  onChoose,
+  disabled,
+}: {
+  labelledBy: string;
+  value: Value | undefined;
+  options: [Value, string][];
+  onChoose(value: Value): void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="settings-segmented" role="group" aria-labelledby={labelledBy}>
+      {options.map(([option, label]) => (
+        <Button
+          key={option}
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-pressed={value === option}
+          disabled={disabled}
+          onClick={() => onChoose(option)}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+export function ChatPreferences({ native }: { native: NativeSettings }) {
   const id = useId();
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const shortcut = useSyncExternalStore(subscribeSendShortcut, sendShortcut, () => 'enter');
+  const shortcut = useSyncExternalStore(
+    subscribeSendShortcut,
+    sendShortcut,
+    (): SendShortcut => 'enter',
+  );
+  const sort = useDevicePreference('chatSort');
+  const steps = useDevicePreference('agentSteps');
+  const actions = useDevicePreference('messageActions');
   const [error, setError] = useState('');
-  const options: [SendShortcut, string][] = [
-    ['enter', 'Enter'],
-    ['modifier', mac ? '⌘ Enter' : 'Ctrl+Enter'],
-  ];
+  function keep(change: () => void) {
+    setError('');
+    try {
+      change();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }
+  function choose<Name extends DevicePreference>(name: Name, value: DevicePreferenceValue<Name>) {
+    keep(() => saveDevicePreference(name, value));
+  }
   return (
     <>
       <div className="account-region">
@@ -85,28 +137,71 @@ export function ChatPreferences() {
           titleId={`${id}-send`}
           hint="Choose the keys that send a message on this device and browser. The other choice adds a new line."
         >
-          <div className="settings-segmented" role="group" aria-labelledby={`${id}-send`}>
-            {options.map(([value, label]) => (
-              <Button
-                key={value}
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-pressed={shortcut === value}
-                onClick={() => {
-                  setError('');
-                  try {
-                    saveSendShortcut(value);
-                  } catch (cause) {
-                    setError(errorMessage(cause));
-                  }
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
+          <Choices<SendShortcut>
+            labelledBy={`${id}-send`}
+            value={shortcut}
+            options={[
+              ['enter', 'Enter'],
+              ['modifier', mac ? '⌘ Enter' : 'Ctrl+Enter'],
+            ]}
+            onChoose={(value) => keep(() => saveSendShortcut(value))}
+          />
         </SettingRow>
+        <SettingRow
+          title="Sort chats"
+          titleId={`${id}-sort`}
+          hint="Choose how the sidebar sorts agents on this device and browser. Channels stay at the top."
+        >
+          <Choices
+            labelledBy={`${id}-sort`}
+            value={sort}
+            options={[
+              ['default', 'Fixed order'],
+              ['recent', 'Recent activity'],
+            ]}
+            onChoose={(value) => choose('chatSort', value)}
+          />
+        </SettingRow>
+        <SettingRow
+          title="Show agent steps"
+          hint="Open the thinking and tool steps under each reply by default on this device and browser."
+        >
+          <Switch
+            checked={steps === 'open'}
+            aria-label="Show agent steps"
+            onCheckedChange={(open) => choose('agentSteps', open ? 'open' : 'closed')}
+          />
+        </SettingRow>
+        <SettingRow
+          title="Compact message actions"
+          hint="Show React, Reply and More beside a message, and its time, when you point at it. When this is off, every action and the time show under each message."
+        >
+          <Switch
+            checked={actions === 'compact'}
+            aria-label="Compact message actions"
+            onCheckedChange={(compact) => choose('messageActions', compact ? 'compact' : 'full')}
+          />
+        </SettingRow>
+        {desktopRuntimeAvailable() && supports(native, 'openLinksInMates') && (
+          <SettingRow
+            title="Open external links in"
+            titleId={`${id}-links`}
+            hint="With Mates, links in your chats open in a Mates window. Sign-in and billing pages, and other links, open in the default browser."
+          >
+            <Choices
+              labelledBy={`${id}-links`}
+              value={native.settings?.openLinksInMates ? 'mates' : 'browser'}
+              disabled={native.busy}
+              options={[
+                ['browser', 'Default browser'],
+                ['mates', 'Mates'],
+              ]}
+              onChoose={(value) =>
+                void native.save({ openLinksInMates: value === 'mates' }).catch(() => {})
+              }
+            />
+          </SettingRow>
+        )}
       </div>
       {error && <Notice>{error}</Notice>}
     </>

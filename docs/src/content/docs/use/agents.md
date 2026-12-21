@@ -32,9 +32,11 @@ Each message waits in the agent's queue and runs in order. While the agent works
 - select **Stop and send now** to stop the agent's current work and run that message next;
 - select the bin to remove it.
 
+To send files, select **+** beside the message box and choose them. Each file shows above the box while it uploads; select its cross to remove it. A message with files goes to the agent straight away, the same as [in the main chat](/use/chat/#keep-talking-while-mates-works), so it doesn't wait in the queue.
+
 A message you send to an agent counts as your own words, the same as in the main chat. The agent still asks before it sends, buys, deletes or signs in, as [Approvals](/trust/approvals/) describes.
 
-Agents never receive codes. If a message to an agent or a channel is a sign-in code, a one-time code or a card security code, Mates refuses it and asks you to enter the code where Mates asked for it.
+Agents never receive codes. If a message to an agent or a channel is a sign-in code, a one-time code or a card security code, Mates refuses it and asks you to enter the code where Mates asked for it. When an agent's own sign-in or payment waits for a code, its chat shows a code card. Send the code by itself there: Mates enters it privately, and the agent never sees it.
 
 ## Stop an agent or start a new chat
 
@@ -58,7 +60,7 @@ When you post in a channel, the lead decides who does what, hands work to the ot
 
 ## See what needs you
 
-An agent or channel shows **Approval** in the agent list when it waits for you to approve an action, and **Needs you** when it asked you a question. Rows also show when the agent last worked and what it's working on. A number on an agent's face counts replies you haven't opened on this device, and **Unread** lists those chats. A red cross means the agent's last scheduled run failed.
+An agent or channel shows **Approval** in the agent list when it waits for you to approve an action, and **Needs you** when it asked you a question. Rows also show when the agent last worked and what it's working on. A number on an agent's face counts replies you haven't opened on this device, and **Unread** lists those chats. A red cross means the agent's last scheduled run failed. Agents keep a fixed order. To put the latest activity first, choose **Recent activity** under **Sort chats** in **Settings → General**. The choice is saved in this browser or desktop app only.
 
 ## Run a routine as an agent
 
