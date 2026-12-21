@@ -320,7 +320,7 @@ On macOS or Linux, install Node.js 24.21 or later, pnpm, and Docker. Then run:
 
 ```sh
 git clone https://github.com/soumyacodes007/mates.git
-cd nod
+cd mates
 corepack enable
 pnpm start
 ```

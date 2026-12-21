@@ -3356,7 +3356,7 @@ else {
   void app
     .whenReady()
     .then(async () => {
-      app.setName(appName);
+      app.setName(testInstall || process.platform === 'linux' ? appName : 'Mates');
       await recordStart().catch(() => {});
       const setupSession = session.fromPartition('nod-settings');
       setupSession.setPermissionCheckHandler(() => false);

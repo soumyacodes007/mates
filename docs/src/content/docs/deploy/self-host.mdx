@@ -74,7 +74,7 @@ To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC
 
    ```sh title="Terminal"
    git clone https://github.com/soumyacodes007/mates.git
-   cd nod/deployment/self-host
+   cd mates/deployment/self-host
    ```
 
 2. Generate the configuration.
@@ -151,6 +151,33 @@ Preserve the public `Host` header and support WebSockets and streaming responses
 Keep the backend port private. Never expose PostgreSQL, the browser, the workspace, or the Docker connection.
 
 Mates allows five minutes to receive a request body. This does not limit the duration of assistant responses or event streams. Configure your proxy's request limits to suit your connection and expected uploads.
+
+## Run Mates without a workspace
+
+`deploy/docker-compose.yml` starts only Mates, PostgreSQL and Caddy, with no access to the Docker socket. It has no workspace or browser containers, so Mates can't run commands, edit files in a workspace or use its browser. Connecting Daytona or Boat does not add them back. Use [Build from source](#build-from-source) unless you only need chats, schedules and connected apps.
+
+You need a domain that points to the server, with inbound ports 80 and 443 open.
+
+```sh title="Server"
+cd deploy
+cp .env.example .env
+chmod 600 .env
+```
+
+Fill in these values in `.env`:
+
+| Variable            | Value                                                                             |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `PUBLIC_DOMAIN`     | Your domain, without `https://`                                                   |
+| `POSTGRES_PASSWORD` | The output of `openssl rand -hex 32`                                              |
+| `AUTH_TOKEN`        | The output of `openssl rand -hex 32`. You enter it to open Mates                  |
+| `VAULT_KEY`         | The output of `openssl rand -base64 32`. Back it up; saved sign-ins need this key |
+
+Then start it:
+
+```sh title="Server"
+docker compose up -d --build --wait
+```
 
 ## Connect the desktop app
 

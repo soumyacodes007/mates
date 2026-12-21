@@ -15,10 +15,10 @@
   ],
   "requirements": [
     "A Qontext workspace member who can sign in at app.qontext.ai.",
-    "Nod reads and writes only the files and folders that member can access."
+    "Mates reads and writes only the files and folders that member can access."
   ],
   "limitations": [
-    "Nod can't connect sources or manage Skills, members or API keys in Qontext.",
+    "Mates can't connect sources or manage Skills, members or API keys in Qontext.",
     "Moving a file and renaming it are separate steps, and only one file moves per step.",
     "This app does not start automatic monitoring from its MCP connection alone."
   ]

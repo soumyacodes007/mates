@@ -1,7 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
-Name "Nod"
+Name "Mates"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\nod"
 InstallDirRegKey HKCU "Software\nod" "InstallDir"
@@ -24,13 +24,13 @@ AutoCloseWindow true
 
 Function .onInit
   ${IfNot} ${IsNativeAMD64}
-    MessageBox MB_ICONSTOP "Sorry, Nod requires Windows 11 on an Intel or AMD x64 computer. Windows on Arm is not supported." /SD IDOK
+    MessageBox MB_ICONSTOP "Sorry, Mates requires Windows 11 on an Intel or AMD x64 computer. Windows on Arm is not supported." /SD IDOK
     SetErrorLevel 1
     Abort
   ${EndIf}
   ReadRegStr $0 HKLM "Software\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
   ${If} $0 < 22000
-    MessageBox MB_ICONSTOP "Sorry, Nod requires Windows 11 or later." /SD IDOK
+    MessageBox MB_ICONSTOP "Sorry, Mates requires Windows 11 or later." /SD IDOK
     SetErrorLevel 1
     Abort
   ${EndIf}
@@ -50,7 +50,7 @@ Function CheckInstallDirectory
     StrCmp $1 "." directory_continue
     StrCmp $1 ".." directory_continue
     FindClose $0
-    MessageBox MB_ICONSTOP "Choose an empty folder for Nod. The selected folder contains other files." /SD IDOK
+    MessageBox MB_ICONSTOP "Choose an empty folder for Mates. The selected folder contains other files." /SD IDOK
     SetErrorLevel 1
     Abort
   directory_continue:
@@ -75,11 +75,11 @@ Function ${UN}CloseNod
     Goto nod_closed
   nod_running:
     IntCmp $1 0 0 nod_wait nod_wait
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Nod is still running. Select OK to quit Nod and continue." /SD IDOK IDOK nod_quit
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Mates is still running. Select OK to quit Mates and continue." /SD IDOK IDOK nod_quit
     SetErrorLevel 1
     Abort
   nod_quit:
-    DetailPrint "Waiting for Nod to quit..."
+    DetailPrint "Waiting for Mates to quit..."
     Exec '"$INSTDIR\nod.exe" --quit'
   nod_wait:
     IntOp $1 $1 + 1
@@ -87,7 +87,7 @@ Function ${UN}CloseNod
     Sleep 500
     Goto nod_check
   nod_stuck:
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Nod is still running. Select its icon at the right of the taskbar, choose Quit Nod, then select Retry." /SD IDCANCEL IDRETRY nod_retry
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Mates is still running. Select its icon at the right of the taskbar, choose Quit Mates, then select Retry." /SD IDCANCEL IDRETRY nod_retry
     SetErrorLevel 1
     Abort
   nod_retry:
@@ -118,7 +118,7 @@ Section "nod"
     ClearErrors
     Rename "$INSTDIR\resources" "$INSTDIR\previous-resources"
     IfErrors 0 resources_moved
-      MessageBox MB_ICONSTOP "Nod could not replace the files of its previous version. Close any program that has files open in the Nod folder, then run this installer again." /SD IDOK
+      MessageBox MB_ICONSTOP "Mates could not replace the files of its previous version. Close any program that has files open in the Mates folder, then run this installer again." /SD IDOK
       SetErrorLevel 1
       Abort
   resources_moved:
@@ -129,16 +129,20 @@ Section "nod"
     ClearErrors
     CopyFiles /SILENT "$EXEDIR\nod-Runtime-win32-x64.tar.gz" "$INSTDIR\resources\engine\windows-runtime\guest.tar.gz"
     IfErrors 0 runtime_copied
-      MessageBox MB_ICONSTOP "Nod could not copy its runtime. Check free disk space, then run this installer again." /SD IDOK
+      MessageBox MB_ICONSTOP "Mates could not copy its runtime. Check free disk space, then run this installer again." /SD IDOK
       SetErrorLevel 1
       Abort
   runtime_copied:
-  CreateDirectory "$SMPROGRAMS\Nod"
-  CreateShortcut "$SMPROGRAMS\Nod\Nod.lnk" "$INSTDIR\nod.exe"
-  CreateShortcut "$SMPROGRAMS\Nod\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\Nod.lnk" "$INSTDIR\nod.exe"
+  Delete "$DESKTOP\Nod.lnk"
+  Delete "$SMPROGRAMS\Nod\Nod.lnk"
+  Delete "$SMPROGRAMS\Nod\Uninstall.lnk"
+  RMDir "$SMPROGRAMS\Nod"
+  CreateDirectory "$SMPROGRAMS\Mates"
+  CreateShortcut "$SMPROGRAMS\Mates\Mates.lnk" "$INSTDIR\nod.exe"
+  CreateShortcut "$SMPROGRAMS\Mates\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$DESKTOP\Mates.lnk" "$INSTDIR\nod.exe"
   WriteRegStr HKCU "Software\nod" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nod" "DisplayName" "Nod"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nod" "DisplayName" "Mates"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nod" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nod" "Publisher" "n8n GmbH"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nod" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -149,6 +153,10 @@ SectionEnd
 Section "Uninstall"
   Call un.CloseNod
   SetShellVarContext current
+  Delete "$DESKTOP\Mates.lnk"
+  Delete "$SMPROGRAMS\Mates\Mates.lnk"
+  Delete "$SMPROGRAMS\Mates\Uninstall.lnk"
+  RMDir "$SMPROGRAMS\Mates"
   Delete "$DESKTOP\Nod.lnk"
   Delete "$SMPROGRAMS\Nod\Nod.lnk"
   Delete "$SMPROGRAMS\Nod\Uninstall.lnk"

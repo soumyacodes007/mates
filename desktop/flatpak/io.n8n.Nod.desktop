@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Nod
+Name=Mates
 Comment=The open source personal agent from n8n
 Exec=nod %U
 Icon=io.n8n.Nod
