@@ -45,6 +45,13 @@ interface ApiState {
   verificationRequests?: { id: string; kind: 'otp' | 'payment' }[];
 }
 
+interface ApiPage {
+  messages: ApiMessage[];
+  verificationRequests?: ApiState['verificationRequests'];
+  working?: boolean;
+  questionId?: string | null;
+}
+
 interface ApiSchedule {
   id: string;
   title: string;
@@ -164,7 +171,11 @@ function dayName(date: Date, now = new Date()) {
   if (sameDay(date, other)) return 'Yesterday';
   other.setDate(now.getDate() + 1);
   if (sameDay(date, other)) return 'Tomorrow';
-  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return date.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 const clock = (date: Date) =>
   date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -212,7 +223,12 @@ function rowsOf(messages: ApiMessage[]) {
     const at = new Date(message.createdAt);
     if (dayName(at) !== day) {
       day = dayName(at);
-      rows.push({ ...blank, id: `day-${message.id}`, kind: 'day', body: `${day} ${clock(at)}` });
+      rows.push({
+        ...blank,
+        id: `day-${message.id}`,
+        kind: 'day',
+        body: `${day} ${clock(at)}`,
+      });
     }
     const body = bodyOf(message);
     const approval = message.approval;
@@ -296,6 +312,24 @@ const taskStates: Record<string, string> = {
 };
 const openTasks = new Set(['queued', 'working', 'needs_you', 'waiting', 'scheduled']);
 
+interface ApiAttention {
+  kind: 'approval' | 'question' | 'credentials';
+  agentId: string | null;
+  channelId: string | null;
+  title: string;
+}
+
+interface ApiChannel {
+  id: string;
+  name: string;
+  title: string;
+  memberAgentIds: string[];
+}
+
+const channelPrefix = 'channel:';
+const targetOf = (id: string) =>
+  id.startsWith(channelPrefix) ? { channelId: id.slice(channelPrefix.length) } : { agentId: id };
+
 const needsYou = (state: ApiState) =>
   Boolean(state.verificationRequests?.length) ||
   state.messages.some(
@@ -333,7 +367,9 @@ export const liveSources: Pick<
       const origin = serverOrigin(address);
       const key = token.trim();
       if (!key) throw new Error('Enter your server token.');
-      const session = (await request(origin, key, '/api/session')) as { user?: unknown } | null;
+      const session = (await request(origin, key, '/api/session')) as {
+        user?: unknown;
+      } | null;
       if (!session?.user) throw new Error('This address isn’t a Mates server.');
       store.set('server', origin);
       store.set('token', key);
@@ -346,26 +382,43 @@ export const liveSources: Pick<
   liveHome: async (_args, store) => {
     const server = site(store.get('server') ?? '');
     try {
-      const [{ agents }, state] = await Promise.all([
+      const [{ agents }, state, { channels }, { items }] = await Promise.all([
         call<{ agents: ApiAgent[] }>(store, '/api/agents'),
         call<ApiState>(store, '/api/state'),
+        call<{ channels: ApiChannel[] }>(store, '/api/agent-channels'),
+        call<{ items: ApiAttention[] }>(store, '/api/attention'),
       ]);
       return {
         server,
         error: '',
         signedOut: false,
-        chats: agents.map((agent) => {
-          const own = agent.isDefault ? state.messages.at(-1) : undefined;
-          const at = own?.createdAt ?? agent.latest?.at;
-          const preview = own ? bodyOf(own) : (agent.latest?.text ?? '');
-          return {
-            id: agent.id,
-            name: agent.name,
-            time: at ? short(at) : '',
-            preview: preview.split('\n')[0] || agent.title || 'No messages yet',
-            needsYou: agent.isDefault && needsYou(state),
-          };
-        }),
+        chats: [
+          ...agents.map((agent) => {
+            const own = agent.isDefault ? state.messages.at(-1) : undefined;
+            const at = own?.createdAt ?? agent.latest?.at;
+            const preview = own ? bodyOf(own) : (agent.latest?.text ?? '');
+            return {
+              id: agent.id,
+              name: agent.name,
+              time: at ? short(at) : '',
+              preview: preview.split('\n')[0] || agent.title || 'No messages yet',
+              needsYou:
+                (agent.isDefault && needsYou(state)) ||
+                items.some((item) => !item.channelId && item.agentId === agent.id),
+            };
+          }),
+          ...channels.map((channel) => ({
+            id: `${channelPrefix}${channel.id}`,
+            name: channel.name,
+            time: '',
+            preview:
+              channel.title ||
+              channel.memberAgentIds
+                .flatMap((id) => agents.find((agent) => agent.id === id)?.name ?? [])
+                .join(', '),
+            needsYou: items.some((item) => item.channelId === channel.id),
+          })),
+        ],
       };
     } catch (cause) {
       return {
@@ -388,6 +441,23 @@ export const liveSources: Pick<
       rows: [],
     };
     try {
+      if (id.startsWith(channelPrefix)) {
+        const { channelId } = targetOf(id);
+        const [page, { channels }] = await Promise.all([
+          call<ApiPage>(store, `/api/messages?channelId=${encodeURIComponent(channelId!)}`),
+          call<{ channels: ApiChannel[] }>(store, '/api/agent-channels'),
+        ]);
+        const channel = channels.find((item) => item.id === channelId);
+        if (!channel) throw new Error('This channel was removed.');
+        return {
+          ...empty,
+          name: channel.name,
+          working: page.working ?? false,
+          code: page.verificationRequests?.[0]?.id ?? '',
+          codeKind: page.verificationRequests?.[0]?.kind ?? '',
+          rows: rowsOf(page.messages),
+        };
+      }
       const agent = await agentById(store, id);
       if (agent.isDefault) {
         const state = await call<ApiState>(store, '/api/state');
@@ -407,16 +477,15 @@ export const liveSources: Pick<
         };
       }
       const [page, queue] = await Promise.all([
-        call<{ messages: ApiMessage[]; verificationRequests?: ApiState['verificationRequests'] }>(
-          store,
-          `/api/messages?agentId=${encodeURIComponent(id)}`,
-        ),
+        call<ApiPage>(store, `/api/messages?agentId=${encodeURIComponent(id)}`),
         call<{ queue: { status: string }[] }>(store, `/api/agents/${encodeURIComponent(id)}/queue`),
       ]);
       return {
         ...empty,
         name: agent.name,
-        working: queue.queue.some((item) => item.status === 'running' || item.status === 'queued'),
+        working:
+          Boolean(page.working) ||
+          queue.queue.some((item) => item.status === 'running' || item.status === 'queued'),
         code: page.verificationRequests?.[0]?.id ?? '',
         codeKind: page.verificationRequests?.[0]?.kind ?? '',
         rows: rowsOf(page.messages),
@@ -433,7 +502,22 @@ export const liveSources: Pick<
           threadId: thread,
           clientMessageId: crypto.randomUUID(),
         });
-      await call(store, `/api/agents/${encodeURIComponent(id)}/queue`, 'POST', { text });
+      if (id.startsWith(channelPrefix)) {
+        const page = await call<ApiPage>(
+          store,
+          `/api/messages?channelId=${encodeURIComponent(targetOf(id).channelId!)}`,
+        );
+        const asking = page.questionId;
+        return call(store, '/api/messages', 'POST', {
+          text,
+          ...targetOf(id),
+          ...(asking ? { replyToMessageId: asking } : {}),
+          clientMessageId: crypto.randomUUID(),
+        });
+      }
+      await call(store, `/api/agents/${encodeURIComponent(id)}/queue`, 'POST', {
+        text,
+      });
       return call(store, `/api/agents/${encodeURIComponent(id)}/drain`, 'POST');
     }),
   liveApprove: ([id, thread, row, approvalId, approved, label], store) =>
@@ -443,7 +527,7 @@ export const liveSources: Pick<
         replyToMessageId: messageId(row),
         approvalAnswer: { approvalId, approved },
         clientMessageId: crypto.randomUUID(),
-        ...(thread ? { threadId: thread } : { agentId: id }),
+        ...(thread ? { threadId: thread } : targetOf(id)),
       }),
     ),
   liveChoose: ([id, thread, row, choiceId, label], store) =>
@@ -453,7 +537,7 @@ export const liveSources: Pick<
         replyToMessageId: messageId(row),
         questionAnswer: { choiceIds: [choiceId] },
         clientMessageId: crypto.randomUUID(),
-        ...(thread ? { threadId: thread } : { agentId: id }),
+        ...(thread ? { threadId: thread } : targetOf(id)),
       }),
     ),
   liveCode: ([id, thread, requestId, code], store) =>
@@ -462,7 +546,7 @@ export const liveSources: Pick<
       if (!/^\d{3,8}$/.test(digits)) throw new Error('Enter only the digits of the code.');
       const result = await call<{ verificationStatus?: string }>(store, '/api/messages', 'POST', {
         text: digits,
-        ...(thread ? { threadId: thread } : { agentId: id }),
+        ...(thread ? { threadId: thread } : targetOf(id)),
         verificationRequestId: requestId,
         clientMessageId: crypto.randomUUID(),
       });
@@ -472,13 +556,25 @@ export const liveSources: Pick<
         );
     }),
   liveStop: ([id, thread], store) =>
-    reply(() =>
-      call(
-        store,
-        thread ? '/api/thread/stop' : `/api/agents/${encodeURIComponent(id)}/stop`,
-        'POST',
-      ),
-    ),
+    reply(async () => {
+      const { channelId } = targetOf(id);
+      if (!channelId)
+        return call(
+          store,
+          thread ? '/api/thread/stop' : `/api/agents/${encodeURIComponent(id)}/stop`,
+          'POST',
+        );
+      const path = `/api/agent-channels/${encodeURIComponent(channelId)}/tasks`;
+      const { tasks } = await call<{
+        tasks: { id: string; kind: string; status: string }[];
+      }>(store, path);
+      for (const task of tasks)
+        if (
+          task.kind === 'root' &&
+          ['queued', 'blocked', 'running', 'waiting'].includes(task.status)
+        )
+          await call(store, `${path}/${task.id}/cancel`, 'POST');
+    }),
   liveScheduled: async (_args, store) => {
     try {
       const [schedules, tasks] = await Promise.all([
@@ -539,7 +635,13 @@ export const liveSources: Pick<
       const [entries, sessions] = await Promise.all([
         call<
           (
-            | { kind: 'login'; id: string; label: string; origin: string; username: string }
+            | {
+                kind: 'login';
+                id: string;
+                label: string;
+                origin: string;
+                username: string;
+              }
             | {
                 kind: 'card';
                 id: string;
@@ -551,16 +653,27 @@ export const liveSources: Pick<
               }
           )[]
         >(store, '/api/vault'),
-        call<{ id: string; label: string; origin: string; state: string; checkedAt?: string }[]>(
-          store,
-          '/api/vault/sessions',
-        ),
+        call<
+          {
+            id: string;
+            label: string;
+            origin: string;
+            state: string;
+            checkedAt?: string;
+          }[]
+        >(store, '/api/vault/sessions'),
       ]);
       return {
         error: '',
         logins: entries.flatMap((entry) =>
           entry.kind === 'login'
-            ? [{ id: entry.id, title: entry.label || site(entry.origin), detail: entry.username }]
+            ? [
+                {
+                  id: entry.id,
+                  title: entry.label || site(entry.origin),
+                  detail: entry.username,
+                },
+              ]
             : [],
         ),
         cards: entries.flatMap((entry) =>
@@ -600,14 +713,15 @@ export const liveSources: Pick<
     };
     if (!store.has('token')) return [{ date: now, props: blank }];
     try {
-      const [state, schedules, tasks, trust] = await Promise.all([
+      const [state, schedules, tasks, { items }, trust] = await Promise.all([
         call<ApiState>(store, '/api/state'),
         call<ApiSchedule[]>(store, '/api/schedules'),
         call<ApiTask[]>(store, '/api/tasks'),
-        call<{ month: { spentUsd: number }; limit: { monthlyUsd: number } | null }>(
-          store,
-          '/api/trust',
-        ),
+        call<{ items: ApiAttention[] }>(store, '/api/attention'),
+        call<{
+          month: { spentUsd: number };
+          limit: { monthlyUsd: number } | null;
+        }>(store, '/api/trust'),
       ]);
       const approval = state.messages.find(
         (message) => message.approval?.state === 'pending',
@@ -627,7 +741,9 @@ export const liveSources: Pick<
             ready: true,
             needs:
               approval?.title ??
-              (code ? 'A code is needed' : (task?.question ?? task?.title ?? '')),
+              (code
+                ? 'A code is needed'
+                : (task?.question ?? task?.title ?? items[0]?.title ?? '')),
             next: next ? `${moment(next.at)} · ${next.title}` : 'Nothing scheduled',
             working: tasks.filter((item) => item.status === 'working').length,
             spent: dollars(trust.month.spentUsd),
@@ -667,7 +783,14 @@ export const liveSources: Pick<
         })),
       };
     } catch (cause) {
-      return { error: reason(cause), total: '', used: 0, limit: '', plan: '', entries: [] };
+      return {
+        error: reason(cause),
+        total: '',
+        used: 0,
+        limit: '',
+        plan: '',
+        entries: [],
+      };
     }
   },
 };

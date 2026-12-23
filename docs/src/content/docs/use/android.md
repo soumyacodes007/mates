@@ -11,7 +11,7 @@ The desktop app accepts connections only from its own computer, so a phone can't
 
 ## What you can do
 
-- Read and send messages in the main chat and in each agent's chat, and stop work in progress.
+- Read and send messages in the main chat, each agent's chat and your channels, and stop work in progress. **Needs you** marks every chat that waits for you.
 - Approve or decline an action, and answer Mates' questions.
 - Send a verification or card code. Mates enters it privately; it never appears in the chat and no agent sees it.
 - Pause, resume or run a schedule, and stop a running task.

@@ -45,4 +45,4 @@ component ChatRow
           if unread
             row width=10 height=10 border-radius=5 margin-top=5 flex-shrink=0 background-color="AccentColor"
         if needsYou
-          text "Needs you" margin-top=6 font-size=13 line-height="18px" font-weight=500 color="text.warn"
+          text "Needs you" testId=`needs-${id}` margin-top=6 font-size=13 line-height="18px" font-weight=500 color="text.warn"

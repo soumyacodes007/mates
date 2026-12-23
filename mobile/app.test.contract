@@ -420,6 +420,8 @@ test "a connected phone shows the server's own chats and answers its approval"
   answer fetch "https://mates.example.com/api/session" with 200 {"user": {"id": "owner"}}
   answer fetch "https://mates.example.com/api/agents" with 200 {"agents": [{"id": "7a000000-0000-4000-8000-000000000001", "name": "Synthetic Mate", "title": "Assistant", "isDefault": true}]}
   answer fetch "https://mates.example.com/api/state" with 200 {"threadId": "7a000000-0000-4000-8000-000000000002", "turns": [], "verificationRequests": [], "messages": [{"id": "7a000000-0000-4000-8000-000000000003", "role": "user", "text": "Email the synthetic contact", "createdAt": "2026-01-05T10:00:00.000Z"}, {"id": "7a000000-0000-4000-8000-000000000004", "role": "assistant", "text": "Ready to send.", "createdAt": "2026-01-05T10:01:00.000Z", "approval": {"id": "7a000000-0000-4000-8000-000000000005", "state": "pending", "title": "Send email", "app": "Synthetic Mail", "slug": "mail", "fields": [{"label": "To", "value": "contact@example.com"}]}}]}
+  answer fetch "https://mates.example.com/api/agent-channels" with 200 {"channels": []}
+  answer fetch "https://mates.example.com/api/attention" with 200 {"items": []}
   answer fetch "https://mates.example.com/api/messages" method POST with 409 {"error": "This approval is no longer waiting."}
   tap "start-connect"
   type "server-address" "mates.example.com"
@@ -437,3 +439,27 @@ test "a connected phone shows the server's own chats and answers its approval"
   clock data
   expect text "live-answer-error" == "This approval is no longer waiting."
   expect tree has "live-accept"
+
+test "a channel waiting for an answer is marked and can be answered from the phone"
+  answer fetch "https://mates.example.com/api/session" with 200 {"user": {"id": "owner"}}
+  answer fetch "https://mates.example.com/api/agents" with 200 {"agents": [{"id": "7a000000-0000-4000-8000-000000000001", "name": "Synthetic Mate", "title": "Assistant", "isDefault": true}]}
+  answer fetch "https://mates.example.com/api/state" with 200 {"threadId": "7a000000-0000-4000-8000-000000000002", "turns": [], "verificationRequests": [], "messages": []}
+  answer fetch "https://mates.example.com/api/agent-channels" with 200 {"channels": [{"id": "7a000000-0000-4000-8000-000000000006", "name": "Synthetic launch", "title": "", "memberAgentIds": ["7a000000-0000-4000-8000-000000000001"]}]}
+  answer fetch "https://mates.example.com/api/attention" with 200 {"items": [{"kind": "question", "agentId": "7a000000-0000-4000-8000-000000000001", "channelId": "7a000000-0000-4000-8000-000000000006", "title": "Waiting for your answer"}]}
+  answer fetch "https://mates.example.com/api/messages?channelId=7a000000-0000-4000-8000-000000000006" with 200 {"working": false, "questionId": "7a000000-0000-4000-8000-000000000007", "verificationRequests": [], "messages": [{"id": "7a000000-0000-4000-8000-000000000007", "role": "assistant", "text": "Who signs?", "createdAt": "2026-01-05T10:00:00.000Z"}]}
+  answer fetch "https://mates.example.com/api/messages" method POST with 409 {"error": "This question is no longer waiting for an answer."}
+  tap "start-connect"
+  type "server-address" "mates.example.com"
+  type "server-token" "synthetic-token-0000000000000000000000000000000"
+  tap "connect"
+  clock data
+  expect text "needs-channel:7a000000-0000-4000-8000-000000000006" == "Needs you"
+  expect tree missing "needs-7a000000-0000-4000-8000-000000000001"
+  tap "live-chat-channel:7a000000-0000-4000-8000-000000000006"
+  clock data
+  expect text "live-chat-name" == "Synthetic launch"
+  expect text "live-agent-7a000000-0000-4000-8000-000000000007" == "Who signs?"
+  type "live-composer" "Dana signs"
+  tap "live-send"
+  clock data
+  expect text "live-send-error" == "This question is no longer waiting for an answer."
