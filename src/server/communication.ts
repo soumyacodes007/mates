@@ -237,7 +237,7 @@ export async function loadConversationLanguage(
         owner
           ? 'NULL::json'
           : `(SELECT json_build_object('text',m.text,'created_at',m.created_at) FROM messages m
-         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.text<>'' AND m.hidden_at IS NULL
+         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.sender_kind='owner' AND m.text<>'' AND m.hidden_at IS NULL
            AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}
            ${receipts ? 'AND NOT EXISTS (SELECT 1 FROM chat_verification_submissions v WHERE v.message_id=m.id)' : ''}
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1)`
@@ -284,7 +284,7 @@ export function createCommunication(options: {
     const users = (
       await options.pool.query<{ text: string; created_at: Date }>(
         `SELECT m.text,m.created_at FROM messages m
-         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.text<>'' AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}
+         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.sender_kind='owner' AND m.text<>'' AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}
            ${receipts ? 'AND NOT EXISTS (SELECT 1 FROM chat_verification_submissions v WHERE v.message_id=m.id)' : ''}
            AND NOT EXISTS (
              SELECT 1 FROM messages offer, jsonb_array_elements(offer.suggestions->'tasks') task

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Artifact } from './contracts.ts';
 import type { ModelSelection } from './models.ts';
 
 export const maxChannelParallel = 4;
@@ -101,7 +102,7 @@ export interface MailboxDelivery {
   senderAgentId: string | null;
   channelTaskId: string | null;
   text: string;
-  attachments: unknown[];
+  attachments: Artifact[];
   position: number;
   status: MailboxStatus;
   turnId: string | null;
@@ -116,6 +117,7 @@ export interface AgentHandoff {
   status: MailboxStatus;
   createdAt: string;
   updatedAt: string;
+  needsOwner: boolean;
   reply: { messageId: string; text: string; at: string } | null;
 }
 

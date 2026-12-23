@@ -448,21 +448,23 @@ export function createTasks(options: {
   async function stop(
     client: PoolClient,
     id: string,
-    threadId: string,
     capture: CaptureAnalytics | undefined,
     actor: 'owner' | 'agent',
+    fromThreadId?: string,
   ) {
+    const primary = await lockThread(client);
     const task = (
-      await client.query(
-        `SELECT t.session_id FROM tasks t JOIN turns u ON u.id=t.turn_id
-       WHERE t.id=$1 AND t.owner_id=$2 AND u.thread_id=$3 FOR NO KEY UPDATE OF t`,
-        [id, ownerId, threadId],
+      await client.query<{ session_id: string; thread_id: string }>(
+        `SELECT t.session_id,u.thread_id FROM tasks t JOIN turns u ON u.id=t.turn_id
+       WHERE t.id=$1 AND t.owner_id=$2 AND ($3::uuid IS NULL OR u.thread_id=$3)`,
+        [id, ownerId, fromThreadId === primary.id ? null : (fromThreadId ?? null)],
       )
     ).rows[0];
     if (!task) throw failure('Task not found.', 404);
+    await lockOpenThread(client, task.thread_id);
     const cancelled = await cancelTurns(
       client,
-      threadId,
+      task.thread_id,
       { sessionId: task.session_id },
       capture,
       actor,
@@ -517,7 +519,7 @@ export function createTasks(options: {
         const otherRuns = cancelled.browsers.filter((id) => !sessions.has(id)).length;
         return { stopped: { tasks, otherRuns }, cancelled };
       }
-      const cancelled = await stop(client, request.id, turn.threadId, capture, 'agent');
+      const cancelled = await stop(client, request.id, capture, 'agent', turn.threadId);
       return { task: (await read(client, { id: request.id, closed: true }))[0], cancelled };
     }
     let id: string;
@@ -660,7 +662,7 @@ export function createTasks(options: {
         );
     }
     const checkAt = 'nextCheck' in request ? request.nextCheck : undefined;
-    if (checkAt) await wakeThreadAt(client, new Date(checkAt));
+    if (checkAt) await wakeThreadAt(client, turn.threadId, new Date(checkAt));
     return (await read(client, { id, closed: true }))[0];
   }
 
@@ -695,7 +697,12 @@ export function createTasks(options: {
   }
 
   async function wakeDue() {
-    await resumeDue((await transaction((client) => lockThread(client), pool)).id);
+    const { rows } = await pool.query<{ thread_id: string }>(
+      `SELECT DISTINCT u.thread_id FROM tasks t JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id
+       WHERE t.owner_id=$1 AND t.state='open' AND t.next_check<=now()`,
+      [ownerId],
+    );
+    for (const { thread_id } of rows) await resumeDue(thread_id);
   }
 
   async function inherit(turn: TurnRef) {
@@ -726,7 +733,7 @@ export function createTasks(options: {
   async function settle(turn: TurnRef, result: string) {
     const capture = snapshotAnalytics(options.analytics);
     await transaction(async (client) => {
-      await lockThread(client);
+      await lockOpenThread(client, turn.threadId);
       await withTurnLock(
         turn.turnId,
         async () => {
@@ -914,7 +921,7 @@ export function createTasks(options: {
       const capture = snapshotAnalytics(options.analytics);
       const id = z.uuid().parse(request.params.id);
       const cancelled = await cancellationTransaction(
-        async (client) => stop(client, id, (await lockThread(client)).id, capture, 'owner'),
+        (client) => stop(client, id, capture, 'owner'),
         pool,
       );
       await afterStop(cancelled);
@@ -971,7 +978,7 @@ export function createTasks(options: {
     const cancelled =
       command === 'stop'
         ? target
-          ? await stop(client, target.task_id, thread.id, capture, 'owner')
+          ? await stop(client, target.task_id, capture, 'owner')
           : await cancelTurns(client, thread.id, {}, capture)
         : undefined;
     const tasks = await read(client, target ? { id: target.task_id, closed: true } : {});
@@ -1004,7 +1011,7 @@ export function createTasks(options: {
   ) {
     const capture = snapshotAnalytics(options.analytics);
     const result = await transaction(async (client) => {
-      await lockThread(client);
+      await lockOpenThread(client, turn.threadId);
       return withTurnLock(
         turn.turnId,
         () => act(client, turn, raw, sourceMessageId, capture, priorMessageId, priorHandoff),

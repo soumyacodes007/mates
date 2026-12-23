@@ -294,6 +294,8 @@ export interface MessageHistoryPage {
   messages: Message[];
   hasMore: boolean;
   verificationRequests?: VerificationRequest[];
+  working?: boolean;
+  questionId?: string | null;
 }
 export interface FileSearchHit extends Artifact {
   messageId: string;

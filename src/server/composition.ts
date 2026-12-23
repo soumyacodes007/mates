@@ -43,6 +43,7 @@ import {
   BrowserActionError,
   type BrowserAction,
   type Computer,
+  type RoutedWorkspace,
   type Workspace,
 } from '../ports/computer.ts';
 import { fileBytes } from '../shared/files.ts';
@@ -67,11 +68,13 @@ import { createInfisicalSecretProxy } from '../providers/infisical/index.ts';
 import { createBrowserProfilesService } from './browser-profiles.ts';
 import { createSandboxLifecycle } from './sandbox-lifecycle.ts';
 import { createChannelBindingsService } from './channel-bindings.ts';
-import { createAgentRunner } from './agent-runner.ts';
+import { createAgentRunner, type TurnOutcome } from './agent-runner.ts';
+import { waitingTurnSql } from './turn-chain.ts';
 import { createAgentPhoneConnector } from './agentphone.ts';
 import { createAgentControl } from './agent-control.ts';
 import { registerDemoModeRoutes } from './demo-mode.ts';
-import { createTaintTracker } from './taint.ts';
+import { contentTaint, createTaintTracker } from './taint.ts';
+import { classifyActionTier } from './approval-policy.ts';
 import { createApprovalBypassesService } from './approval-bypasses.ts';
 import { assertToolAllowedForAgent } from './bot-grants.ts';
 import type { KeepAwake } from '../ports/keep-awake.ts';
@@ -171,7 +174,7 @@ import {
   instructionSourceMessageIds,
   type InstructionRevision,
 } from './owner-instructions.ts';
-import { localArtifacts } from './artifacts.ts';
+import { artifactView, localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
 import { createChannels } from './channels.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
@@ -964,6 +967,16 @@ async function initializeApplication(
   await ledger.initialize();
   adapters.models?.setRequestBudget?.(ledger.reserve);
   const { computer, workspace } = adapters;
+  let workspaceFor = async (_threadId: string): Promise<Workspace> => workspace;
+  const agentWorkspace: RoutedWorkspace = {
+    connectedCliAvailable: workspace.connectedCliAvailable,
+    writeArtifact: async (threadId, ...rest) =>
+      (await workspaceFor(threadId)).writeArtifact(threadId, ...rest),
+    readArtifact: async (threadId, ...rest) =>
+      (await workspaceFor(threadId)).readArtifact(threadId, ...rest),
+    open: async (input) => (await workspaceFor(input.threadId)).open(input),
+    dispose: () => workspace.dispose(),
+  };
   const curator = ledger.curator(memoryCurator);
   const taskClassification = createTaskClassification({
     pool,
@@ -1023,7 +1036,7 @@ async function initializeApplication(
     ),
     flights: adapters.flights,
     computer,
-    workspace,
+    workspace: agentWorkspace,
     redactError: createErrorRedactor(secrets),
     redactCommand: createCommandRedactor(secrets),
     keepWarm: async (threadId) =>
@@ -1269,6 +1282,14 @@ async function initializeApplication(
     onCancelTurn: async (turnId) => {
       await abortTurns([turnId]);
     },
+    attachments: async (client, ids) => {
+      await artifacts.retainArtifacts(ids, client);
+      const { rows } = await client.query(
+        'SELECT * FROM artifacts WHERE owner_id=$1 AND id=ANY($2::uuid[])',
+        [ownerId, ids],
+      );
+      return ids.map((id) => artifactView(rows.find((row) => row.id === id)!));
+    },
   });
   const agentChannels = createAgentChannelsService({ pool, ownerId, agents, refresh });
   const channelTasks = createChannelTasksService({
@@ -1320,12 +1341,14 @@ async function initializeApplication(
     mailbox,
     sandboxLifecycle,
     launcher: {
-      async launch({ delivery, threadId, prompt, agentId, channelTaskId, senderKind }) {
+      async launch({ delivery, agentId, assign }) {
+        const { threadId, text: prompt, channelTaskId, senderKind, attachments } = delivery;
         if (senderKind === 'owner' && !channelTaskId) {
-          const { turnId } = await submitUserMessage(prompt, [], {
+          const { turnId } = await submitUserMessage(prompt, attachments, {
             channel: 'web',
             threadId,
             agentId,
+            persistSubmission: (client, submitted) => assign(client, submitted.turnId),
           });
           const started = await pool.query(
             "SELECT 1 FROM turns WHERE owner_id=$1 AND id=$2 AND status<>'cancelled'",
@@ -1333,47 +1356,48 @@ async function initializeApplication(
           );
           return started.rowCount ? turnId : null;
         }
-        const turnId = await enqueueTurn(prompt, {
-          source: channelTaskId ? 'task' : 'resume',
-          channel: 'web',
-          threadId,
-          agentId,
-          channelTaskId,
-          sessionId: threadId,
-        });
-        if (senderKind === 'agent' && !channelTaskId)
-          await taintTracker.recordUntrusted(turnId, `agent_message:${delivery.id}`);
+        const turnId = await transaction(async (client) => {
+          const id = await enqueueTurn(prompt, {
+            source: channelTaskId ? 'task' : 'resume',
+            channel: 'web',
+            threadId,
+            agentId,
+            channelTaskId,
+            sessionId: threadId,
+            untrusted: senderKind === 'agent',
+            client,
+          });
+          await assign(client, id);
+          return id;
+        }, pool);
+        refresh();
         return turnId;
       },
     },
   });
+  const finishAgentTurn = async (turnId: string, outcome: TurnOutcome) => {
+    if (outcome !== 'waiting') await channelTasks.finishFromTurn(turnId, outcome === 'succeeded');
+    await agentRunner.onTurnFinished(turnId, outcome);
+  };
   drainAgentMailbox = (agentId) => {
     void agentRunner
       .drainAgent(agentId)
       .catch((error) => logFailure('agent_mailbox_drain_failed', error));
   };
-  const cloudWorkspace =
-    daytonaProvider.configured || boatProvider.configured
-      ? createCloudSandboxWorkspace({
-          resolveSandbox: async (threadId) => {
-            const { rows } = await pool.query<{ agent_id: string | null }>(
-              'SELECT agent_id FROM threads WHERE id=$1 AND owner_id=$2 LIMIT 1',
-              [threadId, ownerId],
-            );
-            const agent = rows[0]?.agent_id ? await agents.get(rows[0].agent_id) : null;
-            const preferred =
-              agent?.sandboxMode === 'boat'
-                ? 'boat'
-                : agent?.sandboxMode === 'daytona'
-                  ? 'daytona'
-                  : undefined;
-            return sandboxLifecycle.ensureRunning(
-              agent ? `agent:${agent.id}` : `thread:${threadId}`,
-              { preferredProvider: preferred },
-            );
-          },
-        })
-      : undefined;
+  if (daytonaProvider.configured || boatProvider.configured)
+    workspaceFor = async (threadId) => {
+      const { rows } = await pool.query<{ agent_id: string | null }>(
+        'SELECT agent_id FROM threads WHERE id=$1 AND owner_id=$2',
+        [threadId, ownerId],
+      );
+      const agent = rows[0]?.agent_id ? await agents.get(rows[0].agent_id) : null;
+      const provider = agent?.sandboxMode;
+      if (!agent || (provider !== 'daytona' && provider !== 'boat')) return workspace;
+      return createCloudSandboxWorkspace({
+        withSandbox: (_threadId, work) =>
+          sandboxLifecycle.withSandbox(`agent:${agent.id}`, work, { preferredProvider: provider }),
+      });
+    };
   async function resolveTurnAgent(turnId: string, threadId?: string) {
     const { rows } = await pool.query<{
       agent_id: string | null;
@@ -1572,7 +1596,7 @@ async function initializeApplication(
     ownerId,
     provider: adapters.integrations,
     readWorkspaceFile: (turn, path, maxBytes) =>
-      workspace.readArtifact(turn.threadId, path, maxBytes, 'attachment'),
+      agentWorkspace.readArtifact(turn.threadId, path, maxBytes, 'attachment'),
     resumeConnection: resumeAfterConnection,
     writingStyle: {
       ...writingStyle,
@@ -1616,12 +1640,11 @@ async function initializeApplication(
     checkMethods: async (turn, methods) => {
       for (const { selector, page } of methods) {
         const step = { action: 'click' as const, selector };
-        const verdict = await trust.check(
-          turn,
-          'NOD_browser',
-          browserStepArgs({ step, page, typed: [], subagent: false }),
-        );
-        if (verdict.confirm)
+        const args = browserStepArgs({ step, page, typed: [], subagent: false });
+        const refused = zeroLlmApprovalsEnabled
+          ? ['money', 'delete'].includes(classifyActionTier('NOD_browser', args).floor ?? '')
+          : (await trust.check(turn, 'NOD_browser', args)).confirm;
+        if (refused)
           throw new Error(
             'This control needs the normal browser confirmation before it can run. Choose only sign-in methods covered by the owner’s request.',
           );
@@ -1733,7 +1756,7 @@ async function initializeApplication(
               {
                 selector: String(command.selector),
                 name: basename(String(command.path)),
-                bytes: await workspace.readArtifact(
+                bytes: await agentWorkspace.readArtifact(
                   provenance.threadId,
                   String(command.path),
                   fileBytes,
@@ -1786,6 +1809,12 @@ async function initializeApplication(
           ),
           { notRun: true },
         );
+      await taintTracker.record(
+        provenance.turnId,
+        action === 'NOD_browser' || isComputerAction(action)
+          ? contentTaint(action === 'NOD_browser' ? 'browser' : 'computer', args)
+          : contentTaint('apps', { action }),
+      );
       if (isComputerAction(action)) {
         const result = await computerUse.execute(
           { threadId: provenance.threadId, turnId: provenance.turnId },
@@ -2141,7 +2170,11 @@ async function initializeApplication(
                           (
                             await saveIntegrationFiles(result, async (file) => {
                               const name = `${randomUUID()}-${basename(file.name)}`;
-                              await workspace.writeArtifact(provenance.threadId, name, file.bytes);
+                              await agentWorkspace.writeArtifact(
+                                provenance.threadId,
+                                name,
+                                file.bytes,
+                              );
                               return name;
                             })
                           ).value,
@@ -2717,36 +2750,11 @@ async function initializeApplication(
       },
       consumers,
       artifacts,
-      onTurnFinished: async (turnId, succeeded) => {
-        await channelTasks.finishFromTurn(turnId, succeeded);
-        await agentRunner.onTurnFinished(turnId, succeeded);
-      },
-      writeArtifact: async (threadId, path, bytes, signal) => {
-        if (cloudWorkspace) {
-          const { rows } = await pool.query<{ sandbox_mode: string | null }>(
-            `SELECT a.sandbox_mode FROM threads th JOIN agents a ON a.id=th.agent_id AND a.owner_id=th.owner_id
-             WHERE th.id=$1 AND th.owner_id=$2 LIMIT 1`,
-            [threadId, ownerId],
-          );
-          if (rows[0]?.sandbox_mode === 'daytona' || rows[0]?.sandbox_mode === 'boat') {
-            return cloudWorkspace.writeArtifact(threadId, path, bytes, signal);
-          }
-        }
-        return workspace.writeArtifact(threadId, path, bytes, signal);
-      },
-      readArtifact: async (threadId, path, maxBytes) => {
-        if (cloudWorkspace) {
-          const { rows } = await pool.query<{ sandbox_mode: string | null }>(
-            `SELECT a.sandbox_mode FROM threads th JOIN agents a ON a.id=th.agent_id AND a.owner_id=th.owner_id
-             WHERE th.id=$1 AND th.owner_id=$2 LIMIT 1`,
-            [threadId, ownerId],
-          );
-          if (rows[0]?.sandbox_mode === 'daytona' || rows[0]?.sandbox_mode === 'boat') {
-            return cloudWorkspace.readArtifact(threadId, path, maxBytes);
-          }
-        }
-        return workspace.readArtifact(threadId, path, maxBytes);
-      },
+      sawContent: (turnId, tool, params) => taintTracker.record(turnId, contentTaint(tool, params)),
+      onTurnFinished: finishAgentTurn,
+      recoverAgentWork: () => agentRunner.recover(finishAgentTurn),
+      writeArtifact: agentWorkspace.writeArtifact,
+      readArtifact: agentWorkspace.readArtifact,
       mailCheck,
       executeConfirmation: approvals.executeConfirmed,
       stoppedOutcomes: approvals.stoppedOutcomes,
@@ -2759,11 +2767,6 @@ async function initializeApplication(
           context.turnId,
           context.threadId,
         );
-        if (channelTaskId) {
-          await taintTracker
-            .recordUntrusted(context.turnId, `channel_task:${channelTaskId}`)
-            .catch(() => {});
-        }
         let enrichedContext = context;
         if (turnAgent) {
           const room = channelTaskId
@@ -2859,14 +2862,17 @@ async function initializeApplication(
             scope: 'chat',
             ...(request.model as Record<string, unknown>),
           });
-          const verdict = await trust.check(turn, 'NOD_model_select', {
-            ...choice,
-            scope: 'task',
-            targetModel: await describeModelChoice({ ...choice, scope: 'task' }),
-          });
+          const targetModel = await describeModelChoice({ ...choice, scope: 'task' });
+          const verdict = zeroLlmApprovalsEnabled
+            ? await trust.check(turn, 'NOD_task_model', { target: targetModel?.model })
+            : await trust.check(turn, 'NOD_model_select', {
+                ...choice,
+                scope: 'task',
+                targetModel,
+              });
           if (verdict.confirm)
             throw new Error(
-              'The owner did not ask for a model for this task. Start it without model, or ask the owner first.',
+              `The owner did not name ${targetModel?.model ?? 'this model'} for this task. Start it without model, or ask the owner first.`,
             );
           const { connectionId, modelId, effort } = choice as Record<string, unknown>;
           return tasks.execute(
@@ -3102,7 +3108,7 @@ async function initializeApplication(
         }
         if (action === 'channel_cancel') {
           const { taskId } = z.object({ taskId: z.uuid() }).strict().parse(args);
-          return withTurnLock(turn.turnId, async () => channelTasks.cancelTree(taskId));
+          return withTurnLock(turn.turnId, (client) => channelTasks.cancelTree(taskId, client));
         }
         if (action === 'prepared_list')
           return untrustedBlock('prepared work', JSON.stringify(await proactivity.prepared(args)));
@@ -3417,16 +3423,6 @@ async function initializeApplication(
       integration: async (turn, action, args, options) => {
         const { agent: turnAgent } = await resolveTurnAgent(turn.turnId, turn.threadId);
         if (turnAgent) assertToolAllowedForAgent(turnAgent, action);
-        if (
-          /^(GMAIL_|SLACK_|WHATSAPP_|TELEGRAM_|WEB_|BROWSER_|CONNECTED_HTTP|DRIVE_|NOTION_|LINEAR_|GITHUB_)/i.test(
-            action,
-          )
-        ) {
-          void taintTracker.recordUntrusted(turn.turnId, action).catch(() => {});
-        }
-        if (/^(GMAIL_|CALENDAR_|LOCAL_FILES_|DRIVE_|VAULT_|MEMORY_)/i.test(action)) {
-          void taintTracker.recordPrivate(turn.turnId, action).catch(() => {});
-        }
         if (action === 'CONNECTED_HTTP') args = structuredClone(args);
         if (isComputerAction(action)) {
           if (action === 'COMPUTER_KEEP_OUT') {
@@ -3928,7 +3924,7 @@ async function initializeApplication(
       action: string;
       created_at: Date;
     }>(
-      `SELECT a.id,a.thread_id,a.turn_id,th.agent_id,th.agent_channel_id AS channel_id,
+      `SELECT a.id,a.thread_id,a.turn_id,COALESCE(u.agent_id,th.agent_id) AS agent_id,th.agent_channel_id AS channel_id,
         a.title,a.action,a.created_at
        FROM approvals a
        JOIN turns u ON u.id=a.turn_id AND u.owner_id=a.owner_id
@@ -3942,13 +3938,14 @@ async function initializeApplication(
       thread_id: string;
       agent_id: string | null;
       channel_id: string | null;
+      waiting_reason: string;
       created_at: Date;
     }>(
-      `SELECT u.id,u.thread_id,COALESCE(u.agent_id,th.agent_id) AS agent_id,
+      `SELECT u.id,u.thread_id,u.waiting_reason,COALESCE(u.agent_id,th.agent_id) AS agent_id,
         th.agent_channel_id AS channel_id,COALESCE(u.started_at,u.created_at) AS created_at
        FROM turns u JOIN threads th ON th.id=u.thread_id AND th.owner_id=u.owner_id
-       WHERE u.owner_id=$1 AND u.status='waiting' AND u.waiting_reason='question'
-         AND th.archived_at IS NULL AND th.kind<>'primary'
+       WHERE u.owner_id=$1 AND u.waiting_reason IN ('question','credentials')
+         AND ${waitingTurnSql('u')} AND th.kind<>'primary'
        ORDER BY u.created_at ASC`,
       [ownerId],
     );
@@ -3965,13 +3962,17 @@ async function initializeApplication(
           createdAt: row.created_at.toISOString(),
         })),
         ...questions.rows.map((row) => ({
-          kind: 'question' as const,
+          kind:
+            row.waiting_reason === 'credentials' ? ('credentials' as const) : ('question' as const),
           id: row.id,
           threadId: row.thread_id,
           turnId: row.id,
           agentId: row.agent_id,
           channelId: row.channel_id,
-          title: 'Waiting for your answer',
+          title:
+            row.waiting_reason === 'credentials'
+              ? 'Waiting for a sign-in'
+              : 'Waiting for your answer',
           createdAt: row.created_at.toISOString(),
         })),
       ],

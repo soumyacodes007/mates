@@ -16,12 +16,13 @@ import {
   reorderQueued,
   sendQueuedNow,
   agentPath,
-  sendAgentCode,
+  answerIn,
+  sendCode,
   sendToAgent,
-  sendAgentFiles,
   stopAgent,
   useAgentHandoffs,
-  useAgentMessages,
+  useScopedMessages,
+  type ChatTarget,
   useAgentQueue,
   useAgents,
   type AgentHandoff,
@@ -29,7 +30,7 @@ import {
   type MailboxDelivery,
 } from '../lib/agents';
 import { navigate } from '../lib/navigation';
-import type { Artifact, Message } from '../../shared/contracts';
+import type { Artifact, Message, VerificationRequest } from '../../shared/contracts';
 import { codeForAgents } from '../../shared/verification-code';
 import { agentBubble, useAppearance } from '../lib/appearance';
 import { markAgentSeen } from '../lib/agent-seen';
@@ -454,7 +455,11 @@ function QueueRow({
         </form>
       ) : (
         <span className="preview-queue-text">
-          {error ? <span className="agent-queue-error">{error}</span> : item.text}
+          {error ? (
+            <span className="agent-queue-error">{error}</span>
+          ) : (
+            [item.text, ...item.attachments.map((file) => file.name)].filter(Boolean).join(' · ')
+          )}
         </span>
       )}
       <span className="preview-queue-actions">
@@ -511,16 +516,56 @@ function QueueRow({
   );
 }
 
-async function answerAgent(
-  agentId: string,
-  replyToMessageId: string,
+export function ScopedMessage({
+  target,
+  message,
+  grouped = false,
+  codeRequest,
+  refresh,
+}: {
+  target: ChatTarget;
+  message: Message;
+  grouped?: boolean;
+  codeRequest?: 'otp' | 'payment';
+  refresh(): Promise<unknown>;
+}) {
+  return (
+    <MessageBubble
+      message={message}
+      grouped={grouped}
+      codeRequest={codeRequest}
+      onAnswer={async (value, answer) => {
+        await answerIn(target, message.id, value, { questionAnswer: answer });
+        await refresh();
+        return true;
+      }}
+      onApprove={
+        message.approval
+          ? async (approved, label) => {
+              await answerIn(target, message.id, label, {
+                approvalAnswer: { approvalId: message.approval!.id, approved },
+              });
+              await refresh();
+              return true;
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+export async function sendScopedCode(
+  target: ChatTarget,
+  codes: VerificationRequest[],
   text: string,
-  answer: Record<string, unknown>,
 ) {
-  await api('/api/messages', {
-    method: 'POST',
-    body: JSON.stringify({ text, agentId, replyToMessageId, ...answer }),
-  });
+  if (!codes.length || !codeForAgents(text)) return false;
+  if (codes.length > 1)
+    throw new Error(
+      'More than one sign-in needs a code here. Stop the one you don’t need, then send the code again.',
+    );
+  await sendCode(target, codes[0]!.id, text);
+  return true;
 }
 
 function AgentLetter({ message, sender }: { message: Message; sender?: AgentProfile }) {
@@ -578,7 +623,8 @@ function HandoffMarker({
   );
 }
 
-const handoffActive = (item: AgentHandoff) => item.status === 'queued' || item.status === 'running';
+const handoffActive = (item: AgentHandoff) =>
+  item.needsOwner || item.status === 'queued' || item.status === 'running';
 
 function HandoffTray({
   handoffs,
@@ -638,11 +684,13 @@ function HandoffTray({
             const recipient = byId(item.recipientAgentId);
             const state = item.reply
               ? 'Replied'
-              : item.status === 'running'
-                ? 'Working'
-                : item.status === 'queued'
-                  ? 'Queued'
-                  : 'Didn’t reply';
+              : item.needsOwner
+                ? 'Needs you'
+                : item.status === 'running'
+                  ? 'Working'
+                  : item.status === 'queued'
+                    ? 'Queued'
+                    : 'Didn’t reply';
             return (
               <li key={item.id}>
                 {item.reply ? (
@@ -685,8 +733,13 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
     messages,
     codes,
     loaded,
+    working: turnActive,
     refresh: refreshMessages,
-  } = useAgentMessages(agent.id, Boolean(running || queue.length || handoffs.some(handoffActive)));
+  } = useScopedMessages(
+    { agentId: agent.id },
+    Boolean(running || queue.length || handoffs.some(handoffActive)),
+  );
+  const working = Boolean(running) || turnActive;
   const [stopError, setStopError] = useState('');
   const refresh = async () => {
     await Promise.all([refreshQueue(), refreshMessages(), refreshHandoffs()]);
@@ -757,28 +810,13 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
                       sender={allAgents.find((item) => item.id === message.senderAgentId)}
                     />
                   ) : (
-                    <MessageBubble
+                    <ScopedMessage
                       key={message.id}
+                      target={{ agentId: agent.id }}
                       message={message}
                       grouped={messagesAreGrouped(messages[index - 1], message, dateFormat)}
-                      answersDisabled={Boolean(running)}
                       codeRequest={codeRequests.get(message.id)}
-                      onAnswer={async (value, answer) => {
-                        await answerAgent(agent.id, message.id, value, { questionAnswer: answer });
-                        await refresh();
-                        return true;
-                      }}
-                      onApprove={
-                        message.approval
-                          ? async (approved, label) => {
-                              await answerAgent(agent.id, message.id, label, {
-                                approvalAnswer: { approvalId: message.approval!.id, approved },
-                              });
-                              await refresh();
-                              return true;
-                            }
-                          : undefined
-                      }
+                      refresh={refresh}
                     />
                   );
                 })}
@@ -789,7 +827,7 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
                 <div className="preview-bubble is-sent">{running.text}</div>
               </div>
             )}
-            {running && (
+            {working && (
               <div className="preview-working">
                 <i />
                 <i />
@@ -828,14 +866,8 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
         name={agent.name}
         attach
         onSend={async (text, attachments) => {
-          if (attachments.length) await sendAgentFiles(agent.id, text, attachments);
-          else if (codes.length && codeForAgents(text)) {
-            if (codes.length > 1)
-              throw new Error(
-                'More than one sign-in needs a code here. Stop the one you don’t need, then send the code again.',
-              );
-            await sendAgentCode(agent.id, codes[0]!.id, text);
-          } else await sendToAgent(agent.id, text);
+          if (attachments.length || !(await sendScopedCode({ agentId: agent.id }, codes, text)))
+            await sendToAgent(agent.id, text, attachments);
           await refresh();
         }}
         above={

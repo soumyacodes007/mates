@@ -232,7 +232,7 @@ async function workOf(
   const task = (
     await client.query<{ title: string; request: string | null }>(
       `SELECT t.title,m.text AS request FROM tasks t
-       LEFT JOIN messages m ON m.id=t.source_message_id AND m.owner_id=t.owner_id AND m.role='user' AND NOT ${withdrawnSql('m')}
+       LEFT JOIN messages m ON m.id=t.source_message_id AND m.owner_id=t.owner_id AND m.role='user' AND m.sender_kind='owner' AND NOT ${withdrawnSql('m')}
        WHERE t.id=$1 AND t.owner_id=$2`,
       [taskId, ownerId],
     )
@@ -437,7 +437,7 @@ export async function createApprovals(
           origin.source === 'user' && origin.message_id
             ? (
                 await client.query<{ id: string; text: string }>(
-                  "SELECT id,text FROM messages WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND role='user'",
+                  "SELECT id,text FROM messages WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND role='user' AND sender_kind='owner'",
                   [origin.message_id, ownerId, origin.thread_id],
                 )
               ).rows[0]
@@ -479,7 +479,7 @@ export async function createApprovals(
               }>(
                 `SELECT t.revision,t.state,t.turn_id,(SELECT m.id FROM messages m JOIN turns u ON u.owner_id=m.owner_id AND (u.id=m.turn_id OR u.message_id=m.id)
                    WHERE m.owner_id=t.owner_id AND m.thread_id=$3 AND u.task_id=t.id AND u.source IN ('user','task')
-                     AND m.role='user' AND m.approval_answer IS NULL AND m.hidden_at IS NULL AND NOT ${withdrawnSql('m')}
+                     AND m.role='user' AND m.sender_kind='owner' AND m.approval_answer IS NULL AND m.hidden_at IS NULL AND NOT ${withdrawnSql('m')}
                    ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS message_id
                  FROM tasks t WHERE t.id=$1 AND t.owner_id=$2`,
                 [current.task_id, ownerId, turn.threadId],
@@ -545,7 +545,7 @@ export async function createApprovals(
           if (
             !(
               await client.query(
-                `SELECT 1 FROM messages m WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND role='user'
+                `SELECT 1 FROM messages m WHERE id=$1 AND owner_id=$2 AND thread_id=$3 AND role='user' AND sender_kind='owner'
                  AND approval_answer IS NULL AND hidden_at IS NULL AND NOT ${withdrawnSql('m')}`,
                 [scope.source_message_id, ownerId, turn.threadId],
               )

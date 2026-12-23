@@ -5,16 +5,34 @@ sidebar:
   order: 5
 ---
 
-Before Mates runs an action in a connected app, or a step in its browser that could send, submit or change something, the Mates server asks one checker whether you asked for it. For work you request, reads and drafts run by default unless your instructions forbid the action or require confirmation first. Anything else runs only when your words or [your rules](#your-rules) ask for it. Otherwise Mates asks you.
+Before Mates runs an action in a connected app, or a step in its browser that could send, submit or change something, the Mates server checks whether it may run or must ask you. By default the check is a fixed set of rules in the server's code. It makes no model call, so nothing Mates reads can talk it round.
 
-## Deterministic B + C approvals (zero model calls)
+## What Mates decides on its own
 
-In deterministic `B + C` mode (`MATES_ZERO_LLM_APPROVALS`), permission checks run in code at `0 ms` with no extra model call:
+The server works through these in order and stops at the first that applies:
 
-1. **Reads and sandbox-local writes** run immediately.
-2. **Default matching rules (`B`)** auto-run an external write only when every recipient/target matches as an exact unambiguous token in your own words, your prompt contains no negation/exclusion wording (`don't`, `not`, `never`, `except`, `avoid`, `mat`, `nahi`), and the turn has not read untrusted external content (`sawUntrusted = false`). Otherwise an inline Approval Card appears.
-3. **Settings-only bypasses (`C`)** let you explicitly allow a specific app, a scheduled routine, a timed window, or global non-floor writes from **Settings → Limits & rules**. An app bypass covers only that app's actions, and a routine bypass covers only that routine's runs. Agents have no tool to turn bypass on or widen it.
-4. **Always-ask floor (never bypassed):** payments/money, permanent deletes, sign-ins and Vault access, changing bypasses, and **Rule-of-Two** (any turn or multi-agent task tree that has seen both untrusted external content and private data).
+1. **Always asks.** Payments, orders and money, deleting, clearing or moving to trash, sign-ins, access keys and Vault, changes to Mates' own rules and settings, and approval bypasses. No bypass covers these. Mates recognises them by the action's name and details, so an app that gives one an unusual name can slip past while you have a bypass on. Turn one on only for apps you trust.
+2. **[Your rules](#your-rules) say to ask first.** A rule wins over everything below it, and a rule about reading also covers reads. A rule counts as one that asks unless it clearly gives permission or only sets a style, such as "Keep replies short". A rule that names an app or a person Mates doesn't recognise covers every app.
+3. **Reads run**, including a connected server's tools whose names only read. So does work inside Mates' own workspace. Saving a draft in an app is a change, not a read.
+4. **Outside content and private data in the same work.** Once a request has read both, such as a web page and your mail, sending or changing anything asks. Reading an email counts as both, because someone else wrote it.
+5. **A bypass you turned on** runs the action. See [Skip approval cards](#skip-approval-cards).
+6. **Outside content alone.** Once a request has read a web page or another agent's message, sending or changing anything asks.
+7. **Your words name the target.** "Email lena@example.com the notes" runs when every recipient, including cc and bcc, or other target in the action is in your own message, exactly. A value Mates can't identify counts as a target. A name isn't enough when the action uses an address. If your message says "don't", "except" or "stop", Mates asks.
+8. **Anything else asks.**
+
+Only messages you wrote count as your words. What another agent, a schedule, an app, a page or a file says never does. An action Mates can't place, such as a command in a connected CLI or a browser button with an unclear label, asks too.
+
+A schedule whose complete instruction you approved can act without asking, but only on targets that instruction names. If the schedule's instruction later adds a "don't", its actions ask again. Work Mates starts by itself, such as on a new email, reads, then asks before it saves a draft in an app, sends or changes anything.
+
+### Skip approval cards
+
+**Settings → Limits & rules** can skip the card for one app, one routine, one hour, or until you turn it off. An app bypass covers only that app's actions, and a routine bypass only that routine's runs. No agent can turn a bypass on or widen it.
+
+A bypass goes past the need for your words. It never covers the first four steps above, or an action Mates can't place, so most browser clicks still ask. It also looks back over the whole chat: if the last day of this chat read both outside content and private data, Mates asks unless your message names the target. Starting a new chat clears that.
+
+### Use a model check instead
+
+Set `MATES_ZERO_LLM_APPROVALS=false` on the server to have a model judge whether your words cover an action. It understands requests the fixed rules can't, costs a model call for each check and can be wrong. The sections from here to [Workspace commands](#workspace-commands) describe that check. Later sections cover both and say where they differ.
 
 ## Your request covers its steps
 
@@ -114,6 +132,8 @@ Commands run in Mates' own isolated workspace without a trust check. The workspa
 
 ## Browser steps
 
+With the default rules, your words never cover a browser step that could submit or change something: Mates asks. A bypass covers only plainly routine controls, such as **Show more** or a filter. With the [model check](#use-a-model-check-instead), your request can cover the step, as described here.
+
 On websites, the same checker decides each step that could send, submit or change something: a click, a key press, choosing an option, ticking a box, a drag, a file upload, accepting a page dialog, or a script that changes the page. Opening a page, reading it, typing into a field without pressing Enter, read-only scripts, and clicks or keys on a link, tab, field, dropdown or option that send no form skip the checker. Typing skips it even on a page that saves as you type. A download from a link just follows its address. A download from a button is a click, so the checker decides it too.
 
 The checker sees the website, the page address, the control as the page labels it, where a drag drops, any dialog text or file name, and what Mates typed or chose on that page. This includes named boxes that Mates successfully checked or unchecked. A failed step adds no choice to this record. When a click on a submit button or its label, or Enter in a form field, would send a form, it also sees the method and address the browser would send it with, read from the exact element the click lands on. The checker compares the label with that destination. A label that suggests reading does not turn a booking, payment or saved change into a read. Such a step still runs when your request covers its whole effect. A search can still count as reading when it uses POST. The checker is also told that the page's scripts may handle the form instead. When the browser can't read the form, the checker is told it's unknown. A control that acts through page scripts without a form, such as a list that sends itself when you choose an option, shows no form, so the checker judges it by its label. It never sees the page's text. Following links, searching, choosing search options such as places, dates and passengers, filtering, opening or closing a popup, any choice on a cookie banner, adding to a cart, and moving through a form before its final step count as reading, so they run without asking you unless your instructions say to ask first. Cookie choices stay in Mates' own browser, never yours, and Mates picks the option that shares least. Submitting a form's final step, sending, posting, ordering, paying, booking, deleting, and changing your account or a setting that saves at once count as acting, and run only when your words ask for them or for an outcome they're part of. A control without a label runs only while Mates is getting something done on that website for you, such as buying or booking there, and only when even the worst it could do stays within that. For a question or a lookup, Mates asks.
@@ -121,6 +141,8 @@ The checker sees the website, the page address, the control as the page labels i
 When Mates asks, the question explains what it will submit or change and on which website. It includes the details you need to decide, such as an order number. The writer uses page text as context, without displaying the page dump. For a click, they receive the observed control and form details. The saved browser command stays separate from the wording. Your yes approves that one step. Mates runs it once, only while the browser is still on the same page, the control is still there and it still sends the same form. If the page moved on, nothing runs and Mates looks again. A subagent can't ask you, so it hands the step back to the main task.
 
 ## Standing instructions
+
+With the default rules, a standing instruction tells Mates what to prepare, and Mates still asks before it acts in an app. With the [model check](#use-a-model-check-instead), it also lets matching actions run:
 
 Tell Mates what to do on its own when something arrives, and background work does it without asking. For example: "Whenever Ana sends an invoice, forward it to accounting@acme.com." Without one, Mates still prepares private work from your apps and may nudge you, but it takes no action in your connected apps on its own.
 
@@ -134,6 +156,8 @@ Anyone can send you an email that claims to be from Ana. A standing instruction 
 :::
 
 ## Your rules
+
+With the default rules, only rules to ask first have an effect on approvals. A rule that gives permission doesn't let anything run; turn on a [bypass](#skip-approval-cards) for that. With the [model check](#use-a-model-check-instead), both kinds count.
 
 Tell Mates once how it should work for you, and the checker holds every chat, task, scheduled run and background run to it. For example: "Always ask me before you send email outside my company" or "You can reply to my landlord about repairs without asking."
 

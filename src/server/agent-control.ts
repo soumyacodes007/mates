@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { cancellationTransaction } from './db.ts';
-import { abortTurns, cancelTurns, lockThread } from './thread.ts';
+import { abortTurns, cancelTurns, lockOpenThread, lockThread } from './thread.ts';
 import type { AgentsService } from './agents.ts';
 import type { ChannelTasksService } from './channel-tasks.ts';
 
@@ -39,6 +39,9 @@ export function createAgentControl(options: {
     );
     for (const { root_task_id } of roots.rows) await channelTasks.cancelTree(root_task_id);
     const stopped = await cancellationTransaction(async (client) => {
+      const open: string[] = [];
+      for (const threadId of threadIds)
+        if (await lockOpenThread(client, threadId, ownerId)) open.push(threadId);
       await client.query(
         `UPDATE mailbox_deliveries SET status='cancelled', updated_at=now()
          WHERE owner_id=$1 AND recipient_agent_id=ANY($2::uuid[]) AND status IN ('queued','running')`,
@@ -46,9 +49,8 @@ export function createAgentControl(options: {
       );
       const turnIds: string[] = [];
       const browsers: string[] = [];
-      for (const threadId of threadIds) {
-        const thread = await lockThread(client, ownerId, threadId);
-        const cancelled = await cancelTurns(client, thread.id);
+      for (const threadId of open) {
+        const cancelled = await cancelTurns(client, threadId);
         turnIds.push(...cancelled.ids);
         browsers.push(...cancelled.browsers);
       }
@@ -70,6 +72,9 @@ export function createAgentControl(options: {
         `SELECT 1 FROM turns WHERE owner_id=$1 AND thread_id=$2 AND status IN ('queued','running','waiting')
          UNION ALL
          SELECT 1 FROM mailbox_deliveries WHERE owner_id=$1 AND recipient_agent_id=$3 AND status IN ('queued','running')
+         UNION ALL
+         SELECT 1 FROM tasks t JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id
+         WHERE t.owner_id=$1 AND u.thread_id=$2 AND t.state='open'
          LIMIT 1`,
         [ownerId, current, agent.id],
       );

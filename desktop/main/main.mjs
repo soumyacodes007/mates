@@ -983,25 +983,44 @@ function webLink(value) {
   }
 }
 
+const shownLinkPages = new WeakSet();
+function refuseFirstDownload(event, _item, contents) {
+  if (!contents || !shownLinkPages.has(contents)) event.preventDefault();
+}
+
 function openLinkWindow(url) {
   const links = session.fromPartition('persist:mates-links');
   links.setPermissionCheckHandler(() => false);
   links.setPermissionRequestHandler((_sender, _permission, callback) => callback(false));
+  links.off('will-download', refuseFirstDownload);
+  links.on('will-download', refuseFirstDownload);
   const window = new BrowserWindow({
     width: 1100,
     height: 820,
     autoHideMenuBar: true,
     webPreferences: { ...rendererSecurity, partition: 'persist:mates-links' },
   });
-  window.webContents.setWindowOpenHandler(({ url: next }) => {
-    void openExternal(next).catch(() => {});
+  const contents = window.webContents;
+  let activated = false;
+  contents.on('input-event', (_event, input) => {
+    if (['mouseDown', 'rawKeyDown', 'keyDown', 'gestureTap'].includes(input.type)) activated = true;
+  });
+  contents.setWindowOpenHandler(({ url: next }) => {
+    if (activated) void openExternal(next).catch(() => {});
+    activated = false;
     return { action: 'deny' };
   });
-  window.webContents.on('will-navigate', (event, next) => {
+  contents.on('will-navigate', (event, next) => {
     if (!webLink(next)) event.preventDefault();
   });
-  window.webContents.on('will-attach-webview', (event) => event.preventDefault());
-  void window.loadURL(url).catch(() => {});
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.on('will-prevent-unload', (event) => event.preventDefault());
+  contents.once('did-navigate', () => shownLinkPages.add(contents));
+  void window.loadURL(url).catch(() => {
+    if (window.isDestroyed() || shownLinkPages.has(contents)) return;
+    window.destroy();
+    void openExternal(url).catch(() => {});
+  });
 }
 
 function protectWindow(window, origin) {

@@ -202,7 +202,7 @@ export async function recentOwnerWords(
     `WITH cleared AS (SELECT COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$2 AND owner_id=$1),'-infinity'::timestamptz) AS at),
      visible AS NOT MATERIALIZED (SELECT m.id,m.created_at FROM messages m
          WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL
-           AND (m.role='user' OR (m.role='assistant' AND m.turn_id IS NOT NULL))
+           AND ((m.role='user' AND m.sender_kind='owner') OR (m.role='assistant' AND m.turn_id IS NOT NULL))
            AND (m.text<>'' OR m.presentation IS NOT NULL)${
              taskId
                ? ''
@@ -252,7 +252,7 @@ export async function recentOwnerWords(
      CROSS JOIN LATERAL (SELECT COALESCE(explicit.id,implicit.id) AS id,COALESCE(explicit.text,implicit.text) AS text,
          CASE WHEN explicit.id IS NOT NULL THEN explicit.presentation ELSE implicit.presentation END AS presentation,
          COALESCE(explicit.withdrawn,implicit.withdrawn) AS withdrawn) r
-     WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.text<>'' AND m.hidden_at IS NULL
+     WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.sender_kind='owner' AND m.text<>'' AND m.hidden_at IS NULL
        AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}
        AND m.text NOT IN (SELECT task->>'title' FROM messages offer,jsonb_array_elements(offer.suggestions->'tasks') task
          WHERE offer.owner_id=$1 AND offer.thread_id=$2 AND offer.suggestions IS NOT NULL AND task->>'title' IS NOT NULL)
@@ -375,7 +375,7 @@ export async function ownerChatRevision(
 ) {
   return (
     await pool.query<{ id: string }>(
-      `SELECT m.id FROM messages m WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.hidden_at IS NULL
+      `SELECT m.id FROM messages m WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.role='user' AND m.sender_kind='owner' AND m.hidden_at IS NULL
     AND EXISTS (SELECT 1 FROM turns s WHERE s.owner_id=$1 AND s.thread_id=m.thread_id AND s.source='user' AND (s.message_id=m.id OR s.id=m.turn_id))
     AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.owner_id=$1 AND (u.message_id=m.id OR u.id=m.turn_id) AND to_jsonb(u)->>'task_id' IS NOT NULL)
     ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,

@@ -21,7 +21,7 @@ const utc = (column: string) =>
   `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 const ownerText = `SELECT m.id,m.text,${utc('m.created_at')} AS at,(SELECT time_zone FROM preferences p WHERE p.owner_id=m.owner_id) AS zone FROM messages m
-  WHERE m.owner_id=$1 AND m.role='user' AND COALESCE(m.sender_kind,'owner')='owner' AND m.approval_answer IS NULL AND length(m.text)<=4000 AND NOT EXISTS (
+  WHERE m.owner_id=$1 AND m.role='user' AND m.sender_kind='owner' AND m.approval_answer IS NULL AND length(m.text)<=4000 AND NOT EXISTS (
     SELECT 1 FROM messages offer, jsonb_array_elements(offer.suggestions->'tasks') task
     WHERE offer.owner_id=m.owner_id AND offer.thread_id=m.thread_id AND task->>'title'=m.text)
   AND NOT EXISTS (SELECT 1 FROM threads th JOIN agent_channels c ON c.id=th.agent_channel_id AND c.owner_id=th.owner_id
@@ -171,7 +171,7 @@ export function createMemoryLearning(options: {
     const required = [...ids, sourceMessageId];
     const { rows } = await options.pool.query(
       `WITH source AS (SELECT thread_id,created_at FROM messages WHERE id=$3 AND owner_id=$1 AND role='user'),
-       recent AS (SELECT r.id FROM messages r, source WHERE r.owner_id=$1 AND r.role='user' AND NOT ${withdrawnSql('r')}
+       recent AS (SELECT r.id FROM messages r, source WHERE r.owner_id=$1 AND r.role='user' AND r.sender_kind='owner' AND NOT ${withdrawnSql('r')}
          AND r.thread_id IS NOT DISTINCT FROM source.thread_id AND r.created_at<=source.created_at
          ORDER BY r.created_at DESC,r.id DESC LIMIT ${recentMessages})
        ${ownerText} AND (m.id=ANY($2::uuid[]) OR m.id IN (SELECT id FROM recent))

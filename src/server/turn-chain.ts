@@ -7,7 +7,7 @@ export const taskMessageSql =
 
 export function supersededSql(alias: string, newer: string) {
   return `EXISTS(SELECT 1 FROM turns newer WHERE newer.owner_id=${alias}.owner_id AND newer.session_id=${alias}.session_id
-    AND newer.id<>${alias}.id AND ${newer})`;
+    AND newer.id<>${alias}.id AND to_jsonb(newer)->>'channel_task_id' IS NOT DISTINCT FROM to_jsonb(${alias})->>'channel_task_id' AND ${newer})`;
 }
 
 export function waitingTurnSql(alias: string, reason?: 'credentials' | 'question') {
@@ -16,7 +16,11 @@ export function waitingTurnSql(alias: string, reason?: 'credentials' | 'question
     AND NOT ${supersededSql(alias, `newer.started_at>=${alias}.started_at`)}`;
 }
 
+const sameChannelTaskSql = (a: string, b: string) =>
+  `to_jsonb(${a})->>'channel_task_id' IS NOT DISTINCT FROM to_jsonb(${b})->>'channel_task_id'`;
+
 export const laterSupersedingTurnSql = `EXISTS(SELECT 1 FROM turns n WHERE n.owner_id=u.owner_id AND n.session_id=u.session_id
+  AND ${sameChannelTaskSql('n', 'u')}
   AND (n.created_at,n.id)>(u.created_at,u.id)
   AND NOT (n.status='succeeded' AND n.started_at IS NULL AND n.message_id IS NOT NULL
     AND n.source IN ('user','task')))`;
@@ -29,6 +33,13 @@ export const reactionReplySql = (message: string) =>
   `EXISTS (SELECT 1 FROM turns reaction_turn
     WHERE reaction_turn.owner_id=${message}.owner_id AND reaction_turn.message_id=${message}.id
       AND starts_with(reaction_turn.source_id,'reaction-reply:'))`;
+
+export const requestTurnsSql = `WITH RECURSIVE line(id,parent,session_id) AS (
+    SELECT id,parent_turn_id,session_id FROM turns WHERE owner_id=$1 AND id=$2
+    UNION
+    SELECT p.id,p.parent_turn_id,p.session_id FROM line l
+    JOIN turns p ON p.id=l.parent AND p.owner_id=$1 AND p.session_id=l.session_id
+  )`;
 
 export function turnChainSql() {
   return `WITH RECURSIVE chain(id,next,thread_id) AS (

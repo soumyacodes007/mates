@@ -441,7 +441,7 @@ export function createMemoryService(options: {
       `SELECT m.id,m.text,m.created_at,split_part(COALESCE(u.channel,'web'),':',1) AS channel,
        COALESCE(${activeThreadSql()},false) AS can_open
        FROM messages m LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
-       WHERE m.owner_id=$1 AND m.role='user' AND m.id=ANY($2::uuid[])`,
+       WHERE m.owner_id=$1 AND m.role='user' AND m.sender_kind='owner' AND m.id=ANY($2::uuid[])`,
       [options.ownerId, ids],
     );
     return new Map(

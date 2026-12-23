@@ -82,8 +82,7 @@ export function createSandboxLifecycle(options: {
           'No cloud sandbox provider is configured. Set DAYTONA_API_KEY or BOAT_API_KEY.',
         );
 
-      const labelValue = `${options.ownerId}:${scopeKey}`;
-      let instance = await provider.findByLabel('mates_scope', labelValue);
+      let instance = await provider.findByLabel('mates_scope', scopeKey);
       if (!instance) {
         instance = await provider.create({
           ...createOptions,
