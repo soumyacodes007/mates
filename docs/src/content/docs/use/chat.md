@@ -26,7 +26,7 @@ Web and desktop chat limit text message attempts to 120 per minute and audio mes
 Use the formatting toolbar to add underline, links, and other formatting to typed or pasted text. To link a selection within one paragraph, paste a single URL beginning with `https://` or `http://`. Code stays literal, including text that looks like a link or a code fence.
 
 - **Attach files.** Select **Attach files**, press Command+U on Mac or Ctrl+U on Windows and Linux while writing a message, paste an image or drop files anywhere in the conversation. Each file stays inside the composer while it uploads. Select it to open the same file viewer used for sent attachments, or retry or remove a failed upload. Each file can be 90 MB or smaller. Mates gets a copy in its [workspace](/use/workspace/). It sees PNG, JPEG and WebP images directly, up to 3.75 MB each and 16 MB per message, unless the model you chose can't read images.
-- **Reply to a message.** Hover over a message and select **Reply**. On touch screens or in a narrow chat, hold or right-click the bubble to open **Reply**, **React** and **Copy**. You can also focus a message and press Shift+F10. Replies show a formatted excerpt in the composer and sent reply. Select it to jump to the original message, then select **Return to previous position** to go back. To see the time inside the bottom-right corner of a bubble, hover over the message, focus one of its controls, or tap its text.
+- **Reply to a message.** Hover over a message and select **Reply**. On touch screens or in a narrow chat, hold or right-click the bubble to open **Reply**, **React** and **Copy**. You can also focus a message and press Shift+F10. Replies show a formatted excerpt in the composer and sent reply. Select it to jump to the original message, then select **Return to previous position** to go back. To see the time inside the bottom-right corner of a bubble, hover over the message, focus one of its controls, or tap its text. To show **Reply**, **React**, **Copy**, **More** and the time under every message instead, turn off **Compact message actions** in **Settings → General**. The choice is saved in this browser or desktop app only.
 
 Your unfinished draft stays on this device for your account and conversation. After a reload, Mates restores its text, reply target, and available uploaded files. It checks saved files before you can send them. If a check fails, select **Retry** or remove the file. An interrupted upload needs the original file again. Private entry values and recognized verification replies are excluded. A file that exceeds the limit is rejected individually; other valid files stay attached. Removing an uploaded draft file offers **Undo**.
 
@@ -105,6 +105,12 @@ The waveform shows the sound in the file. Click or drag along it to move backwar
 Select the speed button to cycle through 1×, 1.25×, 1.5×, 2×, and 0.75×. Select **Download** to save the file.
 
 For large files or formats whose waveform your browser can't read, the player shows a seek track instead. Playback remains available if your browser supports the audio format.
+
+## See the steps behind a reply
+
+A reply that took steps shows a line under it, such as **4 steps · 18s**. Select it to open the thinking and tool steps behind the reply, with the apps it used and any commands it ran. Select it again to close it. A helper's steps are indented. Long requests list their first 200 steps here, and every step in **Usage**.
+
+To open the steps under every reply by default, turn on **Show agent steps** in **Settings → General**. The choice is saved in this browser or desktop app only.
 
 ## Keep talking while Mates works
 
@@ -276,6 +282,8 @@ In Telegram and WhatsApp, a link to a screen becomes its location, such as **Mat
 You can also ask Mates to change supported settings from any channel. For example, ask it to use a connected model, for chat, schedules, one schedule, one task or its own work, set quiet hours, change the time zone or clock format, or set a spending limit. Mates uses its tools and reports the saved result. It asks when your request does not identify the target or value. Model sign-in and device settings, such as launch at login, still need the app.
 
 Links stay inline in the reply. Hover over a link, or focus it with the keyboard, to see its full address. Select a link, or press Enter while it is focused, to open its page. In the desktop app, right-click a link and choose **Copy link address** to copy its destination. Mates sends Telegram and WhatsApp replies with link previews turned off.
+
+In the desktop app, links in chat replies open in your default browser. To open them in a Mates window instead, set **Open external links in** to **Mates** in **Settings → General**. The window keeps its own cookies, separate from Mates and your browser, and refuses camera, microphone and other permission requests. Sign-in and billing pages, and links from the window itself, still open in your default browser.
 
 ## Replies go back where you wrote
 

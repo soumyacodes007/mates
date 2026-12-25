@@ -430,3 +430,50 @@
   gap: 4px;
   margin: -4px 6px 10px;
 }
+.agent-page-composer form.preview-composer.has-attach {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  padding-left: 10px;
+}
+.agent-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.agent-files li {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  font-size: 13px;
+}
+.agent-files li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-files li[data-state='uploading'] {
+  color: var(--muted-foreground);
+}
+.agent-files li[data-state='failed'] {
+  border-color: var(--error);
+  color: var(--error);
+}
+.agent-files button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}

@@ -871,6 +871,72 @@ test(
           );
         },
       );
+      await t.test(
+        'a code for a sign-in in an agent chat reaches that sign-in and never the agent',
+        async () => {
+          await reset();
+          const primary = (await thread.activeThread(db.pool, ownerId)).id;
+          const agentId = randomUUID();
+          const agentThread = randomUUID();
+          const turnId = randomUUID();
+          const requestId = randomUUID();
+          await db.pool.query("INSERT INTO threads(id,owner_id,kind) VALUES($1,$2,'agent_dm')", [
+            agentThread,
+            ownerId,
+          ]);
+          await db.pool.query(
+            `INSERT INTO turns(id,owner_id,thread_id,source,prompt,channel,status,waiting_reason,started_at)
+             VALUES($1,$2,$3,'user','Sign in','web','waiting','credentials',clock_timestamp())`,
+            [turnId, ownerId, agentThread],
+          );
+          await db.pool.query(
+            "INSERT INTO credential_requests(id,thread_id,turn_id,owner_id,kind) VALUES($1,$2,$3,$4,'otp')",
+            [requestId, agentThread, turnId, ownerId],
+          );
+          const isolated = await createApp({
+            verification,
+            configuration: () => ({ ...configuration(), llmReady: true }),
+            resolveTargetThread: async (target) =>
+              target.agentId
+                ? { threadId: agentThread, agentId: target.agentId }
+                : { threadId: primary },
+            submitMessage: async (text, _attachments, input) => {
+              ordinary.push(text);
+              return {
+                threadId: agentThread,
+                turnId: randomUUID(),
+                messageId: input!.clientMessageId!,
+              };
+            },
+          });
+          const post = (payload: object) =>
+            isolated.inject({
+              method: 'POST',
+              url: '/api/messages',
+              headers,
+              payload: { text: '482753', clientMessageId: randomUUID(), agentId, ...payload },
+            });
+          try {
+            assert.deepEqual(await verification.pending('web', agentThread), [
+              { id: requestId, turnId, kind: 'otp' },
+            ]);
+            assert.deepEqual(await verification.pending('web', primary), []);
+            const sent = await post({ verificationRequestId: requestId });
+            assert.equal(sent.statusCode, 200, sent.body);
+            assert.equal(sent.json().verificationStatus, 'submitted');
+            assert.deepEqual(injected, [{ owner: ownerId, turnId, code: '482753', requestId }]);
+            const refused = await post({});
+            assert.equal(refused.statusCode, 400, refused.body);
+            assert.deepEqual(ordinary, []);
+            assert.equal(
+              (await db.pool.query("SELECT 1 FROM messages WHERE text LIKE '%482753%'")).rowCount,
+              0,
+            );
+          } finally {
+            await isolated.close();
+          }
+        },
+      );
     } finally {
       await app.close();
     }

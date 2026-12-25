@@ -19,6 +19,9 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { splitQuestion } from '../../shared/answer-choices';
 import type { Activity, Message } from '../../shared/contracts';
 import { LiveLine } from './live-line';
+import { TurnSteps } from './turn-steps';
+import { useDevicePreference } from '../lib/device-preferences';
+import { desktopSettingsAvailable } from '../lib/desktop';
 import { reactionEmoji } from '../../shared/emoji';
 import {
   presentationImages,
@@ -265,7 +268,9 @@ export const MessageText = memo(function MessageText({
                     setup?.href.startsWith('/apps?connect=') ||
                     link.href.startsWith('/e2e/connect/')
                       ? undefined
-                      : '_blank'
+                      : link.kind === 'external' && desktopSettingsAvailable()
+                        ? 'mates-chat-link'
+                        : '_blank'
                   }
                   rel={
                     setup?.setup === 'vault' &&
@@ -367,7 +372,7 @@ export function MessageBubble({
   steps,
 }: {
   message: Message;
-  steps?: { label: string; onOpen?(): void };
+  steps?: { label: string; turnId: string };
   work?: MessageWork;
   task?: ReactNode;
   pendingAudio?: ImagePreview;
@@ -386,6 +391,10 @@ export function MessageBubble({
   handoffPaused?: boolean;
 }) {
   const dateFormat = useDateFormat();
+  const actionLayout = useDevicePreference('messageActions');
+  const stepsDefault = useDevicePreference('agentSteps') === 'open';
+  const [stepsChoice, setStepsChoice] = useState<boolean | null>(null);
+  const stepsOpen = stepsChoice ?? stepsDefault;
   const run =
     message.role === 'assistant' && message.presentation?.type === 'schedule-run'
       ? message.presentation
@@ -721,7 +730,7 @@ export function MessageBubble({
   return (
     <article
       ref={articleElement}
-      className={`message message-${message.role}${message.role === 'assistant' && !streaming && !card && shownText && steps ? ' message-footed' : ''}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
+      className={`message message-${message.role}${!streaming && !card && shownText && ((message.role === 'assistant' && steps) || actionLayout === 'full') ? ' message-footed' : ''}${actionLayout === 'full' && !streaming ? ' message-full-actions' : ''}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
       aria-label={streaming ? 'Mates is responding' : message.role === 'user' ? 'You' : 'Mates'}
       data-message-id={streaming ? undefined : message.id}
       onMouseUp={selectQuote}
@@ -949,15 +958,17 @@ export function MessageBubble({
                     </Tooltip>
                   )}
                 </div>
-                {steps &&
-                  (steps.onOpen ? (
-                    <button type="button" className="message-steps" onClick={steps.onOpen}>
-                      {steps.label}
-                      <ChevronRight size={14} aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <span className="message-steps">{steps.label}</span>
-                  ))}
+                {steps && (
+                  <button
+                    type="button"
+                    className="message-steps"
+                    aria-expanded={stepsOpen}
+                    onClick={() => setStepsChoice(!stepsOpen)}
+                  >
+                    {steps.label}
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                )}
                 {reaction && message.role === 'assistant' ? (
                   <Tooltip
                     content={`Your reaction: ${selectedName || reactionName(reaction)}. Click to remove`}
@@ -993,6 +1004,7 @@ export function MessageBubble({
             )}
           </div>
         </div>
+        {steps && stepsOpen && !streaming && <TurnSteps turnId={steps.turnId} />}
         {task && <div className="message-task">{task}</div>}
         {message.role === 'assistant' && !streaming && message.presentation?.type === 'apps' && (
           <MessagePresentation value={message.presentation} messageId={message.id} />

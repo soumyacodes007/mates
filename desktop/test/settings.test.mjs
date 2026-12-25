@@ -6071,6 +6071,7 @@ app.whenReady().then(async () => {
       restoreWorkspace: false,
       downloadUpdates: true,
       installUpdates: false,
+      openLinksInMates: false,
       zoomFactor: 1,
       onboardingPreferenceStep: 'complete',
     });

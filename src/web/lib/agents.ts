@@ -11,7 +11,12 @@ import type {
   ChannelTask,
   MailboxDelivery,
 } from '../../shared/multi-agent';
-import type { Message, MessageHistoryPage } from '../../shared/contracts';
+import type {
+  Artifact,
+  Message,
+  MessageHistoryPage,
+  SubmitMessageResponse,
+} from '../../shared/contracts';
 import type { MemoryArea, MemoryView } from '../../shared/memory';
 import type { ModelSelection } from '../../shared/models';
 
@@ -230,10 +235,11 @@ export function useScopedMemory(path: string) {
 export function useAgentMessages(agentId: string, active: boolean) {
   const page = usePolled<MessageHistoryPage>(
     `/api/messages?agentId=${encodeURIComponent(agentId)}`,
-    () => active,
+    (data) => active || Boolean(data?.verificationRequests?.length),
   );
   return {
     messages: page.data?.messages ?? [],
+    codes: page.data?.verificationRequests ?? [],
     loaded: page.data !== null,
     refresh: page.refresh,
   };
@@ -245,6 +251,34 @@ export async function sendToAgent(agentId: string, text: string) {
     body: JSON.stringify({ text }),
   });
   await api(`/api/agents/${agentId}/drain`, { method: 'POST' });
+}
+
+export async function sendAgentFiles(agentId: string, text: string, attachments: Artifact[]) {
+  await api<SubmitMessageResponse>('/api/messages', {
+    method: 'POST',
+    body: JSON.stringify({
+      text,
+      agentId,
+      attachmentIds: attachments.map((artifact) => artifact.id),
+      clientMessageId: crypto.randomUUID(),
+    }),
+  });
+}
+
+export async function sendAgentCode(agentId: string, requestId: string, text: string) {
+  const result = await api<SubmitMessageResponse>('/api/messages', {
+    method: 'POST',
+    body: JSON.stringify({
+      text,
+      agentId,
+      verificationRequestId: requestId,
+      clientMessageId: crypto.randomUUID(),
+    }),
+  });
+  if (result.verificationStatus === 'unavailable')
+    throw new Error(
+      'The result could not be confirmed. Check the sign-in or payment before trying again.',
+    );
 }
 
 export async function editQueued(agentId: string, deliveryId: string, text: string) {
