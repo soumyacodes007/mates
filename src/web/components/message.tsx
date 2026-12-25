@@ -49,6 +49,7 @@ import {
   remarkLinkDestinations,
 } from '../lib/markdown';
 import { nextReaction, reactionName } from '../lib/reactions';
+import { useChatIdentity } from '../lib/chat-identity';
 import { SetupActions } from './setup-link';
 import { TelegramChatLink, useTelegramChatUrl } from './telegram-chat-link';
 import { BrowserHandoff } from './browser-handoff';
@@ -131,20 +132,13 @@ export function MessageQuote({
   message: NonNullable<Message['replyTo']>;
   composing?: boolean;
 }) {
+  const chat = useChatIdentity();
   return (
     <Tooltip content="Go to original message">
-      <button
-        type="button"
-        className="message-reply-quote"
-        onClick={() =>
-          window.dispatchEvent(
-            new CustomEvent('nod:focus-message', { detail: { messageId: message.id } }),
-          )
-        }
-      >
+      <button type="button" className="message-reply-quote" onClick={() => chat.focus(message.id)}>
         <strong>
           {composing ? 'Replying to ' : ''}
-          {message.role === 'assistant' ? 'Mates' : composing ? 'yourself' : 'You'}
+          {message.role === 'assistant' ? chat.name : composing ? 'yourself' : 'You'}
         </strong>
         <span
           className="message-excerpt"
@@ -483,6 +477,7 @@ export function MessageBubble({
   const [selectedName, setSelectedName] = useState('');
   const [panel, setPanel] = useState<MessagePanel | null>(null);
   const [position, setPosition] = useState({ left: 8, top: 8, width: 180, maxHeight: 360 });
+  const identity = useChatIdentity();
   const articleElement = useRef<HTMLElement>(null);
   const messageBody = useRef<HTMLDivElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -731,7 +726,13 @@ export function MessageBubble({
     <article
       ref={articleElement}
       className={`message message-${message.role}${!streaming && !card && shownText && ((message.role === 'assistant' && steps) || actionLayout === 'full') ? ' message-footed' : ''}${actionLayout === 'full' && !streaming ? ' message-full-actions' : ''}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
-      aria-label={streaming ? 'Mates is responding' : message.role === 'user' ? 'You' : 'Mates'}
+      aria-label={
+        streaming
+          ? `${identity.name} is responding`
+          : message.role === 'user'
+            ? 'You'
+            : identity.name
+      }
       data-message-id={streaming ? undefined : message.id}
       onMouseUp={selectQuote}
       onKeyUp={selectQuote}

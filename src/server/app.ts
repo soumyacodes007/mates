@@ -73,7 +73,7 @@ import { registerAnalyticsRoutes, snapshotAnalytics, type CaptureAnalytics } fro
 import { messagePreview } from './message-preview.ts';
 import { validateRequestText } from './request-text.ts';
 
-const messageFields = `m.id,m.role,m.text,m.sender_kind AS "senderKind",m.sender_agent_id AS "senderAgentId",m.channel_task_id AS "channelTaskId",CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
+const messageFields = `m.id,m.role,m.text,m.sender_kind AS "senderKind",COALESCE(m.sender_agent_id,(SELECT said.agent_id FROM turns said WHERE said.id=m.turn_id AND said.channel_task_id IS NOT NULL AND m.role='assistant')) AS "senderAgentId",m.channel_task_id AS "channelTaskId",CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
  (m.role='user' AND (m.approval_answer IS NOT NULL OR (m.question_answer IS NOT NULL AND m.text<>'' AND jsonb_array_length(m.attachments)=0))) AS "cardAnswer",
  CASE WHEN m.role='assistant' AND m.answer_choices IS NOT NULL THEN (SELECT json_build_object('answer',a.question_answer,'text',a.text) FROM messages a
    WHERE a.reply_to_message_id=m.id AND a.owner_id=m.owner_id AND a.role='user' AND a.question_answer IS NOT NULL AND a.text<>'' AND jsonb_array_length(a.attachments)=0 ORDER BY a.created_at,a.id LIMIT 1) END AS "choiceAnswer",
@@ -240,6 +240,7 @@ export interface AppDependencies {
   postChannelMessage?: (
     channelId: string,
     text: string,
+    messageId: string,
   ) => Promise<{ threadId: string; messageId: string; tasks: Array<{ id: string }> }>;
   rateLimit?: boolean;
 }
@@ -511,7 +512,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }));
   });
   app.get('/api/files/search', async (request): Promise<FileSearchHit[]> => {
-    const { q } = z.object({ q: z.string().trim().min(1).max(200) }).parse(request.query);
+    const { q } = z.object({ q: z.string().trim().max(200) }).parse(request.query);
     const thread = await activeThread(pool);
     const { rows } = await pool.query(
       `SELECT DISTINCT ON (f.id) f.id,f.name,f.mime_type,f.size,m.id AS "messageId",m.created_at AS "createdAt",
@@ -742,7 +743,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
           new Error('Files can’t be sent to a channel. Send them to one agent instead.'),
           { statusCode: 400 },
         );
-      const posted = await dependencies.postChannelMessage(input.channelId, input.text);
+      const posted = await dependencies.postChannelMessage(
+        input.channelId,
+        input.text,
+        clientMessageId,
+      );
       return {
         threadId: posted.threadId,
         turnId: posted.tasks[0]?.id ?? randomUUID(),

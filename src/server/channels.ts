@@ -1857,7 +1857,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function requestPresence() {
     if (!options.activity || presenceUnavailable()) return;
-    const work = (await options.activity()).filter((item) => !item.background);
+    const work = (await options.activity()).filter((item) => !item.background && !item.elsewhere);
     if (presenceUnavailable()) return;
     nextPresence = work;
     if (progressCall?.turnId && !work.some((item) => item.turnId === progressCall!.turnId))

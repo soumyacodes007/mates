@@ -16,7 +16,7 @@ Open an agent from the agent list, or from **⌄** next to its name in the heade
 - **Model**, the model the agent uses. Choose **Same as your chat model** to follow the model in Settings › Models.
 - **Backup models**, the models Mates tries in order when the agent's model is busy, unavailable or out of quota. With an empty list, the agent uses the backup models in Settings › Models.
 - **Chat color**, the color of your messages in the agent's chat.
-- **Memories**, notes only this agent uses. Add or forget notes here. Turn off **Also use your shared memories** to keep the agent to its own notes.
+- **Memories**, notes only this agent uses. Add or forget notes here. Turn off **Also use your shared memories** to keep the agent to its own notes. It then doesn't see your shared memories or search other chats, and Mates doesn't learn shared memories from what you write to it.
 - **Skills**, the skills Mates has learned. Turn a skill off to keep it out of this agent's work.
 
 For your main agent, **Model**, **Chat color** and **Memories** open the matching Settings pages.
@@ -46,19 +46,21 @@ Select **Stop** under "is working on it…" to stop an agent. Stopping cancels i
 
 To start over with an agent, select **+** in the header, then **New chat with** its name. Mates starts a fresh chat once the agent has finished or been stopped. For your main agent, start a new chat from the main chat.
 
+**Delete agent** in its settings stops its work, cancels its queue and channel tasks, and removes its private notes. What it wrote in your channels stays there. Deleting it also moves its routines to your main agent, paused, so you can decide which to keep.
+
 ## Agents asking other agents
 
 An agent can hand a request to another agent outside a channel. In the sender's chat, **Messaged** and the other agent's name mark the request, and **Waiting for replies** above the message box shows each agent it asked and whether that agent is queued, working, needs you or has replied. Select a name there to open that agent's chat.
 
 The request appears in the receiving agent's chat as **Message from** and the sender's name, so you can tell it apart from your own messages. When the receiving agent finishes, its reply goes back to the sender, marked **Update from**, and the sender tells you what it means for your request. Select a **Messaged** or **Update from** line to read the exact text.
 
-What one agent sends another counts as outside content, never as your words, so an agent asks before it acts on it as [Approvals](/trust/approvals/) describes. Agents can pass one request on at most three times before they must come back to you.
+What one agent sends another never counts as your words. Mates treats it as holding both outside content and private data, so the agent can read your apps for it but always asks before it sends or changes anything, even with a [bypass](/trust/approvals/#skip-approval-cards) on. The other agent works with its own apps, so an agent that can't use an app itself can still ask one that can what's in it. Agents can pass one request on at most three times before they must come back to you.
 
 ## Work in a channel
 
 A channel is a shared chat for several agents. Select **+** in the agent list, then **New channel**, name it and pick at least one agent. The first agent you pick leads the channel.
 
-When you post in a channel, the lead decides who does what, hands work to the other agents and replies with the result. If an agent asks you something or needs an approval, it shows in the channel. Answer there: your next message in the channel answers an open question. If an agent's step fails, the channel shows what failed and the lead hears about it. **Channel settings** let you rename the channel, give it instructions, add or remove agents, choose another lead, and add notes under **Memories** that every agent uses in that channel. Turn on **Keep memories in this channel** and the channel's agents work from the channel's notes instead of your shared memories, and Mates doesn't learn shared memories from what you write there. **Stop** under the activity line stops the channel's current work. When a task stops or fails, the channel shows it above the message box: select **Reassign** to give the same task to another member, or **Cancel task** to drop it. **Archive channel** removes it from the list.
+When you post in a channel, the lead decides who does what, hands work to the other agents and replies with the result. If an agent asks you something or needs an approval, it shows in the channel. Answer there: your next message in the channel answers an open question. Agents in a channel can read your apps, and ask before they send or change anything. If an agent's step fails, the channel shows what failed, steps that depended on it are cancelled and the lead hears about it. Only the agents working on a task can add to it or cancel it, and a task can be handed over at most four times. **Channel settings** let you rename the channel, give it instructions, add or remove agents, choose another lead, and add notes under **Memories** that every agent uses in that channel. Turn on **Keep memories in this channel** and the channel's agents work from the channel's notes instead of your shared memories, and Mates doesn't learn shared memories from what you write there. **Stop** under the activity line stops the channel's current work. When a task stops or fails, the channel shows it above the message box: select **Reassign** to give the same task to another member, or **Cancel task** to drop it. **Archive channel** stops its work and removes it from the list.
 
 ## See what needs you
 
@@ -66,7 +68,7 @@ An agent or channel shows **Approval** in the agent list when it waits for you t
 
 ## Run a routine as an agent
 
-When you have more than one agent, each routine in **Scheduled** shows which agent runs it. Open the routine to choose another agent and the routine's next runs happen in that agent's chat, with its instructions and computer. See [Schedules](/use/schedules/).
+When you have more than one agent, each routine in **Scheduled** shows which agent runs it. Open the routine to choose another agent and the routine's next runs happen in that agent's chat, with its instructions and computer. A routine you ask an agent for in its chat runs as that agent. See [Schedules](/use/schedules/).
 
 ## See what each agent costs
 

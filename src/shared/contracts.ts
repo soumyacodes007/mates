@@ -96,6 +96,7 @@ export interface Activity {
   model?: string;
   received?: true;
   background?: true;
+  elsewhere?: true;
   runId?: string;
   scheduleId?: string;
   recent?: Array<{ id: string; summary: string; site: string | null }>;

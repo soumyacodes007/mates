@@ -39,6 +39,50 @@
 .chat-route > .agent-panel {
   flex: none;
 }
+.agent-panel-dock {
+  display: flex;
+  width: 380px;
+  max-width: 100%;
+  flex: none;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--canvas);
+}
+.agent-panel-dock > .agent-panel-bar {
+  width: 100%;
+  height: 48px;
+}
+.agent-panel-dock > .agent-panel {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  border-left: 0;
+}
+:root[data-desktop='true'] .agent-panel-dock {
+  padding-top: calc(var(--desktop-titlebar-height) + 16px);
+}
+.is-compact :is(.chat-route, .app-topbar) {
+  position: relative;
+}
+.is-compact .app-topbar > .agent-panel-bar {
+  position: absolute;
+  inset: 0 0 0 auto;
+  max-width: 100%;
+  background: var(--shell-frame);
+}
+.is-compact .chat-route > :is(.agent-panel, .agent-panel-dock) {
+  position: absolute;
+  z-index: 23;
+  inset: 0 0 0 auto;
+  max-width: 100%;
+  box-shadow: var(--shadow-dialog);
+}
+@media (max-width: 640px) {
+  .agent-panel-dock {
+    width: 100%;
+    border-left: 0;
+  }
+}
 .agent-panel-identity {
   display: grid;
   width: 62px;
@@ -218,6 +262,7 @@
 }
 .agent-panel-subbody {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 12px;
   padding: 16px 15px;

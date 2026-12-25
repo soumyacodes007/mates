@@ -1,4 +1,13 @@
-import { isAgentsPath } from '../lib/agents';
+import {
+  agentPath,
+  attentionFor,
+  botImage,
+  isAgentsPath,
+  roomPath,
+  type AgentChannel,
+  type AgentProfile,
+} from '../lib/agents';
+import type { AttentionItem } from '../../shared/multi-agent';
 import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LayoutGrid, Moon, Settings, Sun } from './icons';
 import { LineIcon } from './line-icons';
@@ -24,6 +33,10 @@ export function Sidebar({
   onToggle,
   onNavigate,
   account,
+  agents = [],
+  rooms = [],
+  attention = [],
+  chatTitle,
   actionsRef,
   onHelp,
 }: {
@@ -34,6 +47,10 @@ export function Sidebar({
   onToggle(): void;
   onNavigate(path: string): void;
   account?: AccountControls;
+  agents?: AgentProfile[];
+  rooms?: AgentChannel[];
+  attention?: AttentionItem[];
+  chatTitle?: string;
   actionsRef?: Ref<HTMLDivElement>;
   onHelp?(): void;
 }) {
@@ -342,6 +359,7 @@ export function Sidebar({
             {statusDot}
           </span>
         </a>
+        {chatTitle && <span className="mobile-chat-title">{chatTitle}</span>}
         <div className="mobile-toolbar-actions" ref={actionsRef} />
         <button
           type="button"
@@ -373,10 +391,7 @@ export function Sidebar({
                     className="mobile-section"
                     aria-label={item.path === '/' ? chatLabel : item.label}
                     aria-current={
-                      (path === '/schedule' ? '/tasks' : isAgentsPath(path) ? '/' : path) ===
-                      item.path
-                        ? 'page'
-                        : undefined
+                      (path === '/schedule' ? '/tasks' : path) === item.path ? 'page' : undefined
                     }
                     onClick={(event) => {
                       if (
@@ -400,6 +415,60 @@ export function Sidebar({
                   </a>
                 );
               })}
+            </nav>
+            <nav className="mobile-sections mobile-chats" aria-label="Agents and channels">
+              {[
+                ...rooms.map((room) => ({
+                  href: roomPath(room),
+                  name: room.name,
+                  avatar: agents.find(
+                    (agent) => agent.id === (room.leadAgentId ?? room.memberAgentIds[0]),
+                  )?.avatar.species,
+                  tag: attentionFor(attention, { room }),
+                })),
+                ...agents
+                  .filter((agent) => !agent.isDefault && !agent.archivedAt)
+                  .map((agent) => ({
+                    href: agentPath(agent),
+                    name: agent.name,
+                    avatar: agent.avatar.species,
+                    tag: attentionFor(attention, { agent }),
+                  })),
+              ].map((chat) => (
+                <button
+                  key={chat.href}
+                  type="button"
+                  className="mobile-section"
+                  aria-current={path === chat.href ? 'page' : undefined}
+                  onClick={() => {
+                    closeMobileMenu();
+                    onNavigate(chat.href);
+                  }}
+                >
+                  <img src={botImage(chat.avatar, 24)} alt="" width={24} height={24} />
+                  <span>{chat.name}</span>
+                  {chat.tag && <span className="agent-row-tag">{chat.tag}</span>}
+                </button>
+              ))}
+              {[
+                { href: '/agents/new', label: 'New agent', icon: 'bot' as const },
+                { href: '/rooms/new', label: 'New channel', icon: 'users' as const },
+              ].map((item) => (
+                <button
+                  key={item.href}
+                  type="button"
+                  className="mobile-section"
+                  onClick={() => {
+                    closeMobileMenu();
+                    onNavigate(item.href);
+                  }}
+                >
+                  <span className="nav-icon">
+                    <LineIcon name={item.icon} />
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              ))}
             </nav>
             {account && (
               <div className="mobile-sheet-actions">

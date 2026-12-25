@@ -5,6 +5,7 @@ import type { ModelSelection } from './models.ts';
 export const maxChannelParallel = 4;
 export const maxChannelTaskDepth = 2;
 export const maxChannelReplies = 4;
+export const maxChannelTransfers = 4;
 export const maxChannelMembers = 12;
 export const maxAgentHops = 3;
 

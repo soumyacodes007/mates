@@ -1,5 +1,5 @@
 .app-connect-dialog {
-  width: min(440px, calc(100vw - 32px));
+  width: min(440px, calc(var(--viewport-width) - 32px));
   text-align: center;
 }
 .app-connect-heading {

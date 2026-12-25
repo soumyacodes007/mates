@@ -4,7 +4,7 @@
   top: 64px;
   right: 16px;
   width: 360px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(var(--viewport-width) - 32px);
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: 14px;

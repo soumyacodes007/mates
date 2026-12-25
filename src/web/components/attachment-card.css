@@ -68,7 +68,11 @@
   gap: 8px;
   flex-wrap: wrap;
   width: max-content;
-  max-width: min(240px, calc(100vw - 24px), var(--radix-popover-content-available-width));
+  max-width: min(
+    240px,
+    calc(var(--viewport-width) - 24px),
+    var(--radix-popover-content-available-width)
+  );
   max-height: var(--radix-popover-content-available-height);
   overflow: auto;
   padding: 6px 8px;

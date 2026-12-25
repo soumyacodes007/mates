@@ -118,6 +118,7 @@ type TurnRow = {
   id: string;
   thread_id: string;
   task_id: string | null;
+  channel_task_id: string | null;
   source: string;
   parent_turn_id: string | null;
   message_id: string | null;
@@ -168,10 +169,21 @@ function confirmedOutcome(
     : `The action the user confirmed did not run, so nothing was done. Do not report it as done.${failure}`;
 }
 
+async function fromAgent(client: PoolClient, turnId: string) {
+  return Boolean(
+    (
+      await client.query(
+        "SELECT 1 FROM mailbox_deliveries WHERE turn_id=$1 AND owner_id=$2 AND sender_kind='agent'",
+        [turnId, ownerId],
+      )
+    ).rowCount,
+  );
+}
+
 async function turnRow(client: PoolClient, turnId: string) {
   return (
     await client.query<TurnRow>(
-      "SELECT id,thread_id,to_jsonb(turns)->>'task_id' AS task_id,source,parent_turn_id,message_id,prompt,background,channel FROM turns WHERE id=$1 AND owner_id=$2",
+      "SELECT id,thread_id,to_jsonb(turns)->>'task_id' AS task_id,to_jsonb(turns)->>'channel_task_id' AS channel_task_id,source,parent_turn_id,message_id,prompt,background,channel FROM turns WHERE id=$1 AND owner_id=$2",
       [turnId, ownerId],
     )
   ).rows[0];
@@ -419,13 +431,18 @@ export async function createApprovals(
         if (!steering) throw new Error('This action needs a direct request from the user.');
       }
       const background = !steering && ['event', 'schedule'].includes(origin.source);
+      const agentWork =
+        !steering &&
+        ((origin.source === 'task' && Boolean(origin.channel_task_id)) ||
+          (origin.source === 'resume' && (await fromAgent(client, origin.id))));
+      const unauthored = background || agentWork;
       let authorMessageId: string | null;
       const schedule =
         origin.source === 'schedule' ? await scheduleAuthority(client, origin.id) : undefined;
       if (schedule?.authority) await validateOwnerInstructions(client, ownerId, schedule.authority);
       if (steering) {
         authorMessageId = steering.id;
-      } else if (origin.source === 'event') {
+      } else if (origin.source === 'event' || agentWork) {
         authorMessageId = null;
       } else if (origin.source === 'schedule') {
         authorMessageId =
@@ -448,7 +465,7 @@ export async function createApprovals(
       if (background) await lockKey(client, `approvals:${ownerId}:${turn.threadId}`);
       const repeatCandidate = async (previous: { id: string }) => {
         if (
-          background ||
+          unauthored ||
           steering ||
           current.source !== 'user' ||
           !current.message_id ||
@@ -529,7 +546,7 @@ export async function createApprovals(
           throw conflict('This exact action already has a pending or uncertain outcome.');
       }
       let repeatedScope = false;
-      if (!background && !steering) {
+      if (!unauthored && !steering) {
         const messageIds = chain
           .filter((item) => item.source === 'user' && item.message_id)
           .map((item) => item.message_id as string);
@@ -557,7 +574,7 @@ export async function createApprovals(
         }
       }
       const previousAction = async () =>
-        (background
+        (unauthored
           ? await client.query(
               "SELECT * FROM approvals WHERE turn_id=ANY($1::uuid[]) AND owner_id=$2 AND action=$3 AND (args=$4::jsonb OR ($5::boolean AND status<>'completed' AND args-$6::text[]=$4::jsonb-$6::text[])) AND status<>'expired' ORDER BY ($5::boolean AND status='completed'),id LIMIT 1",
               [chain.map((item) => item.id), ownerId, action, snapshot, loose, ignored],

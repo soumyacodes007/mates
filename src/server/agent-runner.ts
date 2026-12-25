@@ -22,6 +22,7 @@ export function createAgentRunner(options: {
   mailbox: MailboxService;
   sandboxLifecycle?: SandboxLifecycle;
   launcher: AgentTurnLauncher;
+  finish?: (turnId: string, outcome: TurnOutcome) => Promise<void>;
   retryMs?: number;
 }) {
   const { pool, ownerId, agents, mailbox, sandboxLifecycle, launcher, retryMs = 30_000 } = options;
@@ -114,23 +115,38 @@ export function createAgentRunner(options: {
     }
   }
 
+  let sweeping = false;
+  async function finishForgotten() {
+    if (!options.finish || sweeping) return;
+    sweeping = true;
+    try {
+      const { rows } = await pool.query<{ id: string; status: string }>(
+        `SELECT u.id,u.status FROM mailbox_deliveries d
+         JOIN turns u ON u.id=d.turn_id AND u.owner_id=d.owner_id
+         WHERE d.owner_id=$1 AND d.status='running'
+           AND u.status IN ('succeeded','failed','cancelled')
+           AND u.finished_at<now()-interval '5 minutes'`,
+        [ownerId],
+      );
+      for (const { id, status } of rows)
+        await options.finish(id, status === 'succeeded' ? 'succeeded' : 'stopped');
+    } finally {
+      sweeping = false;
+    }
+  }
+
   async function onTurnFinished(turnId: string, outcome: TurnOutcome) {
-    const { rows } = await pool.query<{ id: string; own: boolean; status: string }>(
+    const { rows } = await pool.query<{ id: string }>(
       `${requestTurnsSql}
-       SELECT d.id,d.turn_id IN (SELECT id FROM line) AS own,u.status
-       FROM mailbox_deliveries d JOIN turns u ON u.id=d.turn_id AND u.owner_id=d.owner_id
-       WHERE d.owner_id=$1 AND d.status='running'
-         AND (d.turn_id IN (SELECT id FROM line) OR u.status IN ('succeeded','failed','cancelled'))`,
+       SELECT id FROM mailbox_deliveries
+       WHERE owner_id=$1 AND status='running' AND turn_id IN (SELECT id FROM line)`,
       [ownerId, turnId],
     );
-    for (const { id, own, status } of rows)
-      await mailbox.complete(
-        id,
-        (own ? outcome === 'stopped' : status !== 'succeeded') ? 'cancelled' : 'done',
-      );
     try {
       if (outcome === 'succeeded') await mailbox.relayReply(turnId);
     } finally {
+      for (const { id } of rows)
+        await mailbox.complete(id, outcome === 'stopped' ? 'cancelled' : 'done');
       const agent = (
         await pool.query<{ agent_id: string | null }>(
           `SELECT COALESCE(u.agent_id,th.agent_id) AS agent_id FROM turns u
@@ -141,6 +157,7 @@ export function createAgentRunner(options: {
       ).rows[0]?.agent_id;
       if (agent) await drainAgent(agent);
     }
+    await finishForgotten();
   }
 
   async function recover(finish: (turnId: string, outcome: TurnOutcome) => Promise<void>) {

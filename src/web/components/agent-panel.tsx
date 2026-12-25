@@ -1,9 +1,11 @@
 import { memo, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, Notice, Switch } from './ui';
+import { openChatSearch } from './agent-list';
 import { LineIcon, type LineIconName } from './line-icons';
 import { ModelPicker, type ModelTarget } from './models';
 import { usePageData } from '../hooks/use-page-data';
 import { useModels } from '../hooks/use-models';
+import { useSavedField } from '../hooks/use-saved-field';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import type { AccountTab } from './account-menu';
 import type { Schedule } from '../../shared/contracts';
@@ -11,7 +13,7 @@ import { areaLabels, memoryAreas, type MemoryArea, type MemoryView } from '../..
 import { modelProviderNames, type ModelSelection, type ModelsResponse } from '../../shared/models';
 import { errorMessage } from '../lib/api';
 import { navigate } from '../lib/navigation';
-import { hueBubble } from '../lib/appearance';
+import { compactWidth, hueBubble } from '../lib/appearance';
 import {
   agentFaces,
   botImage,
@@ -23,7 +25,7 @@ import {
   type AgentProfile,
 } from '../lib/agents';
 
-let open = readUiPreference('nod.agent-panel') === 'open';
+let open = !compactWidth() && readUiPreference('nod.agent-panel') === 'open';
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -57,8 +59,12 @@ export function usePanelPage() {
 
 function toggleAgentPanel() {
   open = !open;
-  writeUiPreference('nod.agent-panel', open ? 'open' : 'closed');
+  if (!compactWidth()) writeUiPreference('nod.agent-panel', open ? 'open' : 'closed');
   for (const listener of listeners) listener();
+}
+
+export function closeCompactPanel() {
+  if (open && compactWidth()) toggleAgentPanel();
 }
 
 export function useAgentPanelOpen() {
@@ -412,10 +418,10 @@ function AgentPanelBody({
     panelAgent = agent.id;
     setPanelPage('main');
   }, [agent.id]);
-  const [name, setName] = useState(agent.name);
-  const [title, setTitle] = useState(agent.title);
-  const [description, setDescription] = useState(agent.description ?? '');
-  const [draft, setDraft] = useState(agent.instructions);
+  const [name, setName] = useSavedField(agent.name);
+  const [title, setTitle] = useSavedField(agent.title);
+  const [description, setDescription] = useSavedField(agent.description ?? '');
+  const [draft, setDraft] = useSavedField(agent.instructions);
   const [faces, setFaces] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saved, setSaved] = useState('');
@@ -820,8 +826,7 @@ function AgentPanelBody({
               : undefined,
             onSelect: () => setPage('skills'),
           },
-          { icon: 'table', label: 'Tables', onSelect: () => onNavigate('/tasks') },
-          { icon: 'folder', label: 'Files', onSelect: () => onSettings('Privacy & data') },
+          { icon: 'folder', label: 'Files', onSelect: () => openChatSearch('files') },
         ]}
       />
       <Section

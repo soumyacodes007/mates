@@ -20,9 +20,15 @@ import type { AttentionItem } from '../../shared/multi-agent';
 
 export type AgentPresence = 'working' | 'waiting';
 
-export function openChatSearch() {
-  window.dispatchEvent(new CustomEvent('nod:open-search'));
+export function openChatSearch(filter?: 'files') {
+  window.dispatchEvent(new CustomEvent('nod:open-search', { detail: filter }));
 }
+
+const plain = (text: string) =>
+  text
+    .replace(/[#*_`>[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 function activityTime(value: string | undefined) {
   if (!value) return '';
@@ -142,7 +148,9 @@ function AgentRow({
           ? `Working on: ${running.text}`
           : waiting
             ? `${waiting} waiting`
-            : (agent.latest?.text.replace(/\s+/g, ' ').trim() ?? summary(agent))
+            : agent.latest
+              ? plain(agent.latest.text)
+              : summary(agent)
       }
     />
   );
@@ -195,7 +203,7 @@ function RoomRow({
           ? `${runner} is working`
           : latest
             ? speaker
-              ? `${speaker}: ${latest.resultText}`
+              ? `${speaker}: ${plain(latest.resultText!)}`
               : latest.task
             : room.title || `${room.memberAgentIds.length} agents`
       }
@@ -238,18 +246,23 @@ export const AgentList = memo(function AgentList({
   );
   const totalUnread = unread + [...othersUnread.values()].reduce((sum, count) => sum + count, 0);
   const unreadOnly = tab === 'unread';
-  const mainListed = !unreadOnly || unread > 0;
-  const listedOthers = unreadOnly ? others.filter((agent) => othersUnread.get(agent.id)) : others;
+  const mainListed = !unreadOnly || unread > 0 || Boolean(attentionFor(attention, { agent: main }));
+  const waiting = (target: Parameters<typeof attentionFor>[1]) =>
+    Boolean(attentionFor(attention, target));
+  const listedOthers = unreadOnly
+    ? others.filter((agent) => othersUnread.get(agent.id) || waiting({ agent }))
+    : others;
+  const listedRooms = unreadOnly ? rooms.filter((room) => waiting({ room })) : rooms;
   const chats: { agent?: AgentProfile; at: string }[] = [
     ...(mainListed ? [{ at: updatedAt ?? '' }] : []),
     ...listedOthers.map((agent) => ({ agent, at: agent.latest?.at ?? '' })),
   ];
   if (sort === 'recent') chats.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
-  const empty = unreadOnly && !chats.length;
+  const empty = unreadOnly && !chats.length && !listedRooms.length;
   return (
     <aside className="agent-list" aria-label="Agents">
       <div className="agent-list-find">
-        <button type="button" className="agent-list-search" onClick={openChatSearch}>
+        <button type="button" className="agent-list-search" onClick={() => openChatSearch()}>
           <LineIcon name="search" size={16} />
           <span>Search</span>
         </button>
@@ -335,16 +348,15 @@ export const AgentList = memo(function AgentList({
         </button>
       </div>
       <div className="agent-list-rows">
-        {!unreadOnly &&
-          rooms.map((room) => (
-            <RoomRow
-              key={room.id}
-              room={room}
-              agents={agents}
-              current={path === roomPath(room)}
-              attention={attentionFor(attention, { room })}
-            />
-          ))}
+        {listedRooms.map((room) => (
+          <RoomRow
+            key={room.id}
+            room={room}
+            agents={agents}
+            current={path === roomPath(room)}
+            attention={attentionFor(attention, { room })}
+          />
+        ))}
         {chats.map(({ agent }) =>
           agent ? (
             <AgentRow

@@ -239,6 +239,7 @@ import { createMemoryLearning, initializeMemoryLearning } from './memory-learnin
 import { createScheduleIdeas } from './schedule-ideas.ts';
 import { createMemoryService, importMemoryFile, memoryStorageKey } from './memory.ts';
 import { registerScopedMemoryRoutes } from './scoped-memory.ts';
+import { createHistorySearch } from './history.ts';
 import { createMemoryRecall } from './memory-recall.ts';
 import { createLearnedSkills } from './learned-skills.ts';
 import { automaticSpeechVoice, createSpeech } from './speech.ts';
@@ -1024,8 +1025,10 @@ async function initializeApplication(
   const runtime = createAgentRuntime({
     agent: ledger.agent(adapters.agent),
     withExecution: ledger.withExecution,
-    prepareMemory: (context, execution, canContinue) =>
-      ledger.withExecution(execution, () => memoryRecall.prepare(context, canContinue)),
+    prepareMemory: async (context, execution, canContinue) =>
+      (await turnMemory(context)).isolated
+        ? undefined
+        : ledger.withExecution(execution, () => memoryRecall.prepare(context, canContinue)),
     analyzeImages:
       analyzeImages &&
       ((images, request, signal, execution) =>
@@ -1270,7 +1273,12 @@ async function initializeApplication(
       : {}),
   });
   await tasks.initialize();
-  const agents = createAgentsService({ pool, ownerId, refresh });
+  const agents = createAgentsService({
+    pool,
+    ownerId,
+    refresh,
+    stopWork: async (agentId) => void (await agentControl.stop(agentId)),
+  });
   await agents.ensureDefaultAgent();
   let drainAgentMailbox: ((agentId: string) => void) | undefined;
   const mailbox = createMailboxService({
@@ -1282,6 +1290,10 @@ async function initializeApplication(
     onCancelTurn: async (turnId) => {
       await abortTurns([turnId]);
     },
+    onChannelTaskDropped: (taskId, by) =>
+      channelTasks
+        .cancelTask(taskId, by)
+        .catch((error: unknown) => logFailure('channel_task_cancel_failed', error)),
     attachments: async (client, ids) => {
       await artifacts.retainArtifacts(ids, client);
       const { rows } = await client.query(
@@ -1291,7 +1303,13 @@ async function initializeApplication(
       return ids.map((id) => artifactView(rows.find((row) => row.id === id)!));
     },
   });
-  const agentChannels = createAgentChannelsService({ pool, ownerId, agents, refresh });
+  const agentChannels = createAgentChannelsService({
+    pool,
+    ownerId,
+    agents,
+    refresh,
+    onArchived: (channelId) => channelTasks.cancelChannel(channelId),
+  });
   const channelTasks = createChannelTasksService({
     pool,
     ownerId,
@@ -1300,6 +1318,25 @@ async function initializeApplication(
     onTaskChanged: (channelId, taskId) => taskUpdated(ownerId, channelId, taskId),
     onAbortTurns: async (turnIds) => {
       await abortTurns(turnIds);
+    },
+  });
+  const agentControl = createAgentControl({
+    pool,
+    ownerId,
+    agents,
+    channelTasks,
+    refresh,
+    clearBrowsers: async (ids) => {
+      await Promise.allSettled(ids.map((id) => adapters.computer.clear(id)));
+    },
+    release: async (agentId) => {
+      await personal.pauseAgentSchedules(agentId);
+      await createMemoryService({
+        pool,
+        ownerId,
+        store: memoryStore,
+        storageKey: memoryStorageKey({ agentId }),
+      }).control({ clear: true });
     },
   });
   const browserProfiles = createBrowserProfilesService({ pool, ownerId });
@@ -1335,6 +1372,7 @@ async function initializeApplication(
     environment: infisicalConfig.environment,
   });
   const agentRunner = createAgentRunner({
+    finish: (turnId, outcome) => finishAgentTurn(turnId, outcome),
     pool,
     ownerId,
     agents,
@@ -1348,6 +1386,7 @@ async function initializeApplication(
             channel: 'web',
             threadId,
             agentId,
+            clientMessageId: delivery.id,
             persistSubmission: (client, submitted) => assign(client, submitted.turnId),
           });
           const started = await pool.query(
@@ -1364,7 +1403,7 @@ async function initializeApplication(
             agentId,
             channelTaskId,
             sessionId: threadId,
-            untrusted: senderKind === 'agent',
+            fromAgent: senderKind === 'agent',
             client,
           });
           await assign(client, id);
@@ -1376,7 +1415,10 @@ async function initializeApplication(
     },
   });
   const finishAgentTurn = async (turnId: string, outcome: TurnOutcome) => {
-    if (outcome !== 'waiting') await channelTasks.finishFromTurn(turnId, outcome === 'succeeded');
+    if (outcome !== 'waiting')
+      await channelTasks
+        .finishFromTurn(turnId, outcome === 'succeeded')
+        .catch((error: unknown) => logFailure('channel_task_finish_failed', error));
     await agentRunner.onTurnFinished(turnId, outcome);
   };
   drainAgentMailbox = (agentId) => {
@@ -1386,11 +1428,15 @@ async function initializeApplication(
   };
   if (daytonaProvider.configured || boatProvider.configured)
     workspaceFor = async (threadId) => {
-      const { rows } = await pool.query<{ agent_id: string | null }>(
-        'SELECT agent_id FROM threads WHERE id=$1 AND owner_id=$2',
+      const { rows } = await pool.query<{ agent_id: string | null; kind: string }>(
+        'SELECT agent_id,kind FROM threads WHERE id=$1 AND owner_id=$2',
         [threadId, ownerId],
       );
-      const agent = rows[0]?.agent_id ? await agents.get(rows[0].agent_id) : null;
+      const agent = rows[0]?.agent_id
+        ? await agents.get(rows[0].agent_id)
+        : rows[0]?.kind === 'primary'
+          ? await agents.ensureDefaultAgent()
+          : null;
       const provider = agent?.sandboxMode;
       if (!agent || (provider !== 'daytona' && provider !== 'boat')) return workspace;
       return createCloudSandboxWorkspace({
@@ -1428,6 +1474,62 @@ async function initializeApplication(
       agent: id ? await agents.get(id) : null,
       channelTaskId: rows[0]?.channel_task_id ?? null,
     };
+  }
+  async function roomWork(turn: { turnId: string; threadId: string }) {
+    const { agent, channelTaskId } = await resolveTurnAgent(turn.turnId, turn.threadId);
+    return {
+      agentId: (agent ?? (await agents.ensureDefaultAgent())).id,
+      taskId: channelTaskId ?? undefined,
+    };
+  }
+  async function turnMemory(turn: { turnId: string; threadId: string }) {
+    const { agent: assigned, channelTaskId } = await resolveTurnAgent(turn.turnId, turn.threadId);
+    const room = (
+      await pool.query<{ id: string; isolated: boolean; name: string; instructions: string }>(
+        `SELECT c.id,c.isolated,c.name,c.instructions FROM threads th
+         JOIN agent_channels c ON c.id=th.agent_channel_id AND c.owner_id=th.owner_id
+         WHERE th.owner_id=$1 AND th.id=$2`,
+        [ownerId, turn.threadId],
+      )
+    ).rows[0];
+    const agent = assigned ?? (room ? await agents.ensureDefaultAgent() : null);
+    const notes = [
+      ...(room ? [{ channelId: room.id }] : []),
+      ...(agent ? [{ agentId: agent.id }] : []),
+    ].map((scope) =>
+      createMemoryService({
+        pool,
+        ownerId,
+        store: memoryStore,
+        storageKey: memoryStorageKey(scope),
+      }),
+    );
+    return {
+      agent,
+      room: room && { ...room, taskId: channelTaskId },
+      notes,
+      isolated: agent?.memoryScope === 'isolated' || Boolean(room?.isolated),
+    };
+  }
+  async function manageIsolatedMemory(
+    threadId: string,
+    notes: Awaited<ReturnType<typeof turnMemory>>['notes'],
+    action: string,
+    args: Record<string, unknown>,
+  ) {
+    if (action === 'history_search') return createHistorySearch({ pool, ownerId, threadId })(args);
+    if (action === 'memory_find')
+      return (await Promise.all(notes.map((store) => store.find(args)))).flat();
+    if (action !== 'memory_read')
+      throw new Error(
+        'This agent uses only its own notes, and only the owner can change them, in its settings.',
+      );
+    const results = await Promise.allSettled(notes.map((store) => store.read(args)));
+    const found = results.flatMap((result) =>
+      result.status === 'fulfilled' ? [result.value] : [],
+    );
+    if (!found.length) throw (results[0] as PromiseRejectedResult).reason;
+    return found.length === 1 ? found[0] : found;
   }
   async function describeModelChoice(input: Record<string, unknown>) {
     const models = adapters.models;
@@ -2763,41 +2865,27 @@ async function initializeApplication(
       reactToMessage: reactions.react,
       proactivity: proactivity.context,
       runTurn: async (context) => {
-        const { agent: turnAgent, channelTaskId } = await resolveTurnAgent(
-          context.turnId,
-          context.threadId,
-        );
+        const { agent: turnAgent, room, notes, isolated } = await turnMemory(context);
         let enrichedContext = context;
         if (turnAgent) {
-          const room = channelTaskId
-            ? (
-                await pool.query<{ id: string; isolated: boolean }>(
-                  `SELECT c.id,c.isolated FROM channel_tasks t
-                   JOIN agent_channels c ON c.id=t.channel_id AND c.owner_id=t.owner_id
-                   WHERE t.owner_id=$1 AND t.id=$2`,
-                  [ownerId, channelTaskId],
-                )
-              ).rows[0]
-            : undefined;
-          const notes = (scope: { agentId: string } | { channelId: string }) =>
-            createMemoryService({
-              pool,
-              ownerId,
-              store: memoryStore,
-              storageKey: memoryStorageKey(scope),
-            })
-              .context()
-              .catch(() => '');
-          const botNotes = await notes({ agentId: turnAgent.id });
-          const roomNotes = room ? await notes({ channelId: room.id }) : '';
-          const shared =
-            turnAgent.memoryScope === 'isolated' || room?.isolated ? '' : context.memory;
-          const mergedMemory = [shared, roomNotes, botNotes].filter(Boolean).join('\n');
-          const mergedRules = [turnAgent.instructions, context.rules].filter(Boolean).join('\n\n');
+          const ownNotes = await Promise.all(notes.map((store) => store.context().catch(() => '')));
+          const mergedMemory = [isolated ? '' : context.memory, ...ownNotes]
+            .filter(Boolean)
+            .join('\n');
+          const mergedRules = [
+            turnAgent.instructions,
+            room &&
+              `You are working in the channel ${JSON.stringify(room.name)}${room.taskId ? ` on channel task ${room.taskId}` : ''}. Its members can take work from you with mates channel_assign and channel_transfer; channel_list has their ids.`,
+            room?.instructions,
+            context.rules,
+          ]
+            .filter(Boolean)
+            .join('\n\n');
           const skillsOff = new Set(turnAgent.skillsOff);
           enrichedContext = {
             ...context,
             memory: mergedMemory || undefined,
+            ...(isolated ? { relatedConversation: undefined } : {}),
             ...(mergedRules ? { rules: mergedRules } : {}),
             ...(turnAgent.defaultModel && !context.model ? { model: turnAgent.defaultModel } : {}),
             ...(turnAgent.backupModels.length ? { backupModels: turnAgent.backupModels } : {}),
@@ -2846,7 +2934,15 @@ async function initializeApplication(
       learnedSkills: learnedSkills.index,
       taskContext: tasks.context,
       settleTask: tasks.settle,
-      taskLedger: tasks.read,
+      taskLedger: async () => {
+        const elsewhere = await pool.query<{ id: string }>(
+          `SELECT t.id FROM tasks t JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id
+           JOIN threads th ON th.id=u.thread_id WHERE t.owner_id=$1 AND th.kind<>'primary'`,
+          [ownerId],
+        );
+        const ids = new Set(elsewhere.rows.map((row) => row.id));
+        return (await tasks.read()).filter((task) => !ids.has(task.id));
+      },
       task: async (turn, raw, sourceMessageId, priorMessageId, priorHandoff) => {
         const request = raw as { action?: unknown; model?: unknown } | undefined;
         if (request?.action === 'start' && request.model) {
@@ -3039,6 +3135,13 @@ async function initializeApplication(
       audioReplies: async () => (await speechPreferences.get()).speechReply,
       manage: async (turn, action, args, { admit, signal, ...provenance }) => {
         if (action === 'agent_list') return { agents: await agents.list() };
+        if (action.startsWith('memory_') || action === 'history_search') {
+          const { isolated, notes } = await turnMemory(turn);
+          if (isolated) {
+            await admit?.(false);
+            return manageIsolatedMemory(turn.threadId, notes, action, args);
+          }
+        }
         if (action === 'channel_list') return { channels: await agentChannels.list() };
         if (action === 'agent_send_message') {
           const input = z
@@ -3046,69 +3149,53 @@ async function initializeApplication(
               recipientAgentId: z.uuid(),
               task: z.string().trim().min(1).max(16_000),
               expectedResult: z.string().trim().min(1).max(4_000).optional(),
-              channelTaskId: z.uuid().optional(),
             })
             .strict()
             .parse(args);
-          const { rows } = await pool.query<{ agent_id: string | null }>(
-            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
-            [turn.turnId, ownerId],
-          );
-          const senderAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
+          const { agentId: senderAgentId } = await roomWork(turn);
           return withTurnLock(turn.turnId, async () =>
             mailbox.sendAgentMessage({
               senderAgentId,
               recipientAgentId: input.recipientAgentId,
               task: input.task,
               expectedResult: input.expectedResult,
-              channelTaskId: input.channelTaskId,
               turnId: turn.turnId,
             }),
           );
         }
         if (action === 'channel_assign') {
-          const { rows } = await pool.query<{ agent_id: string | null }>(
-            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
-            [turn.turnId, ownerId],
-          );
-          const ownerAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
-          return withTurnLock(turn.turnId, async () =>
-            channelTasks.assign({ ...args, ownerAgentId }),
+          const { agentId, taskId } = await roomWork(turn);
+          return withTurnLock(turn.turnId, (client) =>
+            channelTasks.assign({ parentTaskId: taskId, ...args, ownerAgentId: agentId }, client),
           );
         }
         if (action === 'channel_transfer') {
-          const { rows } = await pool.query<{ agent_id: string | null }>(
-            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
-            [turn.turnId, ownerId],
-          );
-          const fromAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
-          return withTurnLock(turn.turnId, async () =>
-            channelTasks.transfer({ ...args, fromAgentId }),
+          const { agentId, taskId } = await roomWork(turn);
+          return withTurnLock(turn.turnId, (client) =>
+            channelTasks.transfer({ taskId, ...args, fromAgentId: agentId }, client),
           );
         }
         if (action === 'channel_result') {
-          const { rows } = await pool.query<{ agent_id: string | null }>(
-            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
-            [turn.turnId, ownerId],
-          );
-          const agentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
-          return withTurnLock(turn.turnId, async () =>
-            channelTasks.publishResult({ ...args, agentId }),
+          const { agentId, taskId } = await roomWork(turn);
+          return withTurnLock(turn.turnId, (client) =>
+            channelTasks.publishResult({ taskId, ...args, agentId }, undefined, client),
           );
         }
         if (action === 'channel_reply') {
-          const { rows } = await pool.query<{ agent_id: string | null }>(
-            'SELECT agent_id FROM turns WHERE id=$1 AND owner_id=$2',
-            [turn.turnId, ownerId],
-          );
-          const senderAgentId = rows[0]?.agent_id ?? (await agents.ensureDefaultAgent()).id;
-          return withTurnLock(turn.turnId, async () =>
-            channelTasks.reply({ ...args, senderAgentId }),
+          const { agentId, taskId } = await roomWork(turn);
+          return withTurnLock(turn.turnId, (client) =>
+            channelTasks.reply({ taskId, ...args, senderAgentId: agentId }, client),
           );
         }
         if (action === 'channel_cancel') {
-          const { taskId } = z.object({ taskId: z.uuid() }).strict().parse(args);
-          return withTurnLock(turn.turnId, (client) => channelTasks.cancelTree(taskId, client));
+          const work = await roomWork(turn);
+          const { taskId } = z
+            .object({ taskId: z.uuid() })
+            .strict()
+            .parse({ taskId: work.taskId, ...args });
+          return withTurnLock(turn.turnId, (client) =>
+            channelTasks.cancelTree(taskId, client, work.agentId),
+          );
         }
         if (action === 'prepared_list')
           return untrustedBlock('prepared work', JSON.stringify(await proactivity.prepared(args)));
@@ -3731,6 +3818,9 @@ async function initializeApplication(
     planningTasks: onboardingSuggestions.planning,
     resolveTargetThread: async ({ threadId, agentId, channelId }) => {
       if (channelId) {
+        const channel = await agentChannels.get(channelId);
+        if (!channel || channel.archivedAt)
+          throw Object.assign(new Error('Channel not found.'), { statusCode: 404 });
         return { threadId: await agentChannels.ensureChannelThread(channelId), channelId };
       }
       if (agentId) {
@@ -3739,7 +3829,8 @@ async function initializeApplication(
       if (threadId) return { threadId };
       return { threadId: (await activeThread(pool)).id };
     },
-    postChannelMessage: (channelId, text) => channelTasks.postOwnerMessage(channelId, text),
+    postChannelMessage: (channelId, text, messageId) =>
+      channelTasks.postOwnerMessage(channelId, text, messageId),
     computer,
     configuration: () => {
       const alternative = alternativeModel(adapters.models);
@@ -3875,16 +3966,7 @@ async function initializeApplication(
   sandboxLifecycle.registerRoutes(app);
   channelBindings.registerRoutes(app);
   approvalBypasses.registerRoutes(app);
-  createAgentControl({
-    pool,
-    ownerId,
-    agents,
-    channelTasks,
-    refresh,
-    clearBrowsers: async (ids) => {
-      await Promise.allSettled(ids.map((id) => adapters.computer.clear(id)));
-    },
-  }).registerRoutes(app);
+  agentControl.registerRoutes(app);
   registerDemoModeRoutes(app, demoModeEnabled);
   app.post<{ Params: { id: string } }>('/api/agents/:id/drain', async (request) => {
     const claimed = await agentRunner.drainAgent(request.params.id);

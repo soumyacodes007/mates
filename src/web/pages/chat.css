@@ -51,7 +51,7 @@
 .message-link-tooltip {
   position: fixed;
   z-index: 400;
-  max-width: min(420px, calc(100vw - 16px));
+  max-width: min(420px, calc(var(--viewport-width) - 16px));
   text-decoration: none;
 }
 .message-link-tooltip::before {
@@ -76,7 +76,7 @@
 }
 .message-link-tooltip span {
   min-width: 0;
-  max-height: calc(100vh - 28px);
+  max-height: calc(var(--viewport-height) - 28px);
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
@@ -266,7 +266,7 @@
   stroke: var(--border);
 }
 .action-menu-surface.microphone-picker {
-  width: min(280px, calc(100vw - 24px));
+  width: min(280px, calc(var(--viewport-width) - 24px));
   max-height: min(320px, var(--radix-popover-content-available-height));
 }
 .microphone-picker-heading,
@@ -437,7 +437,7 @@
 }
 .microphone-setup {
   z-index: 55;
-  width: min(280px, calc(100vw - 24px));
+  width: min(280px, calc(var(--viewport-width) - 24px));
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--menu-radius);
@@ -1156,7 +1156,7 @@ button.message-work:is(:hover, :focus-visible) {
 }
 .selection-reply {
   gap: 6px;
-  max-width: calc(100vw - 16px);
+  max-width: calc(var(--viewport-width) - 16px);
   color: var(--foreground);
   background: var(--surface);
   border-radius: var(--radius-full);
@@ -1181,7 +1181,7 @@ button.message-work:is(:hover, :focus-visible) {
   top: calc(90px + var(--desktop-titlebar-height, 0px));
   display: flex;
   flex-direction: column;
-  width: min(640px, calc(100vw - 32px));
+  width: min(640px, calc(var(--viewport-width) - 32px));
   height: auto;
   max-height: min(520px, calc(var(--dialog-viewport-height) - 120px));
   padding: 0;
@@ -1684,7 +1684,7 @@ button.message-work:is(:hover, :focus-visible) {
   color: var(--foreground);
 }
 .task-stack-ask {
-  max-height: 40vh;
+  max-height: calc(var(--viewport-height) * 0.4);
   overflow: auto;
   padding: 10px 14px;
   border-radius: 12px;

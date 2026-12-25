@@ -174,7 +174,7 @@ shape Usage
   providers: Provider[]
   entries: Spend[]
 
-fn nextStep(s: string): string = s == "paired" ? "name" : s == "name" ? "roles" : s == "roles" ? "jobs" : s == "jobs" ? "brain" : s == "brain" ? "connect" : s == "connect" ? "privacy" : s == "privacy" ? "notify" : "ready"
+fn nextStep(s: string): string = s == "name" ? "roles" : s == "roles" ? "jobs" : s == "jobs" ? "brain" : s == "brain" ? "connect" : s == "connect" ? "privacy" : s == "privacy" ? "notify" : "ready"
 
 fn isTabRoot(name: string): bool = name == "chats" or name == "scheduled" or name == "vault" or name == "usage" or name == "more"
 fn bigTitle(name: string, id: string): bool = name == "activity" or (name == "setting" and (id == "apps" or id == "memory" or id == "models" or id == "privacy" or id == "language" or id == "voice" or id == "devices" or id == "files" or id == "shortcuts" or id == "keepout" or id == "channels" or id == "browser" or id == "catalog" or id == "agents")) or (name == "agent" and (id == "templates" or id == "skills" or id == "tables" or id == "memories" or id == "files"))
@@ -197,7 +197,6 @@ fn avatarOf(id: string): string = id == "inbox" ? "assets/agents/inbox.png" : id
 
 component MatesMobile
   state onboarding = "welcome" persist
-  state pairCode = ""
   state pairHow = false
   state sourceOpen = false
   state code = ""
@@ -242,19 +241,14 @@ component MatesMobile
     send left = liveSignOut()
     onboarding = "welcome"
     nav = select(nav, "chats")
-  action startPairing
-    onboarding = "pair"
+  action startSample
+    onboarding = "name"
   action backToWelcome
     onboarding = "welcome"
   action togglePairHow
     pairHow = not pairHow
   action toggleSource
     sourceOpen = not sourceOpen
-  action editPairCode(v: string)
-    pairCode = v.toUpperCase()
-  action pair
-    if pairCode.replaceAll("-", "").trim().length == 6
-      onboarding = "paired"
   action advance
     onboarding = nextStep(onboarding)
   action startWith(p: string)
@@ -314,7 +308,6 @@ component MatesMobile
     limit = v
   action unpairPhone
     onboarding = "welcome"
-    pairCode = ""
     nav = select(nav, "chats")
   action closeSheet
     nav = back(nav)
@@ -414,35 +407,13 @@ component MatesMobile
                             text "Enter the HTTPS address of the server you run Mates on, and its token. The phone talks only to that server. Mates in the desktop app can’t accept phones yet." font-size=15 line-height="20px" color="text.secondary"
                     column padding="18px 16px 34px" gap=10
                       PrimaryButton(label="Connect to your server", press=startConnect, disabled=false, testId="start-connect")
-                      button press=startPairing testId="start-pairing" appearance="none" height=44 display="flex" align-items="center" justify-content="center" background-color="transparent" color="AccentColor" font-size=16 font-weight=500
+                      button press=startSample testId="start-sample" appearance="none" height=44 display="flex" align-items="center" justify-content="center" background-color="transparent" color="AccentColor" font-size=16 font-weight=500
                         text "Look around with sample data"
                       row gap=5 align-items="center" justify-content="center" color="text.tertiary"
                         image "symbol:ic.wl-lock" width=13 height=13 aria-hidden=true
                         text "Your chats and Vault stay on your server." font-size=13 line-height="18px"
                   else if onboarding == "server"
                     LiveConnect(connected=liveReady, cancel=backToWelcome)
-                  else if onboarding == "pair"
-                    scroll flex=1 min-height=0
-                      column padding="4px 0 24px"
-                        row height=44 padding="0 16px" align-items="center" position="relative"
-                          button press=backToWelcome aria-label="Back" testId="pair-back" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.glass" backgroundMaterial="glass" color="text.primary"
-                            image "symbol:ic.bar-back" width=22 height=22
-                          text "Pair with computer" position="absolute" left=80 right=80 text-align="center" font-size=17 font-weight=600 letter-spacing="-0.3px"
-                        column padding="16px 24px 0" gap=8 align-items="center"
-                          text "Enter the code" role="heading" aria-level=1 font-size=28 line-height="34px" font-weight=700 letter-spacing="-0.6px" text-align="center"
-                          text "Type the 6-character code shown under Settings › Mobile › Pair a phone on your computer." font-size=15 line-height="21px" color="text.secondary" text-align="center"
-                        row gap=8 align-items="center" justify-content="center" margin-top=28 position="relative"
-                          for i in [0, 1, 2] key=i
-                            row width=46 height=58 border-radius=14 align-items="center" justify-content="center" background-color="surface.cell" border-style="solid" border-width=(i == pairCode.replaceAll("-", "").length ? 1.5 : 1) border-color=(i == pairCode.replaceAll("-", "").length ? "AccentColor" : "line.cell")
-                              text pairCode.replaceAll("-", "").slice(i, i + 1) font-size=26 font-weight=600 aria-hidden=true
-                          row width=12 height=3 border-radius=2 background-color="text.tertiary"
-                          for i in [3, 4, 5] key=i
-                            row width=46 height=58 border-radius=14 align-items="center" justify-content="center" background-color="surface.cell" border-style="solid" border-width=(i == pairCode.replaceAll("-", "").length ? 1.5 : 1) border-color=(i == pairCode.replaceAll("-", "").length ? "AccentColor" : "line.cell")
-                              text pairCode.replaceAll("-", "").slice(i, i + 1) font-size=26 font-weight=600 aria-hidden=true
-                          input value=pairCode input=editPairCode submit=pair aria-label="Pairing code" autocapitalize="characters" autocorrect="off" spellcheck=false maxlength=7 testId="pair-code" position="absolute" inset=0 opacity=0
-                        text `${6 - pairCode.replaceAll("-", "").length} left · The code changes every few minutes.` text-align="center" font-size=13 line-height="18px" color="text.tertiary" margin-top=14
-                        column padding="22px 16px 0"
-                          PrimaryButton(label="Pair", press=pair, disabled=(pairCode.replaceAll("-", "").trim().length != 6), testId="pair")
                   else if onboarding != "notify"
                     OnboardingStep(step=onboarding, next=advance, start=startWith)
                   else
@@ -1019,6 +990,8 @@ component MatesMobile
                         SettingScreen(id=e.params.id, scrollId=`content-${e.id}`, theme=theme, voice=voice, language=language, approvals=notifyApprovals, routines=notifyRoutines, replies=notifyReplies, chooseTheme=setTheme, chooseVoice=setVoice, chooseLanguage=setLanguage, setApprovals=setNotifyApprovals, setRoutines=setNotifyRoutines, setReplies=setNotifyReplies, testNotify=testNotify)
                     else
                       EmptyState(symbol="symbol:info", title="Not here yet", message="This screen is still being built.")
+      if onboarding != "welcome" and onboarding != "server" and onboarding != "live" and not isSheet(top(nav).name)
+        text "Sample data. Nothing here is real or sent." testId="sample-note" padding="6px 16px 10px" text-align="center" font-size=13 line-height="18px" color="text.secondary"
       row role="tablist" appearance="none" testId="tabs" display=((onboarding == "done" or onboarding == "live") and isTabRoot(top(nav).name) ? "flex" : "none")
         margin="0 16px 24px" height=64 padding=4 gap=0 box-sizing="border-box" border-radius=32
         background-color="surface.bar" backgroundMaterial="glass" box-shadow="0 14px 40px rgba(0, 0, 0, 0.5)"

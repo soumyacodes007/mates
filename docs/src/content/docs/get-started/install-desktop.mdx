@@ -39,32 +39,13 @@ You need macOS 14 or later, on Apple silicon or Intel. For a local assistant, th
 
 2. Open the DMG, drag **Mates** to **Applications** and open it from there.
 
-3. The first time, macOS asks whether to open an app downloaded from the internet. Select **Open**.
+3. Mates isn't notarized by Apple, so macOS blocks the first open. Open **System Settings → Privacy & Security**, find the message about Mates and select **Open Anyway**.
 
-4. At Welcome, choose **Connect to a server** to use an existing assistant, or **Get started** to start a local one. Local setup offers an optional email connection, a few optional questions about you, a model if none works yet, a choice about conversation traces, which also says basic usage data is shared by default for new owners and can be turned off in **Settings → Privacy & data**, and an optional email address for updates about Mates, with its own consent checkbox. A GitHub Discussions link is also in **Settings → General**. Other apps can be connected later from the first chat or **Apps**. Mates tries to turn on **Open at login** when local setup finishes. If the operating system blocks this setting, setup still finishes. After the first chat introduction, choose **Enable notifications** if you want Mates to alert you while you’re away. macOS may ask for permission. If macOS asks for your keychain password, approve it so Mates can protect your saved keys.
+4. At Welcome, choose **Connect to a server** to use an existing assistant, or **Get started** to start a local one. Local setup offers an optional email connection, a few optional questions about you, a model if none works yet, a choice about conversation traces, and an optional email address for updates about Mates, with its own consent checkbox. A GitHub Discussions link is also in **Settings → General**. Other apps can be connected later from the first chat or **Apps**. Mates tries to turn on **Open at login** when local setup finishes. If the operating system blocks this setting, setup still finishes. After the first chat introduction, choose **Enable notifications** if you want Mates to alert you while you’re away. macOS may ask for permission. If macOS asks for your keychain password, approve it so Mates can protect your saved keys.
 
 5. For local setup, Mates downloads its runtime to this computer and shows progress. Keep your internet connection on. When setup is ready, Mates opens your chat with your saved connections. See [Your first conversation](/get-started/first-conversation/).
 
 </Steps>
-
-<details>
-<summary>Install from Terminal instead</summary>
-
-You can install the latest release on Apple silicon or Intel with one command. Quit Mates first, then paste this into Terminal:
-
-```sh title="Terminal"
-(
-  installer="$(mktemp)" || exit
-  trap 'rm -f "$installer"' EXIT
-  curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/soumyacodes007/mates/main/deployment/n8n/install.sh -o "$installer" && /bin/sh "$installer"
-)
-```
-
-Run it as your normal user, without `sudo`. It finds the latest published GitHub release, verifies the downloaded app, installs it to `/Applications/Nod.app`, and opens Mates. An existing installation keeps its current path. Your existing data stays in place. You don't need a GitHub account.
-
-Before it replaces Mates, the installer stops any old ShipIt update job and removes its cache. If it cannot stop the job, it keeps your app. If the new app cannot open, it keeps the previous copy and shows its location.
-
-</details>
 
 </TabItem>
 <TabItem label="Windows" icon="seti:windows">
@@ -79,9 +60,9 @@ The desktop app does not support Windows on Arm. You can open a [self-hosted Mat
 
 1. Download the latest [Windows x64 installer](https://github.com/soumyacodes007/mates/releases/latest/download/nod-Setup-x64.exe) from GitHub.
 
-2. Run `nod-Setup-x64.exe`. Windows shows n8n GmbH as the publisher, though SmartScreen can still warn about a new release. Choose the app's install folder, then select **Install**. Use an empty folder or the current Mates folder. The installer installs Mates for your Windows account, adds it to the Start menu, and opens it. An existing installation starts with its current folder selected. Automatic updates keep that folder.
+2. Run `nod-Setup-x64.exe`. Mates isn't signed, so Windows shows an unknown publisher and SmartScreen can warn. Continue only if you downloaded it from this repository. Choose the app's install folder, then select **Install**. Use an empty folder or the current Mates folder. The installer installs Mates for your Windows account, adds it to the Start menu, and opens it. An existing installation starts with its current folder selected. Automatic updates keep that folder.
 
-3. At Welcome, choose **Connect to a server** to use an existing assistant, or **Get started** to start a local one. Local setup offers an optional email connection, a few optional questions about you, a model if none works yet, a choice about conversation traces, which also says basic usage data is shared by default for new owners and can be turned off in **Settings → Privacy & data**, and an optional email address for updates about Mates, with its own consent checkbox. A GitHub Discussions link is also in **Settings → General**. Other apps can be connected later from the first chat or **Apps**. Mates tries to turn on **Open at login** when local setup finishes. If the operating system blocks this setting, setup still finishes. After the first chat introduction, choose **Enable notifications** if you want Mates to alert you while you’re away. Windows notification settings control delivery. You can change these preferences later in Settings.
+3. At Welcome, choose **Connect to a server** to use an existing assistant, or **Get started** to start a local one. Local setup offers an optional email connection, a few optional questions about you, a model if none works yet, a choice about conversation traces, and an optional email address for updates about Mates, with its own consent checkbox. A GitHub Discussions link is also in **Settings → General**. Other apps can be connected later from the first chat or **Apps**. Mates tries to turn on **Open at login** when local setup finishes. If the operating system blocks this setting, setup still finishes. After the first chat introduction, choose **Enable notifications** if you want Mates to alert you while you’re away. Windows notification settings control delivery. You can change these preferences later in Settings.
 
 4. If Mates needs WSL, follow its setup instructions and approve the administrator request. If Windows needs a restart, open Mates again afterwards; your saved connections and settings are kept.
 
@@ -90,19 +71,6 @@ The desktop app does not support Windows on Arm. You can open a [self-hosted Mat
 </Steps>
 
 The install folder holds the app files. Your profile stays in Windows app data. If your first local setup needs more room for the private computer, select **Choose folder** on the disk-space screen. See [Troubleshooting](/deploy/troubleshooting/#windows-setup-says-mates-needs-more-free-disk-space).
-
-<details>
-<summary>Install from PowerShell instead</summary>
-
-Quit Mates, then run this command in Windows PowerShell 5.1 or PowerShell 7:
-
-```powershell title="PowerShell"
-irm https://raw.githubusercontent.com/soumyacodes007/mates/main/deployment/n8n/install.ps1 | iex
-```
-
-Use a normal PowerShell window, not **Run as administrator**. It finds the latest published GitHub release, verifies the installer and runtime file, installs Mates, and opens it. An existing installation keeps its current path. Your existing data stays in place. You don't need a GitHub account.
-
-</details>
 
 </TabItem>
 </Tabs>
@@ -199,7 +167,7 @@ Updating a connected desktop client does not update its server. Follow [Server o
 
 For a local assistant, Mates' database, workspace and browser stay on your computer. When connected to a server, the server stores them along with model credentials and the Composio identity. Every client using the same server reaches the same assistant and connected accounts. Your device keeps its server address, encrypted access token, preferences and client data, such as unsent drafts and downloaded files.
 
-Requests go to the model provider and apps you choose. Managed app requests and results pass through the configured connection service and Composio; n8n hosts the default service. Usage analytics are on by default for a new owner. Turning off **Share usage data** in **Settings → Privacy & data** stops new sends, though a submission already in flight may still complete. If you enter an email address and agree to updates about Mates, Mates links it to this installation's usage in PostHog and sends an unverified signup request to n8n's Customer.io Labs workspace only if **Share usage data** is on when you submit. Fixed About you choices accompany it only if you shared them successfully. Mates records the request on a new or existing profile and sends no email. Conversation traces leave only if you turn on **Share conversation traces** in **Settings → Privacy & data**. See [Your data and privacy](/trust/privacy/).
+Requests go to the model provider and apps you choose. Managed app requests and results pass through the configured connection service and Composio; n8n hosts the default service. Usage data is sent only when the deployment sets `NOD_ANALYTICS_ENABLED=true`. Turning off **Share usage data** in **Settings → Privacy & data** stops new sends, though a submission already in flight may still complete. If you enter an email address and agree to updates about Mates, Mates links it to this installation's usage in PostHog and sends an unverified signup request to n8n's Customer.io Labs workspace only if **Share usage data** is on when you submit. Fixed About you choices accompany it only if you shared them successfully. Mates records the request on a new or existing profile and sends no email. Conversation traces leave only if you turn on **Share conversation traces** in **Settings → Privacy & data**. See [Your data and privacy](/trust/privacy/).
 
 Mates starts with a fresh profile and doesn't import data from a source install.
 

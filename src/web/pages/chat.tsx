@@ -2269,7 +2269,7 @@ export function Chat({
         files={files}
         aside={tracing && <TraceDrawer changed={state.turns} onClose={() => toggleTrace(false)} />}
       >
-        {toolbarActions || desktopSettingsAvailable() ? (
+        {toolbarActions || (desktopSettingsAvailable() && visible) ? (
           <>
             <h1 className="sr-only">Chat</h1>
             {toolbarActions && createPortal(chatActions, toolbarActions)}

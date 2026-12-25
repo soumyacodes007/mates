@@ -94,7 +94,10 @@ export function ApprovalSettings() {
     return `Everything that can skip, ${until}`;
   };
   const month = trust
-    ? new Date(trust.month.start).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' })
+    ? new Date(trust.month.start).toLocaleDateString(dateFormat.locale, {
+        month: 'long',
+        timeZone: dateFormat.timeZone,
+      })
     : '';
   return (
     <>

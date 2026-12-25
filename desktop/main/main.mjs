@@ -1339,6 +1339,7 @@ function showEngine({ focus = true } = {}) {
     deliverAppLink(window);
   });
   engineWindow.on('close', () => {
+    if (!quitting && preferences.restoreWorkspace) void rememberState(window, null);
     if (!quitting && !preferences.keepRunning) setTimeout(() => app.quit(), 0);
   });
   engineWindow.on('closed', () => {
@@ -2962,7 +2963,7 @@ async function removeAllData() {
     type: 'warning',
     message: 'Remove all data and start over?',
     detail:
-      'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nNod stays installed and restarts automatically. You will need to complete setup again.',
+      'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nMates stays installed and restarts automatically. You will need to complete setup again.',
     buttons: ['Remove all data', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
@@ -2974,9 +2975,11 @@ async function removeAllData() {
       pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
     );
     setOpenAtLogin(false);
-    const browser = session.fromPartition('persist:nod-app');
-    await browser.clearStorageData();
-    await browser.clearCache();
+    for (const partition of ['persist:nod-app', 'persist:mates-links']) {
+      const browser = session.fromPartition(partition);
+      await browser.clearStorageData();
+      await browser.clearCache();
+    }
     await removeProfile({ dataRoot: profileRoot, resourcesPath: engineRoot });
     app.relaunch();
     app.exit();

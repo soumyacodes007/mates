@@ -60,8 +60,8 @@ sequenceDiagram
   Server->>Server: Check card version, claim one use
   Server->>Shop: Enter card and submit privately
   Shop-->>Mates: Page after submit, card values masked
-  Nod->>Mates: Check the shop's result
-  Nod-->>You: Order confirmed, or what went wrong
+  Mates->>Shop: Check the shop's result
+  Mates-->>You: Order confirmed, or what went wrong
 ```
 
 **Card submitted is not paid.** Vault records that the card was submitted, with the amount. Mates then reads the shop's page and tells you the result, because only the shop and your bank decide whether the payment went through. If the operation was interrupted, Vault shows **Result unknown**: check the order before you try again. See [One use, one result](/trust/outcomes/).

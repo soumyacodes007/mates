@@ -2,7 +2,7 @@
   position: fixed;
   z-index: 100;
   display: flex;
-  max-width: calc(100vw - 16px);
+  max-width: calc(var(--viewport-width) - 16px);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--menu-radius);

@@ -101,6 +101,8 @@ Input.displayName = 'Input';
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogTitle = DialogPrimitive.Title;
+export const DialogOverlay = DialogPrimitive.Overlay;
+export const DialogBody = DialogPrimitive.Content;
 export const DialogDescription = DialogPrimitive.Description;
 export const DialogClose = DialogPrimitive.Close;
 

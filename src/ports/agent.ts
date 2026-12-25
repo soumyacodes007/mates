@@ -124,6 +124,7 @@ export interface RuntimeContext {
   prompt: string;
   audioCaption?: string;
   background?: boolean;
+  channelTaskId?: string;
   scheduleCache?: 'short' | 'long';
   model?: ModelSelection;
   backupModels?: ModelSelection[];

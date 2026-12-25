@@ -312,7 +312,7 @@
 }
 
 .vault-confirm.dialog-content {
-  width: min(360px, calc(100vw - 32px));
+  width: min(360px, calc(var(--viewport-width) - 32px));
   padding: 24px;
 }
 .vault-confirm > h2 {
@@ -338,7 +338,7 @@
   display: grid;
   grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
   gap: 32px;
-  min-height: calc(100dvh - 290px);
+  min-height: calc(var(--viewport-height) - 290px);
 }
 .vault-page.is-split .vault-detail-column {
   padding: 0 0 32px 32px;
@@ -532,7 +532,7 @@ button.vault-use:focus-visible {
   padding: 0 12px;
 }
 .vault-dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, calc(var(--viewport-width) - 32px));
 }
 .vault-dialog form {
   display: grid;

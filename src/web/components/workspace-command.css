@@ -43,7 +43,7 @@
   color: var(--muted-foreground);
 }
 .workspace-command-dialog {
-  width: min(760px, calc(100vw - 32px));
+  width: min(760px, calc(var(--viewport-width) - 32px));
 }
 .workspace-command-dialog .workspace-command-result {
   display: flex;
@@ -75,7 +75,7 @@
   overflow-wrap: anywhere;
 }
 .workspace-command-output {
-  max-height: 44dvh;
+  max-height: calc(var(--viewport-height) * 0.44);
   overflow: auto;
   color: var(--text-secondary);
 }

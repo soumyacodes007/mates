@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { classifyActionTier, startsWithWrite } from './approval-policy.ts';
+import { startsWithWrite } from './approval-policy.ts';
 
 export interface TaintFlags {
   sawUntrusted: boolean;
@@ -47,9 +47,9 @@ export function contentTaint(tool: string, params: unknown): TaintFlags {
     case 'apps':
       if (action === 'SEARCH_TOOLS') return none;
       if (action === 'CONNECTED_MCP_CALL' || action === 'CONNECTED_CLI') return both;
-      return action === 'CONNECTED_HTTP' || classifyActionTier(action).tier === 'read'
-        ? both
-        : none;
+      return startsWithWrite(action) ? none : both;
+    case 'nod':
+      return action === 'prepared_list' ? both : none;
     default:
       return none;
   }
@@ -66,7 +66,8 @@ export function createTaintTracker(options: { pool: Pool; ownerId: string }) {
        ), seen AS (${turns})
        SELECT bool_or(s.source='event' OR s.channel_task_id IS NOT NULL
            OR COALESCE((s.taint_flags->>'sawUntrusted')::boolean,false)) AS untrusted,
-         bool_or(s.source='event' OR COALESCE((s.taint_flags->>'sawPrivate')::boolean,false)
+         bool_or(s.source='event' OR s.channel_task_id IS NOT NULL
+           OR COALESCE((s.taint_flags->>'sawPrivate')::boolean,false)
            OR EXISTS (SELECT 1 FROM messages m WHERE m.owner_id=$1 AND m.id=s.message_id
              AND jsonb_array_length(m.attachments)>0)) AS private
        FROM seen s`,

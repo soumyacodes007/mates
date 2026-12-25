@@ -1192,8 +1192,11 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       }
       const saved = (
         await client.query<ScheduleRow>(
-          `INSERT INTO schedules(id,owner_id,title,prompt,kind,cron,run_at,time_zone,authority,baseline_observation,watch,model)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${columns}`,
+          `INSERT INTO schedules(id,owner_id,title,prompt,kind,cron,run_at,time_zone,authority,baseline_observation,watch,model,target_id)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,(
+             SELECT a.id FROM turns u JOIN threads th ON th.id=u.thread_id AND th.owner_id=u.owner_id
+             JOIN agents a ON a.id=COALESCE(u.agent_id,th.agent_id) AND a.owner_id=u.owner_id
+             WHERE u.id=$13 AND u.owner_id=$2 AND NOT a.is_default)) RETURNING ${columns}`,
           [
             randomUUID(),
             ownerId,
@@ -1209,6 +1212,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
               : null,
             input.watch ? JSON.stringify(input.watch) : null,
             input.model ? JSON.stringify(input.model) : null,
+            provenance?.turnId ?? null,
           ],
         )
       ).rows[0]!;
@@ -1366,6 +1370,17 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     return value(await read(id, shared));
   }
 
+  async function pauseForAgent(agentId: string) {
+    const { rows } = await pool.query<{ id: string }>(
+      'SELECT id FROM schedules WHERE owner_id=$1 AND target_id=$2',
+      [ownerId, z.uuid().parse(agentId)],
+    );
+    for (const { id } of rows) {
+      await update(id, { enabled: false });
+      await setAgent(id, null);
+    }
+  }
+
   function modelChanged(client: object, actor: 'owner' | 'agent', choice: ModelSelection | null) {
     afterCommit(client, () => {
       refresh();
@@ -1492,6 +1507,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     create,
     update,
     setModel,
+    pauseForAgent,
     remove,
     history,
     registerRoutes,

@@ -62,12 +62,15 @@ export function createHistorySearch({
   ownerId,
   standing = false,
   agentId,
+  threadId,
 }: {
   pool: Pick<Pool, 'query'>;
   ownerId: string;
   standing?: boolean;
   agentId?: string;
+  threadId?: string;
 }) {
+  const onlyThread = threadId && z.uuid().parse(threadId);
   const kept = (alias: string) =>
     standing ? ` AND NOT (${alias}.role='user' AND ${withdrawnSql(alias)})` : '';
   return async function search(raw: unknown) {
@@ -83,7 +86,10 @@ export function createHistorySearch({
     } = inputSchema.parse(raw);
     const effectiveScope: 'primary' | 'self' | 'workspace' =
       requestedScope === 'workspace' ? 'workspace' : agentId ? 'self' : 'primary';
-    const threadFilter = (alias: string) => scopedThreadSql(alias, effectiveScope, agentId);
+    const threadFilter = (alias: string) =>
+      onlyThread
+        ? `${alias}.thread_id='${onlyThread}'::uuid`
+        : scopedThreadSql(alias, effectiveScope, agentId);
     if (around) {
       const { rows } = await pool.query<HistoryMessage>(
         `WITH target AS (

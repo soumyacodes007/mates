@@ -125,6 +125,10 @@ const confirmationNotice = 'The confirmation question is in chat. Wait for the r
 const reportingTools = new Set(['ask_user', 'send_message', 'share_file']);
 const reportingTaskActions = new Set(['finish', 'list', 'stop', 'update']);
 const limitActions = new Set(['usage_get', 'limits_update']);
+const channelResultFor = (params: unknown, taskId: string) => {
+  const call = params as { action?: unknown; args?: { taskId?: unknown } } | null;
+  return call?.action === 'channel_result' && (call.args?.taskId ?? taskId) === taskId;
+};
 const dollars = (value: number) => `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
 const delimitedTools = new Set([
   'read_source',
@@ -343,7 +347,9 @@ export function createAgentRuntime(dependencies: {
 
     let taskResult = '';
     let screened = false;
-    const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
+    const speaks =
+      !context.proactivity &&
+      (!context.background || Boolean(context.taskContext) || Boolean(context.channelTaskId));
     const deliverReply = async (
       text: string,
       id?: string,
@@ -601,6 +607,13 @@ export function createAgentRuntime(dependencies: {
             const delivery = output as ReplyDelivery;
             if (delivery.delivered && revision === requestRevision) finalDelivered = true;
           }
+          if (
+            context.channelTaskId &&
+            name === 'mates' &&
+            channelResultFor(params, context.channelTaskId) &&
+            revision === requestRevision
+          )
+            finalDelivered = true;
           if (
             name === 'send_message' ||
             name === 'create_audio' ||
@@ -901,7 +914,14 @@ export function createAgentRuntime(dependencies: {
           });
       const system =
         context.proactivity?.instructions ??
-        systemPrompt(workspace, dependencies.skills, context.taskContext, context.background);
+        systemPrompt(
+          workspace,
+          dependencies.skills,
+          context.taskContext,
+          context.background,
+          false,
+          Boolean(context.channelTaskId),
+        );
       const compactInstructions = {
         systemPrompt:
           context.proactivity?.instructions ??
@@ -911,6 +931,7 @@ export function createAgentRuntime(dependencies: {
             context.taskContext,
             context.background,
             true,
+            Boolean(context.channelTaskId),
           ),
         ownerContext: compactOwnerContext(context),
       };

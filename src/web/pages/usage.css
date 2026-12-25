@@ -23,7 +23,7 @@
 .usage-month {
   display: grid;
   gap: 12px;
-  width: min(388px, calc(100vw - 64px));
+  width: min(388px, calc(var(--viewport-width) - 64px));
 }
 .usage-month > span {
   font-size: var(--text-control);

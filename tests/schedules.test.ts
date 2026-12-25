@@ -28,7 +28,7 @@ import {
 
 test(
   'one-off and recurring schedules dispatch atomically with exact timing and retained owned history',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 90_000 },
   async (t) => {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
     const schema = `test_schedules_${suffix}`;
@@ -680,6 +680,19 @@ test(
         assert.equal(routine.agentId, own);
         assert.equal((await saved(routine.id)).agentId, own);
         await request('DELETE', `/api/schedules/${routine.id}`);
+        const turnId = await thread.enqueueTurn('Synthetic agent work', {
+          source: 'event',
+          agentId: own,
+        });
+        const asked = await createRouted({ turnId, sourceMessageId: null });
+        assert.equal((await saved(asked.id)).agentId, own);
+        await personal.pauseAgentSchedules(own);
+        const paused = await saved(asked.id);
+        assert.deepEqual([paused.enabled, paused.agentId ?? null], [false, null]);
+        await request('DELETE', `/api/schedules/${asked.id}`);
+        await db.pool.query("UPDATE turns SET status='cancelled',finished_at=now() WHERE id=$1", [
+          turnId,
+        ]);
         await db.pool.query('DELETE FROM agents WHERE id=ANY($1)', [[own, foreign]]);
       });
 
@@ -3278,7 +3291,8 @@ test(
       CREATE TABLE approvals(owner_id text,source_message_id uuid,action text);
       CREATE TABLE preferences(owner_id text,time_zone text);
       CREATE TABLE schedules(owner_id text,title text);
-      CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,agent_channel_id uuid);
+      CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,agent_id uuid,agent_channel_id uuid);
+      CREATE TABLE agents(id uuid PRIMARY KEY,owner_id text,memory_scope text NOT NULL DEFAULT 'shared_and_self');
       CREATE TABLE agent_channels(id uuid PRIMARY KEY,owner_id text,isolated boolean NOT NULL DEFAULT false);`);
     const thread = randomUUID();
     const say = async (

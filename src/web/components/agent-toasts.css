@@ -10,7 +10,7 @@
 .agent-toast {
   display: flex;
   width: 360px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(var(--viewport-width) - 32px);
   box-sizing: border-box;
   align-items: flex-start;
   gap: 10px;

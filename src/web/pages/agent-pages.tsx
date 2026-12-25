@@ -1,7 +1,15 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Button, Notice } from '../components/ui';
 import { LineIcon } from '../components/line-icons';
-import { api, errorMessage } from '../lib/api';
+import { api, ApiError, errorMessage } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
 import { useModels } from '../hooks/use-models';
 import { ModelPicker } from '../components/models';
@@ -17,9 +25,11 @@ import {
   sendQueuedNow,
   agentPath,
   answerIn,
+  focusAgentMessage,
   sendCode,
   sendToAgent,
   stopAgent,
+  useAgentFocus,
   useAgentHandoffs,
   useScopedMessages,
   type ChatTarget,
@@ -35,6 +45,11 @@ import { codeForAgents } from '../../shared/verification-code';
 import { agentBubble, useAppearance } from '../lib/appearance';
 import { markAgentSeen } from '../lib/agent-seen';
 import { MessageBubble, MessageText } from '../components/message';
+import { conversationFiles } from '../components/attachment-card';
+import { ArtifactWorkspace } from '../components/artifact-drawer';
+import { useFollowScroll } from '../hooks/use-follow-scroll';
+import { ChatIdentityContext } from '../lib/chat-identity';
+import { enterAddsLine } from '../lib/composer-editor';
 import { messagesAreGrouped } from '../lib/chat-messages';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import './agent-pages.css';
@@ -214,24 +229,88 @@ export function CreateAgentPage({
 
 type PendingFile = { key: string; name: string; artifact?: Artifact; error?: string };
 
+type Box = {
+  text: string;
+  files: PendingFile[];
+  error: string;
+  sending: boolean;
+  attempt?: { key: string; id: string; text: string; files: string[] };
+};
+
+const emptyBox: Box = { text: '', files: [], error: '', sending: false };
+const boxes = new Map<string, Box>();
+const boxListeners = new Set<() => void>();
+const boxOf = (key: string) => boxes.get(key) ?? emptyBox;
+const subscribeBoxes = (listener: () => void) => {
+  boxListeners.add(listener);
+  return () => boxListeners.delete(listener);
+};
+function changeBox(key: string, change: (box: Box) => Partial<Box>) {
+  const current = boxOf(key);
+  boxes.set(key, { ...current, ...change(current) });
+  for (const listener of boxListeners) listener();
+}
+const readyFiles = (files: PendingFile[]) =>
+  files.flatMap((file) => (file.artifact ? [file.artifact] : []));
+const withoutAttempt = ({ text, files, attempt }: Box) => ({
+  text:
+    !attempt || text.trim() === attempt.text
+      ? ''
+      : attempt.text && text.startsWith(`${attempt.text}\n`)
+        ? text.slice(attempt.text.length + 1)
+        : text,
+  files: files.filter((file) => !attempt?.files.includes(file.key)),
+});
+const contentKey = (text: string, files: PendingFile[]) =>
+  JSON.stringify([text.trim(), readyFiles(files).map((artifact) => artifact.id)]);
+
 export function MessageBox({
   name,
+  draftKey,
   above,
   attach = false,
+  arrived,
   onSend,
 }: {
   name: string;
+  draftKey: string;
   above?: ReactNode;
   attach?: boolean;
-  onSend(text: string, attachments: Artifact[]): Promise<void>;
+  arrived(messageId: string): boolean;
+  onSend(text: string, attachments: Artifact[], messageId: string): Promise<void>;
 }) {
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  const [files, setFiles] = useState<PendingFile[]>([]);
+  const { text, files, error, sending, attempt } = useSyncExternalStore(subscribeBoxes, () =>
+    boxOf(draftKey),
+  );
+  const setText = (next: (current: string) => string) =>
+    changeBox(draftKey, (box) => ({ text: next(box.text) }));
+  const setFiles = (next: (current: PendingFile[]) => PendingFile[]) =>
+    changeBox(draftKey, (box) => ({ files: next(box.files) }));
+  const delivered = Boolean(attempt && !sending && arrived(attempt.id));
+  useEffect(() => {
+    if (!delivered) return;
+    changeBox(draftKey, (box) => ({
+      attempt: undefined,
+      error: '',
+      ...withoutAttempt(box),
+    }));
+  }, [draftKey, delivered]);
+  useEffect(() => {
+    if (!attach) return;
+    const receive = (event: Event) => {
+      const artifact = (event as CustomEvent<Artifact>).detail;
+      setFiles((current) =>
+        current.some((file) => file.artifact?.id === artifact.id)
+          ? current
+          : [...current, { key: crypto.randomUUID(), name: artifact.name, artifact }],
+      );
+    };
+    window.addEventListener('nod:attach-artifact', receive);
+    return () => window.removeEventListener('nod:attach-artifact', receive);
+  }, [attach]);
   const picker = useRef<HTMLInputElement>(null);
   const uploading = files.some((file) => !file.artifact && !file.error);
-  const ready = files.flatMap((file) => (file.artifact ? [file.artifact] : []));
+  const ready = readyFiles(files);
   const canSend = Boolean(text.trim() || ready.length) && !uploading && !sending;
   const upload = async (chosen: File[]) => {
     const added = chosen.map((file) => ({ key: crypto.randomUUID(), name: file.name, file }));
@@ -259,16 +338,27 @@ export function MessageBox({
   const send = async () => {
     const value = text.trim();
     if (!canSend) return;
-    setSending(true);
-    setError('');
+    const sent = files;
+    const key = contentKey(text, files);
+    const current = {
+      key,
+      id: attempt?.key === key ? attempt.id : crypto.randomUUID(),
+      text: value,
+      files: files.map((file) => file.key),
+    };
+    changeBox(draftKey, () => ({ ...emptyBox, sending: true, attempt: current }));
     try {
-      await onSend(value, ready);
-      setText('');
-      setFiles([]);
+      await onSend(value, ready, current.id);
+      changeBox(draftKey, () => ({ sending: false, attempt: undefined }));
     } catch (cause) {
-      setError(`The message couldn’t be sent: ${errorMessage(cause)}`);
-    } finally {
-      setSending(false);
+      const refused = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
+      changeBox(draftKey, (box) => ({
+        text: [value, box.text].filter(Boolean).join('\n'),
+        files: [...sent, ...box.files],
+        error: `The message couldn’t be sent: ${errorMessage(cause)}`,
+        sending: false,
+        attempt: refused ? undefined : current,
+      }));
     }
   };
   return (
@@ -331,12 +421,28 @@ export function MessageBox({
             />
           </>
         )}
-        <input
+        <textarea
+          rows={1}
           aria-label={`Message ${name}`}
           placeholder={`Message ${name}`}
           value={text}
           maxLength={32000}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            const { value } = event.target;
+            setText(() => value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229)
+              return;
+            if (event.altKey) {
+              event.preventDefault();
+              document.execCommand('insertText', false, '\n');
+              return;
+            }
+            if (!(event.metaKey || event.ctrlKey) && (event.shiftKey || enterAddsLine())) return;
+            event.preventDefault();
+            void send();
+          }}
         />
         <span className="preview-composer-end">
           <button
@@ -440,16 +546,26 @@ function QueueRow({
           }}
         >
           <span className="preview-queue-chip">Editing</span>
-          <input
+          <textarea
             aria-label="Queued message"
             value={draft}
             maxLength={32000}
+            rows={Math.min(6, draft.split('\n').length)}
             autoFocus
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              setDraft(item.text);
-              setEditing(false);
+              if (event.key === 'Escape') {
+                setDraft(item.text);
+                setEditing(false);
+              } else if (
+                event.key === 'Enter' &&
+                !event.shiftKey &&
+                !event.altKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
             }}
           />
         </form>
@@ -535,14 +651,14 @@ export function ScopedMessage({
       grouped={grouped}
       codeRequest={codeRequest}
       onAnswer={async (value, answer) => {
-        await answerIn(target, message.id, value, { questionAnswer: answer });
+        await answerIn(target, message.id, value, crypto.randomUUID(), { questionAnswer: answer });
         await refresh();
         return true;
       }}
       onApprove={
         message.approval
           ? async (approved, label) => {
-              await answerIn(target, message.id, label, {
+              await answerIn(target, message.id, label, crypto.randomUUID(), {
                 approvalAnswer: { approvalId: message.approval!.id, approved },
               });
               await refresh();
@@ -733,6 +849,11 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
     messages,
     codes,
     loaded,
+    error: historyError,
+    hasEarlier,
+    loadEarlier,
+    loadingEarlier,
+    earlierError,
     working: turnActive,
     refresh: refreshMessages,
   } = useScopedMessages(
@@ -747,9 +868,12 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
   const updates = new Map(
     handoffs.flatMap((item) => (item.reply ? [[item.reply.messageId, item] as const] : [])),
   );
+  const oldest = hasEarlier ? (messages[0]?.createdAt ?? '') : '';
   const timeline = [
     ...messages.map((message, index) => ({ at: message.createdAt, message, index })),
-    ...handoffs.map((handoff) => ({ at: handoff.createdAt, handoff })),
+    ...handoffs
+      .filter((handoff) => handoff.createdAt >= oldest)
+      .map((handoff) => ({ at: handoff.createdAt, handoff })),
   ].sort((a, b) => a.at.localeCompare(b.at));
   const codeRequests = new Map(
     codes.flatMap((request) => {
@@ -763,6 +887,49 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
     Boolean(running) &&
     !messages.some((message) => message.role === 'user' && message.text === running?.text);
   const hasConversation = messages.length > 0 || Boolean(running);
+  const { scroller, follow, holdPosition, leave } = useFollowScroll(hasConversation);
+  const target = useAgentFocus(agent.id);
+  const [missing, setMissing] = useState(false);
+  const showEarlier = async () => {
+    const release = holdPosition();
+    await loadEarlier();
+    release();
+  };
+  useEffect(() => {
+    if (!target || !loaded) return;
+    const found = scroller.current?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(target)}"]`,
+    );
+    if (!found && hasEarlier && !earlierError) {
+      if (!loadingEarlier) void loadEarlier();
+      return;
+    }
+    focusAgentMessage(null);
+    setMissing(!found);
+    if (!found) return;
+    leave();
+    found.scrollIntoView({ block: 'center' });
+    found.focus({ preventScroll: true });
+    found.classList.add('message-focused');
+    setTimeout(() => found.classList.remove('message-focused'), 1600);
+  }, [target, loaded, messages.length, hasEarlier, loadingEarlier, earlierError]);
+  const fileKey = messages
+    .map(
+      (message) =>
+        `${message.id}:${JSON.stringify(message.presentation ?? null)}:${message.attachments.map((file) => file.id).join(',')}`,
+    )
+    .join(';');
+  const files = useMemo(() => conversationFiles(messages), [fileKey]);
+  const identity = useMemo(
+    () => ({
+      name: agent.name,
+      focus: (messageId: string) =>
+        scroller.current
+          ?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)
+          ?.scrollIntoView({ block: 'center' }),
+    }),
+    [agent.name],
+  );
   useAppearance();
   const dateFormat = useDateFormat();
   const replies = agent.latest?.replies;
@@ -771,127 +938,160 @@ export function AgentDmPage({ agent }: { agent: AgentProfile }) {
   }, [agent.id, replies]);
   const bubble = agentBubble(agent);
   return (
-    <div
-      className="agent-page"
-      style={bubble ? ({ '--user-bubble': bubble } as CSSProperties) : undefined}
-    >
-      <div className="agent-page-body">
-        {hasConversation ? (
-          <div className="agent-page-thread">
-            <div className="chat-page agent-messages">
-              <div className="messages" role="log" aria-label="Conversation" aria-live="polite">
-                {timeline.map((entry) => {
-                  if ('handoff' in entry)
-                    return (
-                      <HandoffMarker
-                        key={`sent-${entry.handoff.id}`}
-                        verb="Messaged"
-                        agent={allAgents.find((item) => item.id === entry.handoff.recipientAgentId)}
-                        at={entry.handoff.createdAt}
-                        text={entry.handoff.text}
-                      />
-                    );
-                  const { message, index } = entry;
-                  const update = updates.get(message.id);
-                  if (update)
-                    return (
-                      <HandoffMarker
-                        key={message.id}
-                        verb="Update from"
-                        agent={allAgents.find((item) => item.id === update.recipientAgentId)}
-                        at={message.createdAt}
-                        text={message.text}
-                      />
-                    );
-                  return message.role === 'user' && message.senderKind === 'agent' ? (
-                    <AgentLetter
-                      key={message.id}
-                      message={message}
-                      sender={allAgents.find((item) => item.id === message.senderAgentId)}
-                    />
-                  ) : (
-                    <ScopedMessage
-                      key={message.id}
-                      target={{ agentId: agent.id }}
-                      message={message}
-                      grouped={messagesAreGrouped(messages[index - 1], message, dateFormat)}
-                      codeRequest={codeRequests.get(message.id)}
-                      refresh={refresh}
-                    />
-                  );
-                })}
+    <ChatIdentityContext.Provider value={identity}>
+      <ArtifactWorkspace className="agent-page-files" files={files}>
+        <div
+          className="agent-page"
+          style={bubble ? ({ '--user-bubble': bubble } as CSSProperties) : undefined}
+        >
+          <div className="agent-page-body" ref={scroller}>
+            {hasConversation ? (
+              <div className="agent-page-thread">
+                {hasEarlier && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="agent-earlier"
+                    disabled={loadingEarlier}
+                    onClick={() => void showEarlier()}
+                  >
+                    {loadingEarlier ? 'Loading…' : 'Show earlier messages'}
+                  </Button>
+                )}
+                {earlierError && <Notice>{earlierError}</Notice>}
+                <div className="chat-page agent-messages">
+                  <div className="messages" role="log" aria-label="Conversation" aria-live="polite">
+                    {timeline.map((entry) => {
+                      if ('handoff' in entry)
+                        return (
+                          <HandoffMarker
+                            key={`sent-${entry.handoff.id}`}
+                            verb="Messaged"
+                            agent={allAgents.find(
+                              (item) => item.id === entry.handoff.recipientAgentId,
+                            )}
+                            at={entry.handoff.createdAt}
+                            text={entry.handoff.text}
+                          />
+                        );
+                      const { message, index } = entry;
+                      const update = updates.get(message.id);
+                      if (update)
+                        return (
+                          <HandoffMarker
+                            key={message.id}
+                            verb="Update from"
+                            agent={allAgents.find((item) => item.id === update.recipientAgentId)}
+                            at={message.createdAt}
+                            text={message.text}
+                          />
+                        );
+                      return message.role === 'user' && message.senderKind === 'agent' ? (
+                        <AgentLetter
+                          key={message.id}
+                          message={message}
+                          sender={allAgents.find((item) => item.id === message.senderAgentId)}
+                        />
+                      ) : (
+                        <ScopedMessage
+                          key={message.id}
+                          target={{ agentId: agent.id }}
+                          message={message}
+                          grouped={messagesAreGrouped(messages[index - 1], message, dateFormat)}
+                          codeRequest={codeRequests.get(message.id)}
+                          refresh={refresh}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+                {showRunningBubble && running && (
+                  <div className="preview-user">
+                    <div className="preview-bubble is-sent">{running.text}</div>
+                  </div>
+                )}
+                {working && (
+                  <div className="preview-working">
+                    <i />
+                    <i />
+                    <i />
+                    {agent.name} is working on it…
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        setStopError('');
+                        try {
+                          await stopAgent(agent.id);
+                        } catch (cause) {
+                          setStopError(`${agent.name} couldn’t be stopped: ${errorMessage(cause)}`);
+                        }
+                        await refresh();
+                      }}
+                    >
+                      Stop
+                    </Button>
+                  </div>
+                )}
+                {stopError && <Notice>{stopError}</Notice>}
               </div>
-            </div>
-            {showRunningBubble && running && (
-              <div className="preview-user">
-                <div className="preview-bubble is-sent">{running.text}</div>
-              </div>
-            )}
-            {working && (
-              <div className="preview-working">
-                <i />
-                <i />
-                <i />
-                {agent.name} is working on it…
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={async () => {
-                    setStopError('');
-                    try {
-                      await stopAgent(agent.id);
-                    } catch (cause) {
-                      setStopError(`${agent.name} couldn’t be stopped: ${errorMessage(cause)}`);
-                    }
-                    await refresh();
-                  }}
-                >
-                  Stop
+            ) : historyError && !loaded ? (
+              <div className="initial-loading">
+                <Notice>{`This chat couldn’t be loaded: ${historyError}`}</Notice>
+                <Button variant="outline" onClick={() => void refreshMessages()}>
+                  Try again
                 </Button>
               </div>
+            ) : (
+              loaded && (
+                <div className="welcome">
+                  <img src={botImage(agent.avatar.species, 46)} alt="" width={46} height={46} />
+                  <h2>{agent.name} is ready.</h2>
+                  <p>Ask, then watch it work.</p>
+                </div>
+              )
             )}
-            {stopError && <Notice>{stopError}</Notice>}
           </div>
-        ) : (
-          loaded && (
-            <div className="welcome">
-              <img src={botImage(agent.avatar.species, 46)} alt="" width={46} height={46} />
-              <h2>{agent.name} is ready.</h2>
-              <p>Ask, then watch it work.</p>
-            </div>
-          )
-        )}
-      </div>
-      <MessageBox
-        name={agent.name}
-        attach
-        onSend={async (text, attachments) => {
-          if (attachments.length || !(await sendScopedCode({ agentId: agent.id }, codes, text)))
-            await sendToAgent(agent.id, text, attachments);
-          await refresh();
-        }}
-        above={
-          <>
-            <HandoffTray handoffs={handoffs} agents={allAgents} messages={messages} />
-            {waiting.length > 0 && (
-              <section className="preview-queue" aria-label="Message queue">
-                <ol>
-                  {waiting.map((item, index) => (
-                    <QueueRow
-                      key={item.id}
-                      agentId={agent.id}
-                      item={item}
-                      index={index}
-                      ids={ids}
-                      onChanged={() => void refresh()}
-                    />
-                  ))}
-                </ol>
-              </section>
-            )}
-          </>
-        }
-      />
-    </div>
+          <MessageBox
+            name={agent.name}
+            draftKey={`agent:${agent.id}`}
+            attach
+            arrived={(id) =>
+              messages.some((message) => message.id === id) || queue.some((item) => item.id === id)
+            }
+            onSend={async (text, attachments, messageId) => {
+              setMissing(false);
+              follow();
+              if (attachments.length || !(await sendScopedCode({ agentId: agent.id }, codes, text)))
+                await sendToAgent(agent.id, text, attachments, messageId);
+              await refresh();
+            }}
+            above={
+              <>
+                {historyError && loaded && <Notice>{historyError}</Notice>}
+                {missing && <Notice>That message isn’t in this chat any more.</Notice>}
+                <HandoffTray handoffs={handoffs} agents={allAgents} messages={messages} />
+                {waiting.length > 0 && (
+                  <section className="preview-queue" aria-label="Message queue">
+                    <ol>
+                      {waiting.map((item, index) => (
+                        <QueueRow
+                          key={item.id}
+                          agentId={agent.id}
+                          item={item}
+                          index={index}
+                          ids={ids}
+                          onChanged={() => void refresh()}
+                        />
+                      ))}
+                    </ol>
+                  </section>
+                )}
+              </>
+            }
+          />
+        </div>
+      </ArtifactWorkspace>
+    </ChatIdentityContext.Provider>
   );
 }

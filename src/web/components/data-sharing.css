@@ -1,5 +1,5 @@
 .dialog-content.data-sharing {
-  width: min(520px, calc(100vw - 32px));
+  width: min(520px, calc(var(--viewport-width) - 32px));
 }
 .data-sharing ul {
   display: grid;

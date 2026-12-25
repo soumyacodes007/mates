@@ -6,6 +6,8 @@ type Json = Record<string, unknown>;
 interface ApiMessage {
   id: string;
   role: 'user' | 'assistant';
+  senderKind?: string;
+  senderAgentId?: string | null;
   text: string;
   displayText?: string;
   createdAt: string;
@@ -41,7 +43,8 @@ interface ApiAgent {
 interface ApiState {
   threadId: string;
   messages: ApiMessage[];
-  turns: { id: string; status: string; error?: string | null }[];
+  hasEarlierMessages?: boolean;
+  turns: { id: string; status: string }[];
   verificationRequests?: { id: string; kind: 'otp' | 'payment' }[];
 }
 
@@ -49,6 +52,7 @@ interface ApiPage {
   messages: ApiMessage[];
   verificationRequests?: ApiState['verificationRequests'];
   working?: boolean;
+  hasMore?: boolean;
   questionId?: string | null;
 }
 
@@ -56,6 +60,7 @@ interface ApiSchedule {
   id: string;
   title: string;
   cron: string | null;
+  timeZone?: string;
   enabled: boolean;
   revision: number;
   nextRun: string | null;
@@ -72,6 +77,8 @@ interface ApiTask {
   question: string | null;
   updatedAt: string;
 }
+
+const refusedToken = 'Your server didn’t accept this token. Enter the current one.';
 
 class ServerError extends Error {
   constructor(
@@ -132,7 +139,7 @@ async function request(origin: string, token: string, path: string, method = 'GE
     const reason = (parsed as { error?: unknown } | null)?.error;
     throw new ServerError(
       response.status === 401
-        ? 'Your server didn’t accept this token. Enter the current one.'
+        ? refusedToken
         : typeof reason === 'string' && reason
           ? reason
           : `Your server answered with error ${response.status}.`,
@@ -162,6 +169,37 @@ const reply = async (work: () => Promise<unknown>) => {
     return { ok: false, error: reason(cause) };
   }
 };
+
+const kept = new Map<string, unknown>();
+const attempts = new Map<string, { text: string; id: string }>();
+const forget = () => {
+  kept.clear();
+  attempts.clear();
+};
+const settle = (id: string, arrived: { id: string }[]) => {
+  const attempt = attempts.get(id);
+  if (attempt && arrived.some((item) => item.id === attempt.id)) attempts.delete(id);
+};
+const refused = (cause: unknown) =>
+  cause instanceof ServerError && cause.status >= 400 && cause.status < 500;
+
+async function latest<T extends { error: string }>(
+  store: Store,
+  name: string,
+  empty: T,
+  load: () => Promise<T>,
+): Promise<T> {
+  const key = `${store.get('server')} ${name}`;
+  try {
+    const value = await load();
+    kept.set(key, value);
+    return value;
+  } catch (cause) {
+    const unreachable = cause instanceof ServerError && (cause.status === 0 || cause.status >= 500);
+    const previous = unreachable ? (kept.get(key) as T | undefined) : undefined;
+    return { ...(previous ?? empty), error: reason(cause) };
+  }
+}
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 function dayName(date: Date, now = new Date()) {
@@ -199,26 +237,64 @@ const approvalStates: Record<string, string> = {
   uncertain: 'May have run',
 };
 
+const plainLine = (text: string) =>
+  text
+    .split(/(```[^`\n]+```|``[^`\n]+``|`[^`\n]+`)/)
+    .map((part, index) =>
+      index % 2
+        ? part.replace(/^`+|`+$/g, '')
+        : part
+            .replace(/!?\[([^\]\n]+)\]\((\S+?)\)/g, '$1 ($2)')
+            .replace(/(^|[^\w*/])(\*\*|__)(?=\S)(.+?)\2(?![\w*]|\.\w)/gm, '$1$3'),
+    )
+    .join('');
+
+const readable = (markdown: string) =>
+  markdown
+    .split(/(^```[^`\n]*\n[\s\S]*?\n```[ \t]*$)/m)
+    .map((part, index) =>
+      index % 2
+        ? part.replace(/^```[^\n]*\n/, '').replace(/\n```[ \t]*$/, '')
+        : plainLine(part.replace(/^#{1,6}\s+/gm, '').replace(/^([ \t]*)[-*+][ \t]+/gm, '$1• ')),
+    )
+    .join('');
+
+const fromOwner = (message: ApiMessage) =>
+  message.role === 'user' && (message.senderKind ?? 'owner') === 'owner';
+
 function bodyOf(message: ApiMessage) {
-  const text = (message.displayText ?? message.text).trim();
+  const shown = (message.displayText ?? message.text).trim();
+  const text = fromOwner(message) ? shown : readable(shown);
   const files = (message.attachments ?? []).map((file) => `📎 ${file.name}`).join('\n');
   const body = [text, files].filter(Boolean).join('\n\n');
   return body || (message.presentation ? 'Open Mates on the web to see this.' : '');
 }
 
-function rowsOf(messages: ApiMessage[]) {
+const blank = {
+  who: '',
+  approval: '',
+  state: '',
+  app: '',
+  fields: [],
+  options: [],
+  decline: '',
+  accept: '',
+  failure: '',
+};
+
+function rowsOf(
+  messages: ApiMessage[],
+  { agents = [], earlier = false }: { agents?: ApiAgent[]; earlier?: boolean } = {},
+) {
   const rows: Awaited<ReturnType<Sources['liveThread']>>['rows'] = [];
   let day = '';
-  const blank = {
-    approval: '',
-    state: '',
-    app: '',
-    fields: [],
-    options: [],
-    decline: '',
-    accept: '',
-    failure: '',
-  };
+  if (earlier)
+    rows.push({
+      ...blank,
+      id: 'earlier',
+      kind: 'day',
+      body: 'Open Mates on the web to see earlier messages.',
+    });
   for (const message of messages) {
     const at = new Date(message.createdAt);
     if (dayName(at) !== day) {
@@ -236,7 +312,8 @@ function rowsOf(messages: ApiMessage[]) {
       rows.push({
         ...blank,
         id: message.id,
-        kind: message.role === 'user' ? 'mine' : 'agent',
+        kind: fromOwner(message) ? 'mine' : 'agent',
+        who: agents.find((agent) => agent.id === message.senderAgentId)?.name ?? '',
         body,
       });
     if (approval)
@@ -269,11 +346,11 @@ function rowsOf(messages: ApiMessage[]) {
             ? 'Mates won’t run this again. Check the app before you ask again.'
             : (approvalStates[approval.state] ?? '')),
       });
-    if (message.answerChoices && message.answerChoicesPending && !message.answerChoices.multiple)
+    if (message.answerChoices && message.answerChoicesPending)
       rows.push({
         ...blank,
         id: `pick-${message.id}`,
-        kind: 'choice',
+        kind: message.answerChoices.multiple ? 'choices' : 'choice',
         body: '',
         options: message.answerChoices.options.map((option) => ({
           id: option.id,
@@ -298,6 +375,13 @@ export function cronLabel(cron: string | null) {
   if (day === '1-5') return `Weekdays at ${at}`;
   if (day.includes(',')) return `Weekends at ${at}`;
   return `${weekdays[Number(day) % 7]}s at ${at}`;
+}
+
+function zoneLabel(schedule: ApiSchedule) {
+  if (!schedule.cron || !schedule.timeZone) return '';
+  return schedule.timeZone === new Intl.DateTimeFormat('en-US').resolvedOptions().timeZone
+    ? ''
+    : ` (${schedule.timeZone.replace(/_/g, ' ')} time)`;
 }
 
 const taskStates: Record<string, string> = {
@@ -336,13 +420,6 @@ const needsYou = (state: ApiState) =>
     (message) => message.approval?.state === 'pending' || message.answerChoicesPending,
   );
 
-async function agentById(store: Store, id: string) {
-  const { agents } = await call<{ agents: ApiAgent[] }>(store, '/api/agents');
-  const agent = agents.find((item) => item.id === id);
-  if (!agent) throw new Error('This agent was removed.');
-  return agent;
-}
-
 export const liveSources: Pick<
   Sources,
   | 'liveConnect'
@@ -371,17 +448,20 @@ export const liveSources: Pick<
         user?: unknown;
       } | null;
       if (!session?.user) throw new Error('This address isn’t a Mates server.');
+      forget();
       store.set('server', origin);
       store.set('token', key);
     }),
   liveSignOut: (_args, store) => {
+    forget();
     store.forget('token');
     store.forget('server');
     return done;
   },
   liveHome: async (_args, store) => {
     const server = site(store.get('server') ?? '');
-    try {
+    const empty = { server, error: '', signedOut: false, chats: [] };
+    const home = await latest(store, 'home', empty, async () => {
       const [{ agents }, state, { channels }, { items }] = await Promise.all([
         call<{ agents: ApiAgent[] }>(store, '/api/agents'),
         call<ApiState>(store, '/api/state'),
@@ -396,7 +476,7 @@ export const liveSources: Pick<
           ...agents.map((agent) => {
             const own = agent.isDefault ? state.messages.at(-1) : undefined;
             const at = own?.createdAt ?? agent.latest?.at;
-            const preview = own ? bodyOf(own) : (agent.latest?.text ?? '');
+            const preview = own ? bodyOf(own) : readable(agent.latest?.text ?? '');
             return {
               id: agent.id,
               name: agent.name,
@@ -420,105 +500,112 @@ export const liveSources: Pick<
           })),
         ],
       };
-    } catch (cause) {
-      return {
-        server,
-        error: reason(cause),
-        signedOut: cause instanceof ServerError && cause.status === 401,
-        chats: [],
-      };
-    }
+    });
+    return { ...home, signedOut: home.error === refusedToken };
   },
-  liveThread: async ([id], store) => {
-    const empty = {
-      id,
-      name: '',
-      thread: '',
-      error: '',
-      working: false,
-      code: '',
-      codeKind: '',
-      rows: [],
-    };
-    try {
-      if (id.startsWith(channelPrefix)) {
+  liveThread: ([id], store) =>
+    latest(
+      store,
+      `thread ${id}`,
+      { id, name: '', thread: '', error: '', working: false, code: '', codeKind: '', rows: [] },
+      async () => {
         const { channelId } = targetOf(id);
-        const [page, { channels }] = await Promise.all([
-          call<ApiPage>(store, `/api/messages?channelId=${encodeURIComponent(channelId!)}`),
-          call<{ channels: ApiChannel[] }>(store, '/api/agent-channels'),
+        const [{ agents }, { channels }] = await Promise.all([
+          call<{ agents: ApiAgent[] }>(store, '/api/agents'),
+          channelId
+            ? call<{ channels: ApiChannel[] }>(store, '/api/agent-channels')
+            : { channels: [] },
         ]);
+        const agent = agents.find((item) => item.id === id);
         const channel = channels.find((item) => item.id === channelId);
-        if (!channel) throw new Error('This channel was removed.');
+        if (channelId && !channel) throw new Error('This channel was removed.');
+        if (!channelId && !agent) throw new Error('This agent was removed.');
+        const name = channel?.name ?? agent!.name;
+        if (agent?.isDefault) {
+          const state = await call<ApiState>(store, '/api/state');
+          settle(id, state.messages);
+          const code = state.verificationRequests?.[0];
+          return {
+            id,
+            name,
+            thread: state.threadId,
+            error: '',
+            working: state.turns.some(
+              (turn) => turn.status === 'running' || turn.status === 'queued',
+            ),
+            code: code?.id ?? '',
+            codeKind: code?.kind ?? '',
+            rows: rowsOf(state.messages, {
+              agents: agents.filter((item) => item.id !== id),
+              earlier: state.hasEarlierMessages,
+            }),
+          };
+        }
+        const scope = channelId ? 'channelId' : 'agentId';
+        const [page, { queue }] = await Promise.all([
+          call<ApiPage>(store, `/api/messages?${scope}=${encodeURIComponent(channelId ?? id)}`),
+          channelId
+            ? { queue: [] }
+            : call<{
+                queue: { id: string; status: string; senderKind: string; text: string }[];
+              }>(store, `/api/agents/${encodeURIComponent(id)}/queue`),
+        ]);
+        settle(id, [...page.messages, ...queue]);
+        const code = page.verificationRequests?.[0];
         return {
-          ...empty,
-          name: channel.name,
-          working: page.working ?? false,
-          code: page.verificationRequests?.[0]?.id ?? '',
-          codeKind: page.verificationRequests?.[0]?.kind ?? '',
-          rows: rowsOf(page.messages),
-        };
-      }
-      const agent = await agentById(store, id);
-      if (agent.isDefault) {
-        const state = await call<ApiState>(store, '/api/state');
-        const code = state.verificationRequests?.[0];
-        const last = state.turns[0];
-        return {
-          ...empty,
-          name: agent.name,
-          thread: state.threadId,
-          error: last?.status === 'failed' && last.error ? last.error : '',
-          working: state.turns.some(
-            (turn) => turn.status === 'running' || turn.status === 'queued',
-          ),
+          id,
+          name,
+          thread: '',
+          error: '',
+          working: Boolean(page.working) || queue.length > 0,
           code: code?.id ?? '',
           codeKind: code?.kind ?? '',
-          rows: rowsOf(state.messages),
+          rows: [
+            ...rowsOf(page.messages, {
+              agents: agents.filter((item) => item.id !== id),
+              earlier: page.hasMore,
+            }),
+            ...queue
+              .filter((item) => item.status === 'queued' && item.senderKind === 'owner')
+              .map((item) => ({ ...blank, id: item.id, kind: 'queued', body: item.text })),
+          ],
         };
-      }
-      const [page, queue] = await Promise.all([
-        call<ApiPage>(store, `/api/messages?agentId=${encodeURIComponent(id)}`),
-        call<{ queue: { status: string }[] }>(store, `/api/agents/${encodeURIComponent(id)}/queue`),
-      ]);
-      return {
-        ...empty,
-        name: agent.name,
-        working:
-          Boolean(page.working) ||
-          queue.queue.some((item) => item.status === 'running' || item.status === 'queued'),
-        code: page.verificationRequests?.[0]?.id ?? '',
-        codeKind: page.verificationRequests?.[0]?.kind ?? '',
-        rows: rowsOf(page.messages),
-      };
-    } catch (cause) {
-      return { ...empty, error: reason(cause) };
-    }
-  },
+      },
+    ),
   liveSend: ([id, thread, text], store) =>
     reply(async () => {
-      if (thread)
-        return call(store, '/api/messages', 'POST', {
-          text,
-          threadId: thread,
-          clientMessageId: crypto.randomUUID(),
-        });
-      if (id.startsWith(channelPrefix)) {
-        const page = await call<ApiPage>(
-          store,
-          `/api/messages?channelId=${encodeURIComponent(targetOf(id).channelId!)}`,
-        );
-        const asking = page.questionId;
-        return call(store, '/api/messages', 'POST', {
-          text,
-          ...targetOf(id),
-          ...(asking ? { replyToMessageId: asking } : {}),
-          clientMessageId: crypto.randomUUID(),
-        });
+      const previous = attempts.get(id);
+      const attempt = previous?.text === text ? previous : { text, id: crypto.randomUUID() };
+      attempts.set(id, attempt);
+      const { channelId } = targetOf(id);
+      const message = { text, clientMessageId: attempt.id };
+      const queue = `/api/agents/${encodeURIComponent(id)}/queue`;
+      const page = `/api/messages?${channelId ? 'channelId' : 'agentId'}=${encodeURIComponent(channelId ?? id)}`;
+      const arrived = async () => {
+        const { messages } = await call<ApiPage>(store, thread ? '/api/state' : page);
+        const waiting =
+          thread || channelId ? [] : (await call<{ queue: { id: string }[] }>(store, queue)).queue;
+        return [...messages, ...waiting].some((item) => item.id === attempt.id);
+      };
+      try {
+        if (thread) await call(store, '/api/messages', 'POST', { ...message, threadId: thread });
+        else if (channelId) {
+          const { questionId } = await call<ApiPage>(store, page);
+          await call(store, '/api/messages', 'POST', {
+            ...message,
+            channelId,
+            ...(questionId ? { replyToMessageId: questionId } : {}),
+          });
+        } else await call(store, queue, 'POST', message);
+        attempts.delete(id);
+      } catch (cause) {
+        if (refused(cause)) attempts.delete(id);
+        else if (await arrived().catch(() => false)) {
+          attempts.delete(id);
+          return;
+        }
+        throw cause;
       }
-      await call(store, `/api/agents/${encodeURIComponent(id)}/queue`, 'POST', {
-        text,
-      });
-      return call(store, `/api/agents/${encodeURIComponent(id)}/drain`, 'POST');
     }),
   liveApprove: ([id, thread, row, approvalId, approved, label], store) =>
     reply(() =>
@@ -530,12 +617,12 @@ export const liveSources: Pick<
         ...(thread ? { threadId: thread } : targetOf(id)),
       }),
     ),
-  liveChoose: ([id, thread, row, choiceId, label], store) =>
+  liveChoose: ([id, thread, row, choiceIds, label], store) =>
     reply(() =>
       call(store, '/api/messages', 'POST', {
         text: label,
         replyToMessageId: messageId(row),
-        questionAnswer: { choiceIds: [choiceId] },
+        questionAnswer: { choiceIds },
         clientMessageId: crypto.randomUUID(),
         ...(thread ? { threadId: thread } : targetOf(id)),
       }),
@@ -575,8 +662,8 @@ export const liveSources: Pick<
         )
           await call(store, `${path}/${task.id}/cancel`, 'POST');
     }),
-  liveScheduled: async (_args, store) => {
-    try {
+  liveScheduled: (_args, store) =>
+    latest(store, 'scheduled', { error: '', routines: [], tasks: [] }, async () => {
       const [schedules, tasks] = await Promise.all([
         call<ApiSchedule[]>(store, '/api/schedules'),
         call<ApiTask[]>(store, '/api/tasks'),
@@ -586,7 +673,7 @@ export const liveSources: Pick<
         routines: schedules.map((item) => ({
           id: item.id,
           name: item.title,
-          schedule: cronLabel(item.cron),
+          schedule: `${cronLabel(item.cron)}${zoneLabel(item)}`,
           status: item.activeRun
             ? 'Running now'
             : !item.enabled
@@ -610,10 +697,7 @@ export const liveSources: Pick<
           open: openTasks.has(task.status),
         })),
       };
-    } catch (cause) {
-      return { error: reason(cause), routines: [], tasks: [] };
-    }
-  },
+    }),
   liveToggle: ([id, revision, enabled], store) =>
     reply(() =>
       call(store, `/api/schedules/${encodeURIComponent(id)}`, 'PATCH', {
@@ -630,8 +714,8 @@ export const liveSources: Pick<
     ),
   liveStopTask: ([id], store) =>
     reply(() => call(store, `/api/tasks/${encodeURIComponent(id)}/stop`, 'POST')),
-  liveVault: async (_args, store) => {
-    try {
+  liveVault: (_args, store) =>
+    latest(store, 'vault', { error: '', logins: [], cards: [], sessions: [] }, async () => {
       const [entries, sessions] = await Promise.all([
         call<
           (
@@ -698,10 +782,7 @@ export const liveSources: Pick<
                 : 'Signed in',
         })),
       };
-    } catch (cause) {
-      return { error: reason(cause), logins: [], cards: [], sessions: [] };
-    }
-  },
+    }),
   loadWidget: async ([now], store) => {
     const blank = {
       ready: false,
@@ -755,10 +836,11 @@ export const liveSources: Pick<
       return [{ date: now, props: { ...blank, next: reason(cause) } }];
     }
   },
-  liveUsage: async (_args, store) => {
-    try {
+  liveUsage: (_args, store) => {
+    const empty = { error: '', total: '', used: 0, limit: '', plan: '', entries: [] };
+    return latest(store, 'usage', empty, async () => {
       const view = await call<{
-        month: { spentUsd: number; planUsd: number };
+        month: { spentUsd: number; planUsd: number; unpriced: boolean };
         limit: { monthlyUsd: number } | null;
         entries: {
           id: string;
@@ -774,7 +856,14 @@ export const liveSources: Pick<
         total: dollars(view.month.spentUsd),
         used: limit > 0 ? Math.min(1, view.month.spentUsd / limit) : 0,
         limit: limit > 0 ? `${dollars(limit)} monthly limit` : 'No monthly limit',
-        plan: view.month.planUsd > 0 ? `${dollars(view.month.planUsd)} covered by your plan` : '',
+        plan: [
+          view.month.planUsd > 0 ? `${dollars(view.month.planUsd)} covered by your plan.` : '',
+          view.month.unpriced
+            ? 'Some work has no price in Mates, so the total can be lower than your bill.'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
         entries: view.entries.slice(0, 30).map((entry) => ({
           id: entry.id,
           title: entry.title,
@@ -782,15 +871,6 @@ export const liveSources: Pick<
           amount: entry.costUsd === null ? '' : dollars(entry.costUsd),
         })),
       };
-    } catch (cause) {
-      return {
-        error: reason(cause),
-        total: '',
-        used: 0,
-        limit: '',
-        plan: '',
-        entries: [],
-      };
-    }
+    });
   },
 };

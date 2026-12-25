@@ -125,7 +125,10 @@
 .settings-time-menu.action-menu-surface {
   width: 144px;
   min-width: 144px;
-  max-height: min(280px, var(--radix-popover-content-available-height, calc(100dvh - 24px)));
+  max-height: min(
+    280px,
+    var(--radix-popover-content-available-height, calc(var(--viewport-height) - 24px))
+  );
   font-variant-numeric: tabular-nums;
 }
 .settings-time-menu .action-menu-item {

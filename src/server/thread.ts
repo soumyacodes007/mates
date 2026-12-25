@@ -132,7 +132,7 @@ interface EnqueueTurnOptions {
   threadId?: string;
   agentId?: string | null;
   channelTaskId?: string | null;
-  untrusted?: boolean;
+  fromAgent?: boolean;
   client?: PoolClient;
 }
 interface SubmitUserMessageOptions {
@@ -353,6 +353,11 @@ function httpError(message: string, statusCode = 409) {
   return Object.assign(new Error(message), { statusCode });
 }
 
+const roomReplySql = `FROM threads th
+  JOIN agent_channels room ON room.id=th.agent_channel_id AND room.owner_id=th.owner_id
+  LEFT JOIN messages m ON m.id=$13 AND m.owner_id=th.owner_id
+  LEFT JOIN turns said ON said.id=m.turn_id AND said.owner_id=th.owner_id
+  WHERE th.id=$3 AND th.owner_id=$2`;
 const turnStopped = () => httpError('This turn is no longer active.');
 const messageIdInUse = () =>
   httpError('This message ID is already in use. Send this as a new message.');
@@ -693,7 +698,7 @@ export async function enqueueTurn(prompt: string, options: EnqueueTurnOptions) {
         options.startAfter ?? null,
         options.agentId ?? parent?.agent_id ?? null,
         options.channelTaskId ?? parent?.channel_task_id ?? null,
-        options.untrusted ? { sawUntrusted: true } : {},
+        options.fromAgent ? { sawUntrusted: true, sawPrivate: true } : {},
       ],
     );
     if (!inserted.rowCount)
@@ -989,8 +994,10 @@ export async function submitUserMessage(
     await client.query(
       `INSERT INTO turns(id,owner_id,thread_id,source,source_id,message_id,prompt,channel,session_id,background,parent_turn_id,status,finished_at,withdrawn,agent_id,channel_task_id)
        VALUES($1,$2,$3,'user',$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11='cancelled' THEN now() END,$11='cancelled',
-         COALESCE($12,(SELECT agent_id FROM turns WHERE id=$10 AND owner_id=$2),(SELECT agent_id FROM threads WHERE id=$3 AND owner_id=$2)),
-         (SELECT channel_task_id FROM turns WHERE id=$10 AND owner_id=$2))`,
+         COALESCE($12,(SELECT agent_id FROM turns WHERE id=$10 AND owner_id=$2),(SELECT agent_id FROM threads WHERE id=$3 AND owner_id=$2),
+           (SELECT COALESCE(said.agent_id,m.sender_agent_id,room.lead_agent_id) ${roomReplySql})),
+         COALESCE((SELECT channel_task_id FROM turns WHERE id=$10 AND owner_id=$2),
+           (SELECT COALESCE(said.channel_task_id,m.channel_task_id) ${roomReplySql})))`,
       [
         turnId,
         ownerId,
@@ -1004,6 +1011,7 @@ export async function submitUserMessage(
         question?.id ?? null,
         live ? 'queued' : 'cancelled',
         options.agentId ?? null,
+        options.replyToMessageId ?? null,
       ],
     );
     if (taskTarget) await taskTarget.record(turnId);
@@ -1403,8 +1411,9 @@ export async function reactToAssistantMessage(
   const target =
     reaction && wake
       ? (
-          await pool.query<{ channel: string }>(
-            `SELECT COALESCE(u.channel,m.delivered_channel,'web') AS channel FROM messages m
+          await pool.query<{ channel: string; thread_id: string | null }>(
+            `SELECT COALESCE(u.channel,m.delivered_channel,'web') AS channel,
+               CASE WHEN th.kind<>'primary' THEN th.id END AS thread_id FROM messages m
              JOIN threads th ON th.id=m.thread_id AND th.owner_id=m.owner_id
              LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
              WHERE m.id=$1 AND m.owner_id=$2 AND m.role='assistant' AND th.archived_at IS NULL AND m.hidden_at IS NULL`,
@@ -1417,12 +1426,19 @@ export async function reactToAssistantMessage(
       ? await messages.answer(reaction, {
           channel: replyChannel ?? target.channel,
           replyToMessageId: messageId,
+          ...(target.thread_id ? { threadId: target.thread_id } : {}),
         })
       : undefined;
   let accepted: ((channel: string) => void) | undefined;
   let acceptedChannel: string | undefined;
   const result = await transaction(async (client) => {
-    const thread = await lockThread(client);
+    const primary = await lockThread(client);
+    const found = await client.query<{ thread_id: string }>(
+      'SELECT thread_id FROM messages WHERE id=$1 AND owner_id=$2',
+      [messageId, ownerId],
+    );
+    const thread = found.rows[0] && (await lockOpenThread(client, found.rows[0].thread_id));
+    if (!thread) throw httpError('Message not found.', 404);
     const message = (
       await client.query(
         `SELECT m.id,m.reaction,m.reaction_revision,COALESCE(u.channel,m.delivered_channel,'web') AS channel FROM messages m LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
@@ -1445,6 +1461,7 @@ export async function reactToAssistantMessage(
         channel,
         client,
         replyToMessageId: messageId,
+        ...(thread.id === primary.id ? {} : { threadId: thread.id }),
         answer,
         stopSignal: arrival,
       });
@@ -1798,7 +1815,13 @@ async function failTurn(
         ? 'model-failure'
         : 'failure';
   const turn = await transaction(async (client) => {
-    const thread = await lockThread(client);
+    const found = await client.query<{ thread_id: string }>(
+      'SELECT thread_id FROM turns WHERE id=$1 AND owner_id=$2',
+      [turnId, ownerId],
+    );
+    if (!found.rows[0]) return;
+    const threadId = found.rows[0].thread_id;
+    const open = Boolean(await lockOpenThread(client, threadId));
     const turn = (
       await client.query<{
         thread_id: string;
@@ -1830,7 +1853,7 @@ async function failTurn(
              WHERE m.owner_id=$2 AND m.role='user'
                AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.owner_id=$2 AND t.source_message_id=m.id AND t.state='open'))) AS handed_off
          FROM turns u WHERE u.id=$1 AND u.owner_id=$2 AND u.status='running' FOR UPDATE`,
-        [turnId, ownerId, thread.id],
+        [turnId, ownerId, threadId],
       )
     ).rows[0];
     if (!turn) return;
@@ -1844,10 +1867,10 @@ async function failTurn(
           ])
         ).rows[0]
       : undefined;
-    return { ...turn, taskMessageId: task?.message_id as string | undefined };
+    return { ...turn, open, taskMessageId: task?.message_id as string | undefined };
   }, pool);
   if (!turn) return false;
-  if (!turn.owner_started && !turn.work) return true;
+  if (!turn.open || (!turn.owner_started && !turn.work)) return true;
   if (error === interrupted && turn.handed_off) return true;
   const work = turn.owner_started && !turn.task_id ? undefined : (turn.work ?? undefined);
   const presented = modelFailure
@@ -1931,7 +1954,13 @@ export async function startThreadWorkers(dependencies: ThreadDependencies) {
   await dependencies
     .recoverAgentWork?.()
     .catch((error: unknown) => logFailure('agent_mailbox_recovery_failed', error));
-  await sendDrain(undefined, (await activeThread()).id);
+  const waiting = await pool.query<{ id: string }>(
+    `SELECT DISTINCT th.id FROM threads th JOIN turns u ON u.thread_id=th.id AND u.owner_id=th.owner_id
+     WHERE th.owner_id=$1 AND th.archived_at IS NULL AND u.status='queued'`,
+    [ownerId],
+  );
+  for (const id of new Set([(await activeThread()).id, ...waiting.rows.map((row) => row.id)]))
+    await sendDrain(undefined, id);
   const start = async () =>
     (drainWorker = await boss.work<{ threadId: string }>(
       queue,
@@ -2651,6 +2680,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       resumed: turn.source === 'resume' || Boolean(turn.parent_turn_id),
       prompt: turn.prompt,
       background: turn.background,
+      ...(turn.channel_task_id ? { channelTaskId: turn.channel_task_id } : {}),
       ...(scheduleCache ? { scheduleCache } : {}),
       ...(routed ? { model: routed.selection } : {}),
       channel: String(turn.channel).split(':')[0],

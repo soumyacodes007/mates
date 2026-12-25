@@ -27,7 +27,7 @@ The code is in [`src/server/memory.ts`](https://github.com/soumyacodes007/mates/
 
 ## How Pi reads memory
 
-Pi, the agent that runs each turn, sees memory in three steps.
+Pi, the agent that runs each turn, sees memory in three steps. An agent or channel set to use only its own notes gets those notes and its own chat's history, never shared notes or other chats.
 
 ```mermaid
 flowchart TD

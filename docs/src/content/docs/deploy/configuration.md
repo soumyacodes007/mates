@@ -169,6 +169,20 @@ For an existing environment-managed webhook, register it again after changing th
 
 To switch to polling, remove the webhook with Telegram's [deleteWebhook method](https://core.telegram.org/bots/api#deletewebhook), keeping `drop_pending_updates=false`. Set `TELEGRAM_MODE=polling` and apply the configuration. Telegram does not allow polling while a webhook is registered.
 
+## Cloud computers and demo mode
+
+An agent uses a cloud computer only when you choose one in its settings. Without these keys, that choice can't start.
+
+| Variable           | What it does                                                                     | Default              |
+| ------------------ | -------------------------------------------------------------------------------- | -------------------- |
+| `DAYTONA_API_KEY`  | Lets agents work on a [Daytona](https://www.daytona.io/) computer.               | Empty                |
+| `DAYTONA_API_URL`  | The Daytona API address.                                                         | Daytona's hosted API |
+| `DAYTONA_TARGET`   | The Daytona region to create computers in.                                       | Daytona's default    |
+| `DAYTONA_SNAPSHOT` | The Daytona snapshot new computers start from.                                   | Daytona's default    |
+| `BOAT_API_KEY`     | Lets agents work on a Boat computer.                                             | Empty                |
+| `BOAT_API_URL`     | The Boat API address.                                                            | Boat's hosted API    |
+| `MATES_DEMO_MODE`  | `true` adds a read-only sample workspace at `/api/demo`. It has no private data. | Off                  |
+
 ## Phone calls
 
 These settings connect an AgentPhone server. See [Phone calls](/connect/phone-calls/). They have no effect in the desktop app. The owner numbers, the agent and the stranger tools are only starting values: once you save **Settings → Phone calls**, the saved settings apply.

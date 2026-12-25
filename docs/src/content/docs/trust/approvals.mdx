@@ -14,9 +14,9 @@ The server works through these in order and stops at the first that applies:
 1. **Always asks.** Payments, orders and money, deleting, clearing or moving to trash, sign-ins, access keys and Vault, changes to Mates' own rules and settings, and approval bypasses. No bypass covers these. Mates recognises them by the action's name and details, so an app that gives one an unusual name can slip past while you have a bypass on. Turn one on only for apps you trust.
 2. **[Your rules](#your-rules) say to ask first.** A rule wins over everything below it, and a rule about reading also covers reads. A rule counts as one that asks unless it clearly gives permission or only sets a style, such as "Keep replies short". A rule that names an app or a person Mates doesn't recognise covers every app.
 3. **Reads run**, including a connected server's tools whose names only read. So does work inside Mates' own workspace. Saving a draft in an app is a change, not a read.
-4. **Outside content and private data in the same work.** Once a request has read both, such as a web page and your mail, sending or changing anything asks. Reading an email counts as both, because someone else wrote it.
+4. **Outside content and private data in the same work.** Once a request has read both, such as a web page and your mail, sending or changing anything asks. Anything an app returns counts as both, because someone else may have written it, and so does another agent's message or channel work.
 5. **A bypass you turned on** runs the action. See [Skip approval cards](#skip-approval-cards).
-6. **Outside content alone.** Once a request has read a web page or another agent's message, sending or changing anything asks.
+6. **Outside content alone.** Once a request has read a web page, sending or changing anything asks.
 7. **Your words name the target.** "Email lena@example.com the notes" runs when every recipient, including cc and bcc, or other target in the action is in your own message, exactly. A value Mates can't identify counts as a target. A name isn't enough when the action uses an address. If your message says "don't", "except" or "stop", Mates asks.
 8. **Anything else asks.**
 
@@ -219,7 +219,7 @@ sequenceDiagram
   participant Server
   participant App as Slack
   You->>Mates: Tell the team the report is ready
-  Nod->>Server: Post in the team channel
+  Mates->>Server: Post in the team channel
   Server->>Server: Checker: not clearly asked
   Server-->>You: Slack: send message? Account, fields, why
   You->>Server: yes
