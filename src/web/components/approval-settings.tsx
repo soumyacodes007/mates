@@ -156,7 +156,7 @@ export function ApprovalSettings() {
         <div className="account-region">
           <SettingRow
             title="Skip approval cards"
-            hint="Mates acts without showing a card when your words already cover the action. Skipping goes further: it also runs actions you didn’t ask for, including in routines. You take that risk."
+            hint="Mates acts without a card when your message names exactly who or what it acts on. Skipping goes further: it also runs actions you didn’t ask for, including in routines. Payments, deletes, sign-ins and your own rules still ask."
           >
             {everything ? (
               <Button

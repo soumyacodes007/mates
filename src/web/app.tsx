@@ -552,9 +552,13 @@ function Workspace({
                   }}
                 />
               )}
-              {agentSlug && currentAgent && <AgentDmPage agent={currentAgent} />}
-              {computerSlug && currentAgent && <CloudComputerPage agent={currentAgent} />}
-              {currentRoom && <RoomPage room={currentRoom} agents={agents} />}
+              {agentSlug && currentAgent && (
+                <AgentDmPage key={`chat-${currentAgent.id}`} agent={currentAgent} />
+              )}
+              {computerSlug && currentAgent && (
+                <CloudComputerPage key={`computer-${currentAgent.id}`} agent={currentAgent} />
+              )}
+              {currentRoom && <RoomPage key={currentRoom.id} room={currentRoom} agents={agents} />}
               {(path === '/rooms/new' || newRoomOpen) && (
                 <NewRoomDialog
                   agents={agents}

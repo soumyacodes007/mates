@@ -243,3 +243,6 @@ export interface Workspace {
   open(input: { threadId: string; workspacePath: string; signal: AbortSignal }): WorkspaceSession;
   dispose(): void | Promise<void>;
 }
+export type RoutedWorkspace = Omit<Workspace, 'open'> & {
+  open(input: Parameters<Workspace['open']>[0]): WorkspaceSession | Promise<WorkspaceSession>;
+};

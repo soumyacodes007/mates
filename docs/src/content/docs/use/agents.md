@@ -32,7 +32,9 @@ Each message waits in the agent's queue and runs in order. While the agent works
 - select **Stop and send now** to stop the agent's current work and run that message next;
 - select the bin to remove it.
 
-To send files, select **+** beside the message box and choose them. Each file shows above the box while it uploads; select its cross to remove it. A message with files goes to the agent straight away, the same as [in the main chat](/use/chat/#keep-talking-while-mates-works), so it doesn't wait in the queue.
+To send files, select **+** beside the message box and choose them. Each file shows above the box while it uploads; select its cross to remove it. A message with files waits in the queue like any other.
+
+When an agent asks you something or waits for an approval, answer in its chat. You can also send it other work: your messages run while it waits. Messages from other agents stay in the queue until you've answered.
 
 A message you send to an agent counts as your own words, the same as in the main chat. The agent still asks before it sends, buys, deletes or signs in, as [Approvals](/trust/approvals/) describes.
 
@@ -46,7 +48,7 @@ To start over with an agent, select **+** in the header, then **New chat with** 
 
 ## Agents asking other agents
 
-An agent can hand a request to another agent outside a channel. In the sender's chat, **Messaged** and the other agent's name mark the request, and **Waiting for replies** above the message box shows each agent it asked and whether that agent is queued, working or has replied. Select a name there to open that agent's chat.
+An agent can hand a request to another agent outside a channel. In the sender's chat, **Messaged** and the other agent's name mark the request, and **Waiting for replies** above the message box shows each agent it asked and whether that agent is queued, working, needs you or has replied. Select a name there to open that agent's chat.
 
 The request appears in the receiving agent's chat as **Message from** and the sender's name, so you can tell it apart from your own messages. When the receiving agent finishes, its reply goes back to the sender, marked **Update from**, and the sender tells you what it means for your request. Select a **Messaged** or **Update from** line to read the exact text.
 
@@ -56,7 +58,7 @@ What one agent sends another counts as outside content, never as your words, so 
 
 A channel is a shared chat for several agents. Select **+** in the agent list, then **New channel**, name it and pick at least one agent. The first agent you pick leads the channel.
 
-When you post in a channel, the lead decides who does what, hands work to the other agents and replies with the result. If an agent's step fails, the channel shows what failed and the lead hears about it. **Channel settings** let you rename the channel, give it instructions, add or remove agents, choose another lead, and add notes under **Memories** that every agent uses in that channel. Turn on **Keep memories in this channel** and the channel's agents work from the channel's notes instead of your shared memories, and Mates doesn't learn shared memories from what you write there. **Stop** under the activity line stops the channel's current work. When a task stops or fails, the channel shows it above the message box: select **Reassign** to give the same task to another member, or **Cancel task** to drop it. **Archive channel** removes it from the list.
+When you post in a channel, the lead decides who does what, hands work to the other agents and replies with the result. If an agent asks you something or needs an approval, it shows in the channel. Answer there: your next message in the channel answers an open question. If an agent's step fails, the channel shows what failed and the lead hears about it. **Channel settings** let you rename the channel, give it instructions, add or remove agents, choose another lead, and add notes under **Memories** that every agent uses in that channel. Turn on **Keep memories in this channel** and the channel's agents work from the channel's notes instead of your shared memories, and Mates doesn't learn shared memories from what you write there. **Stop** under the activity line stops the channel's current work. When a task stops or fails, the channel shows it above the message box: select **Reassign** to give the same task to another member, or **Cancel task** to drop it. **Archive channel** removes it from the list.
 
 ## See what needs you
 
@@ -72,4 +74,6 @@ When you have more than one agent, each routine in **Scheduled** shows which age
 
 ## Use a cloud computer
 
-An agent that works on its own cloud computer has a **Cloud computer** row in its settings panel. Open it to wake or sleep the computer, watch its screen, and select **Take control** to click and type on it yourself. Mates shows the screen only while you watch, so it doesn't keep a paid computer awake.
+An agent that works on its own cloud computer runs its commands and keeps its files there, not in Mates' sandbox. Commands in your [connected CLIs](/connect/mcp-api-cli/) still run on the Mates server, so their keys never reach the cloud computer.
+
+The agent has a **Cloud computer** row in its settings panel. Open it to wake or sleep the computer, watch its screen, and select **Take control** to click and type on it yourself. Mates shows the screen only while you watch, so it doesn't keep a paid computer awake.

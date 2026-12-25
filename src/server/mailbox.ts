@@ -10,13 +10,23 @@ import {
   type MailboxDelivery,
   type SenderKind,
 } from '../shared/multi-agent.ts';
+import type { Artifact } from '../shared/contracts.ts';
 import type { AgentsService } from './agents.ts';
-import { transaction } from './transaction.ts';
+import { afterCommit, transaction } from './transaction.ts';
+import { requestTurnsSql, waitingTurnSql } from './turn-chain.ts';
+
+const artifactSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  mimeType: z.string(),
+  size: z.number(),
+  url: z.string(),
+});
 
 const enqueueSchema = z
   .object({
-    text: z.string().trim().min(1).max(32_000),
-    attachments: z.array(z.unknown()).max(20).default([]),
+    text: z.string().trim().max(32_000),
+    attachments: z.array(artifactSchema).max(20).default([]),
     senderKind: z.enum(senderKinds).default('owner'),
     senderAgentId: z.uuid().nullable().optional(),
     channelTaskId: z.uuid().nullable().optional(),
@@ -24,9 +34,31 @@ const enqueueSchema = z
     hops: z.number().int().min(0).max(maxAgentHops).default(0),
     replyToDeliveryId: z.uuid().nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => input.text || input.attachments.length, 'Write a message or attach a file.');
 
-const ownerMessageSchema = z.object({ text: z.string().trim().min(1).max(32_000) }).strict();
+const ownerMessageSchema = z
+  .object({
+    text: z.string().trim().max(32_000).default(''),
+    attachmentIds: z.array(z.uuid()).max(20).default([]),
+  })
+  .strict()
+  .refine((input) => input.text || input.attachmentIds.length, 'Write a message or attach a file.');
+
+export async function stopTurns(
+  client: PoolClient,
+  ownerId: string,
+  column: 'id' | 'channel_task_id',
+  ids: string[],
+): Promise<string[]> {
+  const { rows } = await client.query<{ id: string }>(
+    `UPDATE turns SET status='cancelled',finished_at=now(),withdrawn=true
+     WHERE owner_id=$1 AND ${column}=ANY($2::uuid[]) AND status IN ('queued','running','waiting')
+     RETURNING id`,
+    [ownerId, ids],
+  );
+  return rows.map((row) => row.id);
+}
 
 export function refuseCodeForAgents(text: string) {
   if (codeForAgents(text))
@@ -97,6 +129,7 @@ export function createMailboxService(options: {
   onQueueChanged?: (agentId: string) => void;
   onDrainRequested?: (agentId: string) => void;
   onCancelTurn?: (turnId: string) => Promise<void>;
+  attachments?: (client: PoolClient, ids: string[]) => Promise<Artifact[]>;
 }) {
   const { pool, ownerId, agents } = options;
 
@@ -139,8 +172,12 @@ export function createMailboxService(options: {
       return toDelivery(rows[0]!);
     };
     const delivery = client ? await run(client) : await transaction(run, pool);
-    options.onQueueChanged?.(agentId);
-    options.onDrainRequested?.(agentId);
+    const notify = () => {
+      options.onQueueChanged?.(agentId);
+      options.onDrainRequested?.(agentId);
+    };
+    if (client) afterCommit(client, notify);
+    else notify();
     return delivery;
   }
 
@@ -216,6 +253,7 @@ export function createMailboxService(options: {
         [ownerId, validAgent, validDelivery],
       );
       if (!rows[0]) fail('Delivery not found or already finished.', 404);
+      if (rows[0].turn_id) await stopTurns(client, ownerId, 'id', [rows[0].turn_id]);
       return toDelivery(rows[0]);
     }, pool);
     if (cancelled.turnId && options.onCancelTurn) await options.onCancelTurn(cancelled.turnId);
@@ -246,7 +284,7 @@ export function createMailboxService(options: {
     return listQueue(validAgent);
   }
 
-  async function claimNext(agentId: string, turnId?: string): Promise<MailboxDelivery | null> {
+  async function claimNext(agentId: string): Promise<MailboxDelivery | null> {
     const validAgent = z.uuid().parse(agentId);
     const claimed = await transaction(async (client) => {
       const active = await client.query<{ id: string }>(
@@ -257,22 +295,34 @@ export function createMailboxService(options: {
       );
       if (active.rows[0]) return null;
       const next = await client.query<MailboxRow>(
-        `SELECT ${columns} FROM mailbox_deliveries
+        `SELECT ${columns} FROM mailbox_deliveries d
          WHERE owner_id=$1 AND recipient_agent_id=$2 AND status='queued'
+           AND (sender_kind='owner' OR channel_task_id IS NOT NULL OR NOT EXISTS (
+             SELECT 1 FROM turns w WHERE w.owner_id=d.owner_id AND w.session_id=d.thread_id AND ${waitingTurnSql('w')}))
          ORDER BY position ASC, created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`,
         [ownerId, validAgent],
       );
       if (!next.rows[0]) return null;
       const { rows } = await client.query<MailboxRow>(
-        `UPDATE mailbox_deliveries SET status='running', turn_id=$4, updated_at=now()
+        `UPDATE mailbox_deliveries SET status='running', turn_id=NULL, updated_at=now()
          WHERE owner_id=$1 AND recipient_agent_id=$2 AND id=$3
          RETURNING ${columns}`,
-        [ownerId, validAgent, next.rows[0].id, turnId ?? null],
+        [ownerId, validAgent, next.rows[0].id],
       );
       return toDelivery(rows[0]!);
     }, pool);
     if (claimed) options.onQueueChanged?.(validAgent);
     return claimed;
+  }
+
+  async function release(deliveryId: string): Promise<void> {
+    const { rows } = await pool.query<{ recipient_agent_id: string }>(
+      `UPDATE mailbox_deliveries SET status='queued', updated_at=now()
+       WHERE owner_id=$1 AND id=$2 AND status='running' AND turn_id IS NULL
+       RETURNING recipient_agent_id`,
+      [ownerId, z.uuid().parse(deliveryId)],
+    );
+    if (rows[0]) options.onQueueChanged?.(rows[0].recipient_agent_id);
   }
 
   async function complete(
@@ -309,8 +359,9 @@ export function createMailboxService(options: {
     const current = input.turnId
       ? (
           await pool.query<{ hops: number }>(
-            `SELECT hops FROM mailbox_deliveries WHERE owner_id=$1 AND turn_id=$2
-             ORDER BY created_at DESC LIMIT 1`,
+            `${requestTurnsSql}
+             SELECT hops FROM mailbox_deliveries WHERE owner_id=$1 AND turn_id IN (SELECT id FROM line)
+             ORDER BY hops DESC LIMIT 1`,
             [ownerId, z.uuid().parse(input.turnId)],
           )
         ).rows[0]?.hops
@@ -365,8 +416,9 @@ export function createMailboxService(options: {
     if (!reply) return null;
     const messageId = randomUUID();
     const { rows } = await pool.query<MailboxRow & { hops: number }>(
-      `UPDATE mailbox_deliveries SET reply_message_id=$3, updated_at=now()
-       WHERE owner_id=$1 AND turn_id=$2 AND sender_kind='agent' AND sender_agent_id IS NOT NULL
+      `${requestTurnsSql}
+       UPDATE mailbox_deliveries SET reply_message_id=$3, updated_at=now()
+       WHERE owner_id=$1 AND turn_id IN (SELECT id FROM line) AND sender_kind='agent' AND sender_agent_id IS NOT NULL
          AND channel_task_id IS NULL AND reply_to_delivery_id IS NULL AND reply_message_id IS NULL
        RETURNING ${columns},hops`,
       [ownerId, validTurn, messageId],
@@ -410,9 +462,11 @@ export function createMailboxService(options: {
       reply_message_id: string | null;
       reply_text: string | null;
       reply_at: Date | null;
+      needs_owner: boolean;
     }>(
       `SELECT d.id,d.recipient_agent_id,d.text,d.status,d.created_at,d.updated_at,d.reply_message_id,
-         m.text AS reply_text,m.created_at AS reply_at
+         m.text AS reply_text,m.created_at AS reply_at,
+         EXISTS(SELECT 1 FROM turns w WHERE w.owner_id=d.owner_id AND w.id=d.turn_id AND ${waitingTurnSql('w')}) AS needs_owner
        FROM mailbox_deliveries d
        LEFT JOIN messages m ON m.id=d.reply_message_id AND m.owner_id=d.owner_id
        WHERE d.owner_id=$1 AND d.sender_agent_id=$2 AND d.sender_kind='agent'
@@ -427,6 +481,7 @@ export function createMailboxService(options: {
       recipientAgentId: row.recipient_agent_id,
       text: row.text,
       status: row.status as AgentHandoff['status'],
+      needsOwner: row.needs_owner,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
       reply:
@@ -450,9 +505,17 @@ export function createMailboxService(options: {
     });
 
     app.post<{ Params: { id: string } }>('/api/agents/:id/queue', async (request, reply) => {
-      const { text } = ownerMessageSchema.parse(request.body);
+      const { text, attachmentIds } = ownerMessageSchema.parse(request.body);
       refuseCodeForAgents(text);
-      const delivery = await enqueue(request.params.id, { text, senderKind: 'owner' });
+      const agentId = z.uuid().parse(request.params.id);
+      const delivery = await transaction(async (client) => {
+        if (attachmentIds.length && !options.attachments)
+          fail('Files cannot be sent to an agent here.', 409);
+        const attachments = attachmentIds.length
+          ? await options.attachments!(client, attachmentIds)
+          : [];
+        return enqueue(agentId, { text, attachments, senderKind: 'owner' }, client);
+      }, pool);
       return reply.code(201).send({ delivery });
     });
 
@@ -470,7 +533,7 @@ export function createMailboxService(options: {
     app.patch<{ Params: { id: string; deliveryId: string } }>(
       '/api/agents/:id/queue/:deliveryId',
       async (request) => {
-        const { text } = ownerMessageSchema.parse(request.body);
+        const { text } = editDeliverySchema.parse(request.body);
         refuseCodeForAgents(text);
         return { delivery: await edit(request.params.id, request.params.deliveryId, { text }) };
       },
@@ -492,6 +555,7 @@ export function createMailboxService(options: {
     cancel,
     sendNow,
     claimNext,
+    release,
     complete,
     sendAgentMessage,
     relayReply,

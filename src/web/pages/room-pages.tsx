@@ -4,8 +4,10 @@ import { LineIcon } from '../components/line-icons';
 import { errorMessage } from '../lib/api';
 import { formatTime } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
+import type { Message } from '../../shared/contracts';
 import {
   activeTaskStatuses,
+  answerIn,
   botImage,
   cancelRoomTask,
   createRoom,
@@ -15,12 +17,13 @@ import {
   reassignRoomTask,
   updateRoom,
   useRoomTasks,
+  useScopedMessages,
   useScopedMemory,
   type AgentChannel,
   type AgentProfile,
   type ChannelTask,
 } from '../lib/agents';
-import { MessageBox } from './agent-pages';
+import { MessageBox, ScopedMessage, sendScopedCode } from './agent-pages';
 import {
   MemoryList,
   Section,
@@ -142,10 +145,15 @@ type Entry =
   | { kind: 'owner'; id: string; text: string }
   | { kind: 'marker'; id: string; verb: string; agentId: string; at: string }
   | { kind: 'result'; id: string; agentId: string; text: string }
-  | { kind: 'stopped'; id: string; agentId: string; status: ChannelTask['status'] };
+  | { kind: 'stopped'; id: string; agentId: string; status: ChannelTask['status'] }
+  | { kind: 'message'; id: string; message: Message };
 
-function timeline(tasks: ChannelTask[]) {
-  const entries: (Entry & { at: string })[] = [];
+function timeline(tasks: ChannelTask[], exchanges: Message[]) {
+  const entries: (Entry & { at: string })[] = exchanges.map((message) =>
+    message.role === 'user'
+      ? { kind: 'owner', id: message.id, text: message.text, at: message.createdAt }
+      : { kind: 'message', id: message.id, message, at: message.createdAt },
+  );
   let lastOwner: { text: string; at: number } | undefined;
   for (const task of [...tasks].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const at = Date.parse(task.createdAt);
@@ -189,12 +197,40 @@ function timeline(tasks: ChannelTask[]) {
 }
 
 export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentProfile[] }) {
-  const { tasks, loaded, refresh } = useRoomTasks(room.id);
+  const { tasks, loaded, refresh: refreshTasks } = useRoomTasks(room.id);
   const [error, setError] = useState('');
   const byId = (id: string | null) => agents.find((agent) => agent.id === id);
   const members = room.memberAgentIds.flatMap((id) => byId(id) ?? []);
-  const entries = timeline(tasks);
   const active = tasks.filter((task) => activeTaskStatuses.includes(task.status));
+  const target = { channelId: room.id };
+  const {
+    messages,
+    codes,
+    questionId,
+    refresh: refreshMessages,
+  } = useScopedMessages(target, active.length > 0);
+  const refresh = () => Promise.all([refreshTasks(), refreshMessages()]);
+  const codeKinds = new Map(codes.map((request) => [request.turnId, request.kind]));
+  const answered = new Set(messages.map((message) => message.replyToMessageId));
+  const entries = timeline(
+    tasks,
+    messages.filter((message, index) =>
+      message.role === 'user'
+        ? message.turnId
+        : message.id === questionId ||
+          message.approval ||
+          message.answerChoices ||
+          answered.has(message.id) ||
+          (codeKinds.has(message.turnId ?? '') &&
+            !messages.slice(index + 1).some((later) => later.turnId === message.turnId)),
+    ),
+  );
+  const waiting =
+    Boolean(questionId) ||
+    codes.length > 0 ||
+    messages.some(
+      (message) => message.approval?.state === 'pending' || message.answerChoicesPending,
+    );
   const working = [...new Set(active.map((task) => task.assigneeAgentId))].flatMap(
     (id) => byId(id) ?? [],
   );
@@ -218,6 +254,19 @@ export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentPr
                 return (
                   <div key={entry.id} className="preview-user">
                     <div className="preview-bubble is-sent">{entry.text}</div>
+                  </div>
+                );
+              if (entry.kind === 'message')
+                return (
+                  <div key={entry.id} className="chat-page agent-messages">
+                    <div className="messages">
+                      <ScopedMessage
+                        target={target}
+                        message={entry.message}
+                        codeRequest={codeKinds.get(entry.message.turnId ?? '')}
+                        refresh={refresh}
+                      />
+                    </div>
                   </div>
                 );
               const agent = byId(entry.agentId);
@@ -276,12 +325,20 @@ export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentPr
       <MessageBox
         name={room.name}
         onSend={async (text) => {
-          await postToRoom(room.id, text);
+          if (!(await sendScopedCode(target, codes, text))) {
+            if (questionId) await answerIn(target, questionId, text);
+            else await postToRoom(room.id, text);
+          }
           await refresh();
         }}
         above={
           <>
             {error && <Notice>{error}</Notice>}
+            {questionId && (
+              <div className="preview-activity agent-room-activity">
+                <span>Your next message answers the question above.</span>
+              </div>
+            )}
             {stopped && !active.length && (
               <StoppedTask
                 room={room}
@@ -296,7 +353,11 @@ export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentPr
                 <Face agent={working[0]} size={18} />
                 <span>
                   <b>{working.map((agent) => agent.name).join(', ')}</b>{' '}
-                  {working.length > 1 ? 'are' : 'is'} working
+                  {working.length > 1
+                    ? 'are working'
+                    : waiting
+                      ? 'is waiting for you'
+                      : 'is working'}
                 </span>
                 {activeRoots.length > 0 && (
                   <Button

@@ -49,7 +49,7 @@ import {
   sendQueuedMessageNow,
   submitUserMessage,
 } from './thread.ts';
-import { reactionReplySql } from './turn-chain.ts';
+import { laterSupersedingTurnSql, reactionReplySql } from './turn-chain.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { accessKey, registerLocalAccess } from './access.ts';
 import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.ts';
@@ -596,10 +596,31 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return {
       messages: await messageViews(page.reverse()),
       hasMore: rows.rows.length > 60,
-      ...(query.agentId
+      ...(query.agentId || query.channelId
         ? {
             verificationRequests:
               (await dependencies.verification?.pending('web', targetThreadId)) ?? [],
+            questionId:
+              (
+                await pool.query<{ id: string }>(
+                  `SELECT m.id FROM turns u JOIN messages m ON m.turn_id=u.id AND m.owner_id=u.owner_id
+                   WHERE u.owner_id=$1 AND u.thread_id=$2 AND u.status='waiting' AND u.waiting_reason='question'
+                     AND u.handoff_browser_id IS NULL AND m.role='assistant' AND m.answer_choices IS NULL
+                     AND m.id=(SELECT q.id FROM messages q WHERE q.turn_id=u.id AND q.owner_id=u.owner_id
+                       AND q.role='assistant' ORDER BY q.created_at DESC,q.id DESC LIMIT 1)
+                     AND NOT ${laterSupersedingTurnSql}
+                   ORDER BY m.created_at,m.id LIMIT 1`,
+                  [ownerId, targetThreadId],
+                )
+              ).rows[0]?.id ?? null,
+            working: Boolean(
+              (
+                await pool.query(
+                  "SELECT 1 FROM turns WHERE owner_id=$1 AND thread_id=$2 AND session_id=$2 AND status IN ('queued','running') LIMIT 1",
+                  [ownerId, targetThreadId],
+                )
+              ).rowCount,
+            ),
           }
         : {}),
     } satisfies MessageHistoryPage;
@@ -678,10 +699,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }
     const signal = await messageIntakeSignal(arrival, input);
     const target =
-      input.agentId && dependencies.resolveTargetThread
+      (input.agentId || input.channelId) && dependencies.resolveTargetThread
         ? await dependencies.resolveTargetThread({
             threadId: input.threadId,
             agentId: input.agentId,
+            channelId: input.channelId,
           })
         : { threadId: input.threadId, agentId: input.agentId };
     const verification =
@@ -689,7 +711,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
         ? undefined
         : await dependencies.verification?.accept(input.text, {
             ...input,
-            ...(input.agentId ? { threadId: undefined, agentThreadId: target.threadId } : {}),
+            ...(input.agentId || input.channelId
+              ? { threadId: undefined, agentThreadId: target.threadId }
+              : {}),
             clientMessageId,
             channel: 'web',
             signal,
@@ -699,7 +723,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       throw Object.assign(new Error('This verification request is no longer available.'), {
         statusCode: 409,
       });
-    if (input.agentId && !input.questionAnswer && !input.approvalAnswer)
+    if ((input.agentId || input.channelId) && !input.questionAnswer && !input.approvalAnswer)
       refuseCodeForAgents(input.text);
     if (!publicConfiguration().llmReady)
       throw Object.assign(
@@ -712,7 +736,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
     );
     if (result.rowCount !== input.attachmentIds.length)
       throw Object.assign(new Error('An attachment is unavailable.'), { statusCode: 400 });
-    if (input.channelId && dependencies.postChannelMessage) {
+    if (input.channelId && !input.replyToMessageId && dependencies.postChannelMessage) {
+      if (input.attachmentIds.length)
+        throw Object.assign(
+          new Error('Files can’t be sent to a channel. Send them to one agent instead.'),
+          { statusCode: 400 },
+        );
       const posted = await dependencies.postChannelMessage(input.channelId, input.text);
       return {
         threadId: posted.threadId,

@@ -5,6 +5,7 @@ import { withTurnLock, type TurnRef } from './thread.ts';
 import { turnOrigin, type ApprovalRepeat } from './approvals.ts';
 import { trustBasis, type TrustBasis, type TrustWords } from './trust-basis.ts';
 import {
+  scheduledTexts,
   ownerInstructionPolicy,
   ownerChatRevision,
   recentOwnerWords,
@@ -18,7 +19,7 @@ import {
 } from './owner-instructions.ts';
 
 import { createTrustReview } from './trust-review.ts';
-import { evaluateApprovalPolicy } from './approval-policy.ts';
+import { evaluateApprovalPolicy, hasNegation, namesTarget } from './approval-policy.ts';
 import type { ApprovalBypassesService } from './approval-bypasses.ts';
 import type { TaintTracker } from './taint.ts';
 
@@ -56,6 +57,15 @@ export function createTrust(options: {
 }) {
   const { pool, ownerId } = options;
   const review = createTrustReview(options);
+
+  const actingOutside = (turn: TurnRef, acts = true) =>
+    withTurnLock(turn.turnId, async (client) => {
+      if (acts)
+        await client.query(
+          'UPDATE turns SET outside_action_at=COALESCE(outside_action_at,now()) WHERE id=$1 AND owner_id=$2',
+          [turn.turnId, ownerId],
+        );
+    });
 
   async function check(
     turn: TurnRef,
@@ -187,46 +197,71 @@ export function createTrust(options: {
           }
         : {};
     if (options.deterministic?.enabled) {
-      const taint = await options.deterministic.taint.read(turn.turnId);
+      const [taint, conversationTaint] = await Promise.all([
+        options.deterministic.taint.read(turn.turnId),
+        options.deterministic.taint.readConversation(turn.turnId),
+      ]);
       const appSlug = action.includes('_') ? action.split('_')[0]!.toLowerCase() : undefined;
       const bypassActive = await options.deterministic.bypasses.isBypassActive({
         appSlug,
         routineId: origin.source === 'schedule' ? origin.scheduleId : undefined,
       });
-      const ownerWords = (words.userMessages ?? [])
-        .filter((message) => message.canAuthorize !== false)
-        .map((message) => message.text)
-        .join('\n');
-      const sourceKind: 'user' | 'schedule' | 'event' | 'resume' | 'task' =
-        origin.source === 'schedule' || origin.source === 'event' ? origin.source : 'user';
+      const said = [
+        ...(words.userMessages ?? []).map((message) => ({ ...message, kind: 'message' as const })),
+        ...(words.scheduledInstructions ?? []).map((message) => ({
+          ...message,
+          kind: 'schedule' as const,
+        })),
+      ].filter((message) => message.canAuthorize !== false && message.text.trim());
+      const approvedAt = Date.parse(words.scheduledApproval?.at ?? '');
+      const narrowed = said.some(
+        (message) =>
+          message.kind === 'schedule' &&
+          Date.parse(message.at) > approvedAt &&
+          hasNegation(message.text),
+      );
+      const approvalId = narrowed ? undefined : words.scheduledApproval?.id;
       const decision = evaluateApprovalPolicy({
         action,
         args,
-        ownerWords,
-        source: sourceKind,
-        scheduleApproved: Boolean(words.scheduledApproval),
+        ownerWords: [
+          ...said.map((message) => message.text),
+          ...(approvalId ? scheduledTexts({ scheduledApproval: words.scheduledApproval }) : []),
+        ].join('\n'),
+        scheduleApproved: Boolean(approvalId),
+        rules: words.userRules,
         taint,
+        conversationTaint,
         bypassActive,
       });
       if (!decision.confirm) {
-        return {
-          confirm: false as const,
-          basis: {
-            source: decision.via,
-            reason: decision.via,
-          } as unknown as TrustBasis,
-          ...revision,
-          ...changeFor(),
-        };
+        const basis = ((): TrustBasis => {
+          if (decision.via === 'read' || decision.via === 'bypass') return { kind: decision.via };
+          const source =
+            decision.via === 'owner_words'
+              ? said.findLast((message) =>
+                  decision.targets.some((target) => namesTarget(message.text, target)),
+                )
+              : undefined;
+          if (!source) return { kind: 'scheduleApproval', approvalId: approvalId! };
+          const quote = source.text.slice(0, 300);
+          return source.kind === 'message'
+            ? { kind: 'message', messageId: source.id!, quote }
+            : { kind: 'schedule', quote, ...(source.id ? { messageId: source.id } : {}) };
+        })();
+        if (basis.kind !== 'read') await actingOutside(turn);
+        return { confirm: false as const, basis, ...revision, ...changeFor() };
       }
       return {
         confirm: true as const,
         reason:
-          origin.source === 'event'
-            ? 'background'
-            : origin.source === 'schedule'
-              ? 'schedule'
-              : 'unrequested',
+          decision.reason === 'owner_rule'
+            ? 'rule'
+            : origin.source === 'event'
+              ? 'background'
+              : origin.source === 'schedule'
+                ? 'schedule'
+                : 'unrequested',
         ...revision,
         ...changeFor(),
       };
@@ -319,13 +354,7 @@ export function createTrust(options: {
         JSON.stringify([words.userRules ?? '', words.standingInstruction ?? '']);
       if (permission(latest) !== permission(captured))
         throw new Error('The owner rules changed while this action was being checked.');
-      await withTurnLock(turn.turnId, async (client) => {
-        if (basis.kind !== 'read')
-          await client.query(
-            'UPDATE turns SET outside_action_at=COALESCE(outside_action_at,now()) WHERE id=$1 AND owner_id=$2',
-            [turn.turnId, ownerId],
-          );
-      });
+      await actingOutside(turn, basis.kind !== 'read');
       unchanged();
       return { confirm: false, basis, ...revision, ...instructionChange };
     }

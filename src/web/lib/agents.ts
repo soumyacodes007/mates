@@ -204,7 +204,11 @@ export function useAgentQueue(agentId: string) {
 
 export function useAgentHandoffs(agentId: string) {
   const page = usePolled<{ handoffs: AgentHandoff[] }>(`/api/agents/${agentId}/handoffs`, (data) =>
-    Boolean(data?.handoffs.some((item) => item.status === 'queued' || item.status === 'running')),
+    Boolean(
+      data?.handoffs.some(
+        (item) => item.needsOwner || item.status === 'queued' || item.status === 'running',
+      ),
+    ),
   );
   return { handoffs: page.data?.handoffs ?? [], refresh: page.refresh };
 }
@@ -232,12 +236,16 @@ export function useScopedMemory(path: string) {
   };
 }
 
-export function useAgentMessages(agentId: string, active: boolean) {
+export type ChatTarget = { agentId: string } | { channelId: string };
+
+export function useScopedMessages(target: ChatTarget, active: boolean) {
   const page = usePolled<MessageHistoryPage>(
-    `/api/messages?agentId=${encodeURIComponent(agentId)}`,
-    (data) => active || Boolean(data?.verificationRequests?.length),
+    `/api/messages?${new URLSearchParams(target)}`,
+    (data) => active || Boolean(data?.working || data?.verificationRequests?.length),
   );
   return {
+    working: page.data?.working ?? false,
+    questionId: page.data?.questionId ?? null,
     messages: page.data?.messages ?? [],
     codes: page.data?.verificationRequests ?? [],
     loaded: page.data !== null,
@@ -245,32 +253,32 @@ export function useAgentMessages(agentId: string, active: boolean) {
   };
 }
 
-export async function sendToAgent(agentId: string, text: string) {
+export async function sendToAgent(agentId: string, text: string, attachments: Artifact[] = []) {
   await api(`/api/agents/${agentId}/queue`, {
     method: 'POST',
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, attachmentIds: attachments.map((artifact) => artifact.id) }),
   });
   await api(`/api/agents/${agentId}/drain`, { method: 'POST' });
 }
 
-export async function sendAgentFiles(agentId: string, text: string, attachments: Artifact[]) {
-  await api<SubmitMessageResponse>('/api/messages', {
+export async function answerIn(
+  target: ChatTarget,
+  replyToMessageId: string,
+  text: string,
+  answer: Record<string, unknown> = {},
+) {
+  await api('/api/messages', {
     method: 'POST',
-    body: JSON.stringify({
-      text,
-      agentId,
-      attachmentIds: attachments.map((artifact) => artifact.id),
-      clientMessageId: crypto.randomUUID(),
-    }),
+    body: JSON.stringify({ text, ...target, replyToMessageId, ...answer }),
   });
 }
 
-export async function sendAgentCode(agentId: string, requestId: string, text: string) {
+export async function sendCode(target: ChatTarget, requestId: string, text: string) {
   const result = await api<SubmitMessageResponse>('/api/messages', {
     method: 'POST',
     body: JSON.stringify({
       text,
-      agentId,
+      ...target,
       verificationRequestId: requestId,
       clientMessageId: crypto.randomUUID(),
     }),

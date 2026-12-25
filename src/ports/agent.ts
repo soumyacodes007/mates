@@ -203,6 +203,7 @@ export interface RuntimeContext {
     source?: Artifact['source'];
   }>;
   emit(type: string, summary: string, event?: ExecutionEvent): Promise<void>;
+  sawContent?(tool: string, params: unknown): Promise<void>;
   reply(
     text: string,
     streamId?: string,

@@ -281,11 +281,19 @@ export function createAgentPhoneConnector(options: {
         JSON.stringify(event.data),
       ],
     );
-    if (!stored.rowCount || event.type !== 'call.ended') return { duplicate: !stored.rowCount };
+    const duplicate = !stored.rowCount;
+    if (event.type !== 'call.ended') return { duplicate };
+    if (duplicate) {
+      const told = await pool.query(
+        'SELECT 1 FROM agentphone_events WHERE owner_id=$1 AND id=$2 AND turn_id IS NOT NULL',
+        [ownerId, event.id],
+      );
+      if (told.rowCount) return { duplicate };
+    }
     const ended = endedSchema.safeParse(event.data);
-    if (!ended.success) return { duplicate: false };
+    if (!ended.success) return { duplicate };
     const data = ended.data;
-    if (!data.transcript.length && !data.summary) return { duplicate: false };
+    if (!data.transcript.length && !data.summary) return { duplicate };
     const agent = await boundAgent((await settings()).agentId, data.matesAgentId);
     const threadId = await agents.ensureDmThread(agent.id);
     const turnId = await startTurn(
@@ -297,7 +305,7 @@ export function createAgentPhoneConnector(options: {
       event.id,
       turnId,
     ]);
-    return { duplicate: false, turnId };
+    return { duplicate, turnId };
   }
 
   async function runTool(token: string, input: z.infer<typeof toolSchema>) {

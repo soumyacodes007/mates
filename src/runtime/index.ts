@@ -30,7 +30,7 @@ import {
   OutputLimitError,
   ToolFailureError,
 } from '../ports/agent.ts';
-import type { Computer, Workspace } from '../ports/computer.ts';
+import type { Computer, RoutedWorkspace } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
@@ -212,7 +212,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export function createAgentRuntime(dependencies: {
   agent: Agent;
   computer: Computer;
-  workspace: Workspace;
+  workspace: RoutedWorkspace;
   skills?: SkillLibrary;
   documentation?: Documentation;
   flights?: FlightSearch;
@@ -592,6 +592,7 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           const output = await untilAborted(execute(), signal);
           signal.throwIfAborted();
+          await context.sawContent?.(name, params);
           if (name === 'computer') learnComputerApps(params, output);
           if (
             name === 'send_message' &&
@@ -660,6 +661,7 @@ export function createAgentRuntime(dependencies: {
           }
           end({ status: 'succeeded', output: fullOutput === undefined ? output : toolResult });
         } catch (error) {
+          await context.sawContent?.(name, params).catch(() => {});
           if (!stopped)
             await context
               .emit(
@@ -750,7 +752,7 @@ export function createAgentRuntime(dependencies: {
           );
       }
       await mkdir(context.workspacePath, { recursive: true, mode: 0o700 });
-      const rootWorkspace = dependencies.workspace.open(context);
+      const rootWorkspace = await dependencies.workspace.open(context);
       let workspace = rootWorkspace;
       if (context.taskContext) {
         const path = `${rootWorkspace.path}/tasks/${context.taskContext.id}`;

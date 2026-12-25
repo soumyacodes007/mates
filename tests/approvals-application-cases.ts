@@ -1393,7 +1393,7 @@ export const approvalCases = inParts(
           assert.match(
             (await pool.query('SELECT error FROM turns WHERE id=$1', [refused])).rows[0].error ??
               JSON.stringify(results.get(refused)),
-            /did not ask for a model/,
+            /did not name GPT-6 Luna for this task/,
           );
           assert.equal(
             (await pool.query("SELECT 1 FROM tasks WHERE title='Unasked routed research'"))

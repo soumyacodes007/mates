@@ -12,8 +12,9 @@ import {
 } from '../shared/multi-agent.ts';
 import type { AgentChannelsService } from './agent-channels.ts';
 import type { MailboxService } from './mailbox.ts';
-import { refuseCodeForAgents } from './mailbox.ts';
-import { transaction } from './transaction.ts';
+import { refuseCodeForAgents, stopTurns } from './mailbox.ts';
+import { afterCommit, transaction } from './transaction.ts';
+import { requestTurnsSql } from './turn-chain.ts';
 
 const resourceList = z
   .array(z.string().trim().min(1).max(240))
@@ -471,9 +472,10 @@ export function createChannelTasksService(options: {
   async function finishFromTurn(turnId: string, succeeded: boolean) {
     const task = (
       await pool.query<{ id: string; assignee_agent_id: string; error: string | null }>(
-        `SELECT t.id,t.assignee_agent_id,u.error FROM channel_tasks t
-         JOIN turns u ON u.id=t.turn_id AND u.owner_id=t.owner_id
-         WHERE t.owner_id=$1 AND t.turn_id=$2 AND t.status='running'`,
+        `${requestTurnsSql}
+         SELECT t.id,t.assignee_agent_id,u.error FROM channel_tasks t
+         JOIN turns u ON u.id=$2 AND u.owner_id=t.owner_id
+         WHERE t.owner_id=$1 AND t.turn_id IN (SELECT id FROM line) AND t.status='running'`,
         [ownerId, turnId],
       )
     ).rows[0];
@@ -500,27 +502,32 @@ export function createChannelTasksService(options: {
     );
   }
 
-  async function cancelTree(taskId: string): Promise<{
+  async function cancelTree(
+    taskId: string,
+    database?: PoolClient,
+  ): Promise<{
     rootTaskId: string;
     channelId: string;
     cancelledIds: string[];
   }> {
     const validId = z.uuid().parse(taskId);
-    const outcome = await transaction(async (client) => {
+    const cancel = async (client: PoolClient) => {
       const { rows: targetRows } = await client.query<{ root_task_id: string; channel_id: string }>(
         'SELECT root_task_id, channel_id FROM channel_tasks WHERE owner_id=$1 AND id=$2',
         [ownerId, validId],
       );
       if (!targetRows[0]) fail('Channel task not found.', 404);
       const { root_task_id: rootTaskId, channel_id: channelId } = targetRows[0];
-      const { rows: cancelled } = await client.query<{ id: string; turn_id: string | null }>(
+      const { rows: cancelled } = await client.query<{ id: string }>(
         `UPDATE channel_tasks SET status='cancelled', finished_at=now()
          WHERE owner_id=$1 AND root_task_id=$2 AND status IN ('queued','blocked','running','waiting')
-         RETURNING id, turn_id`,
+         RETURNING id`,
         [ownerId, rootTaskId],
       );
       const cancelledIds = cancelled.map((row) => row.id);
+      let turnIds: string[] = [];
       if (cancelledIds.length) {
+        turnIds = await stopTurns(client, ownerId, 'channel_task_id', cancelledIds);
         await client.query(
           `UPDATE mailbox_deliveries SET status='cancelled', updated_at=now()
            WHERE owner_id=$1 AND channel_task_id = ANY($2::uuid[]) AND status IN ('queued','running')`,
@@ -528,16 +535,13 @@ export function createChannelTasksService(options: {
         );
       }
       await scheduleReady(channelId, client);
-      const turnIds = cancelled.flatMap((row) => (row.turn_id ? [row.turn_id] : []));
-      return { rootTaskId, channelId, cancelledIds, turnIds };
-    }, pool);
-    if (outcome.turnIds.length && options.onAbortTurns) await options.onAbortTurns(outcome.turnIds);
-    options.onTaskChanged?.(outcome.channelId, outcome.rootTaskId);
-    return {
-      rootTaskId: outcome.rootTaskId,
-      channelId: outcome.channelId,
-      cancelledIds: outcome.cancelledIds,
+      afterCommit(client, () => {
+        if (turnIds.length) void options.onAbortTurns?.(turnIds).catch(() => {});
+        options.onTaskChanged?.(channelId, rootTaskId);
+      });
+      return { rootTaskId, channelId, cancelledIds };
     };
+    return database ? cancel(database) : transaction(cancel, pool);
   }
 
   async function reassign(channelId: string, taskId: string, raw: unknown): Promise<ChannelTask> {
