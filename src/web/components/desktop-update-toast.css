@@ -5,8 +5,8 @@
   bottom: 16px;
   display: flex;
   gap: 10px;
-  width: min(360px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
+  width: min(360px, calc(var(--viewport-width) - 32px));
+  max-height: calc(var(--viewport-height) - 48px);
   overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--border);
@@ -41,7 +41,7 @@
 }
 .desktop-update-toast-content p[role='alert'] {
   color: var(--error);
-  max-height: 30dvh;
+  max-height: calc(var(--viewport-height) * 0.3);
   overflow-y: auto;
   overflow-wrap: anywhere;
 }

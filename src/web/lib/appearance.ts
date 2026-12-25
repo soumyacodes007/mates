@@ -107,7 +107,24 @@ function applyAppearance() {
   set('--chat-background', background ? background[theme] : '');
   set('--font-sans', fonts.find((entry) => entry.id === value.font)?.stack ?? '');
   set('--font-mono', codeFonts.find((entry) => entry.id === value.codeFont)?.stack ?? '');
-  set('zoom', webZoom && value.size !== 100 ? `${value.size}%` : '');
+  const scaled = webZoom && value.size !== 100;
+  set('zoom', scaled ? `${value.size}%` : '');
+  set('--interface-scale', scaled ? String(value.size / 100) : '');
+}
+
+const interfaceScale = () => (webZoom ? read().size / 100 : 1);
+export const compactWidth = () => window.innerWidth / interfaceScale() <= 1100;
+
+export function useCompactWidth() {
+  useAppearance();
+  return useSyncExternalStore(
+    (listener) => {
+      window.addEventListener('resize', listener);
+      return () => window.removeEventListener('resize', listener);
+    },
+    compactWidth,
+    () => false,
+  );
 }
 
 export function initializeAppearance(zoom: boolean) {

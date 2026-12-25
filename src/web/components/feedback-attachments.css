@@ -100,7 +100,7 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  width: min(1040px, calc(100vw - 32px));
+  width: min(1040px, calc(var(--viewport-width) - 32px));
   height: min(780px, calc(var(--dialog-viewport-height) - 32px));
   max-height: none;
   padding: 0;
@@ -389,7 +389,7 @@
   opacity: 0.5;
 }
 .feedback-image-discard {
-  width: min(380px, calc(100vw - 32px));
+  width: min(380px, calc(var(--viewport-width) - 32px));
 }
 .feedback-image-discard h2 {
   margin: 0;
@@ -413,7 +413,7 @@
 }
 @media (max-width: 640px) {
   .feedback-image-dialog {
-    width: calc(100vw - 16px);
+    width: calc(var(--viewport-width) - 16px);
     height: calc(var(--dialog-viewport-height) - 16px);
   }
   .feedback-image-heading {

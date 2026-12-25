@@ -12,8 +12,14 @@
   width: 268px;
   padding: 6px;
   border-radius: 16px;
-  max-width: min(calc(100vw - 24px), var(--radix-popover-content-available-width, 100vw));
-  max-height: min(360px, var(--radix-popover-content-available-height, calc(100dvh - 24px)));
+  max-width: min(
+    calc(var(--viewport-width) - 24px),
+    var(--radix-popover-content-available-width, var(--viewport-width))
+  );
+  max-height: min(
+    360px,
+    var(--radix-popover-content-available-height, calc(var(--viewport-height) - 24px))
+  );
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-app-region: no-drag;

@@ -3,7 +3,7 @@
   align-items: center;
   gap: 8px;
   width: max-content;
-  max-width: min(320px, calc(100vw - 16px));
+  max-width: min(320px, calc(var(--viewport-width) - 16px));
   padding: 6px 9px;
   border-radius: 7px;
   background: var(--black);
@@ -20,7 +20,7 @@
 .tooltip {
   position: fixed;
   z-index: 400;
-  max-height: calc(100dvh - 16px);
+  max-height: calc(var(--viewport-height) - 16px);
   overflow-y: auto;
   animation: tooltip-reveal 100ms ease;
 }

@@ -22,7 +22,7 @@ import { Button, Dialog, DialogContent, DialogTitle, SearchField, Skeleton } fro
 import { Search } from './icons';
 import { LineIcon } from './line-icons';
 import { taskLabels } from '../../shared/task-status';
-import { agentPath, botImage, roomPath, useAgents, useRooms } from '../lib/agents';
+import { agentPath, botImage, openChatMessage, roomPath, useAgents, useRooms } from '../lib/agents';
 
 const markdown = unified().use(remarkParse);
 
@@ -59,6 +59,10 @@ function highlighted(text: string, query: string) {
 
 export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?: Task[] }) {
   const drawer = useArtifactDrawer();
+  const openMainFile = (id: string) => {
+    navigate('/');
+    drawer.open(id);
+  };
   const desktop = desktopSettingsAvailable();
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const dateFormat = useDateFormat();
@@ -89,12 +93,12 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
   const active = useRef(0);
   const previousFocus = useRef<HTMLElement | null>(null);
   const pendingAction = useRef<(() => void) | null>(null);
-  function open(mode: 'find' | 'commands') {
+  function open(mode: 'find' | 'commands', only: Filter = 'all') {
     previousFocus.current = document.activeElement as HTMLElement | null;
     pendingAction.current = null;
     setQuery('');
     setSelectedIndex(-1);
-    setFilter('all');
+    setFilter(only);
     setMode(mode);
     setOpened(true);
   }
@@ -120,7 +124,8 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
         open(event.key.toLowerCase() === 'f' ? 'find' : 'commands');
       }
     };
-    const search = () => open('find');
+    const search = (event: Event) =>
+      open('find', (event as CustomEvent<Filter | undefined>).detail ?? 'all');
     window.addEventListener('keydown', key);
     window.addEventListener('nod:open-search', search);
     return () => {
@@ -131,7 +136,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
   useEffect(() => {
     const version = ++active.current;
     if (!opened || mode !== 'find') return;
-    if (!trimmedQuery) {
+    if (!trimmedQuery && filter !== 'files') {
       setSearch({ query: '', items: [], files: [], error: '', loading: false });
       return;
     }
@@ -140,10 +145,12 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
     const timer = setTimeout(() => {
       const q = encodeURIComponent(trimmedQuery);
       void Promise.all([
-        api<Array<Message & { snippet?: string; agentId?: string | null }>>(
-          `/api/messages/search?q=${q}`,
-          { signal: controller.signal },
-        ),
+        trimmedQuery
+          ? api<Array<Message & { snippet?: string; agentId?: string | null }>>(
+              `/api/messages/search?q=${q}`,
+              { signal: controller.signal },
+            )
+          : [],
         api<FileSearchHit[]>(`/api/files/search?q=${q}`, { signal: controller.signal }),
       ])
         .then(([items, files]) => {
@@ -165,7 +172,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
       clearTimeout(timer);
       controller.abort();
     };
-  }, [opened, mode, trimmedQuery, attempt]);
+  }, [opened, mode, trimmedQuery, attempt, !trimmedQuery && filter === 'files']);
   const selectedFile = files.find(
     (file) => file.id === drawer.selectedId && !file.presentation && ownedArtifactUrl(file.url),
   );
@@ -188,7 +195,7 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
     ...files.map((file) => ({
       id: file.id,
       label: `Preview ${file.name}`,
-      action: () => drawer.open(file.id),
+      action: () => openMainFile(file.id),
     })),
     ...tasks
       .filter((task) => task.messageId)
@@ -211,11 +218,8 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
     window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
   const ownerOf = (agentId: string | null | undefined) =>
     agents.find((agent) => (agentId ? agent.id === agentId : agent.isDefault));
-  const openIn = (agentId: string | null | undefined, messageId: string) => {
-    const owner = ownerOf(agentId);
-    if (owner && !owner.isDefault) navigate(agentPath(owner));
-    else focusMessage(messageId);
-  };
+  const openIn = (agentId: string | null | undefined, messageId: string) =>
+    openChatMessage(messageId, ownerOf(agentId));
   const matchingFiles = [
     ...fileHits,
     ...files
@@ -267,14 +271,14 @@ export function ChatTools({ files, tasks = [] }: { files: ImagePreview[]; tasks?
           action: () => openIn(message.agentId, message.id),
         }))
       : []),
-    ...(trimmedQuery && (filter === 'all' || filter === 'files')
-      ? matchingFiles.slice(0, 8).map((file) => ({
+    ...(filter === 'files' || (trimmedQuery && filter === 'all')
+      ? matchingFiles.slice(0, filter === 'files' ? 20 : 8).map((file) => ({
           id: `file-${file.id}`,
           group: 'Files',
           file,
           action: () =>
             files.some((item) => item.id === file.id)
-              ? drawer.open(file.id)
+              ? openMainFile(file.id)
               : openIn(file.agentId, file.messageId),
         }))
       : []),

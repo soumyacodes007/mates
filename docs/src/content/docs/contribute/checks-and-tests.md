@@ -57,12 +57,12 @@ Secret scanning skips its generic keyword check in tests and fixtures. Known key
 
 ## Checks for affected areas
 
-| If you change                           | Also run                                                                                                                                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `desktop/`                              | `pnpm run desktop:test`                                                                                                                                 |
-| `deployment/self-host/`                 | The server and standalone bundle checks in [Self-host bundle](https://github.com/soumyacodes007/mates/blob/main/.github/workflows/self-host-bundle.yml) |
-| `evals/`                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                                                                |
-| Docs site pages, configuration, or code | `pnpm --dir docs build`                                                                                                                                 |
+| If you change                           | Also run                                                                                                               |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `desktop/`                              | `pnpm run desktop:test`                                                                                                |
+| `deployment/self-host/`                 | The container and self-host checks in [CI](https://github.com/soumyacodes007/mates/blob/main/.github/workflows/ci.yml) |
+| `evals/`                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                               |
+| Docs site pages, configuration, or code | `pnpm --dir docs build`                                                                                                |
 
 For Linux release packaging, run **Build Linux desktop** in Actions. It builds the x64 runtime and Flatpak, installs the bundle, and checks the engine inside it. It also sends and releases sleep prevention requests through the installed sandbox to private D-Bus services. Removing either power-service permission must block its request. These checks do not suspend the runner. The workflow saves the checked bundle as `desktop-linux-x64`. The desktop release workflow requires this build. Full KVM startup and desktop integration still need a Linux desktop check. See [Linux builds](/contribute/desktop-releases/#build-a-linux-flatpak).
 
@@ -265,8 +265,6 @@ flowchart TD
 A daily CI run at 03:17 UTC uses every check, including both Mac architectures and full Windows update acceptance. A manual CI run also uses every check, except a run on `release/desktop`, which compares that branch with `main`. The shared runner fetches two commits to read the merge base. A manual run on `release/desktop` fetches full history. If that base is unavailable, CI runs every check. New pull request commits cancel older runs for that pull request. Main runs stay bound to each commit because releases require CI to pass on their exact source. Daily runs have a separate group so a push cannot cancel them.
 
 The daily and manual Windows startup job also tests WSL errors, unfinished registrations, occupied disk folders, and a computer that lost its WSL registration but kept its disk.
-
-The **Self-host bundle** workflow builds and checks both Linux architectures on `main` when package, container, deployment, or bundled documentation inputs change. Pull requests do not export these release bundles. It also runs each Sunday at 04:47 UTC and on request. Ordinary web and server changes do not create both bundles. To get a bundle for a specific revision, run that workflow on the revision. Draft release creation still needs its separate manual input.
 
 The selection rules are in [`.github/scripts/ci-scope.mjs`](https://github.com/soumyacodes007/mates/blob/main/.github/scripts/ci-scope.mjs). The shared runner selects checks and affected tests after installing the tools. It starts without waiting for a separate selection job. CI tests these rules with disposable Git repositories, including renames, removed tests and version-only releases. Workflow changes also run a pinned, checksum-verified actionlint to check syntax and expressions.
 

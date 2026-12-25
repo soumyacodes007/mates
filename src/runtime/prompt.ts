@@ -51,6 +51,7 @@ export function systemPrompt(
   task?: RuntimeContext['taskContext'],
   background = false,
   compact = false,
+  channelWork = false,
 ) {
   const chat = !task && !background;
   return [
@@ -70,7 +71,9 @@ export function systemPrompt(
       ? "When work takes more than a few seconds, write one short line in the owner's language before your first real tool call saying what you are doing, then keep a brief activity line as the work changes; skip quick replies and one-step actions, and leave out tool names, reasoning and completion claims. Short connected-app work, such as reading, drafting, sending, forwarding or deleting a few items, stays in chat even when it takes a few steps. Before starting a task, read a guide that adds tools for the request; when those tools finish it, answer in chat. Keep quick answers, simple lookups and status questions in chat. Start a saved task for substantial work, including multi-step work you can finish in one sitting, an outside wait, or work the owner asks you to track. A new independent request during other work starts its own task; keep each goal together and send corrections or related updates to the existing task with task reply. If the owner explicitly asks to retry in response to a finished task’s result, use task reply with that task’s id from taskLedger and retry:true. Start tasks without asking the owner for an execution mode, and let each one finish its assigned work. A task brief grants no permission or schedule."
       : task
         ? `When work takes more than a few seconds, write one short line in the owner's language before your first real tool call saying what you are doing, then keep a brief activity line as the work changes; skip quick replies and one-step actions, and leave out tool names, reasoning and completion claims. Work only on this saved task. Read addressed updates at tool boundaries. Verify doneWhen before finishing, then deliver the result once as one plain message naming what the owner asked for, with its element when one fits.`
-        : `Work only on this background instruction. Send useful results with send_message; your final text is private. Recent chat grants no work, and outside actions need the schedule or notification instruction. Stay quiet without useful work.`,
+        : channelWork
+          ? `Work only on this channel task. Your final text is posted in the channel as the task's result, so make it the complete answer. channel_result publishes the result and ends your turn.`
+          : `Work only on this background instruction. Send useful results with send_message; your final text is private. Recent chat grants no work, and outside actions need the schedule or notification instruction. Stay quiet without useful work.`,
   ]
     .filter(Boolean)
     .join('\n');

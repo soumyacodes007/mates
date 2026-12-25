@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { usePageData } from '../hooks/use-page-data';
-import { api, apiResponse, responseError } from './api';
+import { api, apiResponse, errorMessage, responseError } from './api';
 import { navigate } from './navigation';
 import { pageDataCache } from './page-data-cache';
 import type {
@@ -59,12 +59,36 @@ export function useAgents() {
 
 export function useRooms() {
   const page = usePageData<{ channels: AgentChannel[] }>('/api/agent-channels');
-  return { rooms: page.data?.channels ?? [], refresh: page.refresh };
+  return {
+    rooms: page.data?.channels ?? [],
+    loaded: page.data !== null,
+    refresh: page.refresh,
+  };
+}
+
+let agentFocus: { agentId: string; messageId: string } | null = null;
+const focusListeners = new Set<() => void>();
+
+export function focusAgentMessage(next: typeof agentFocus) {
+  agentFocus = next;
+  for (const listener of focusListeners) listener();
+}
+
+export function useAgentFocus(agentId: string) {
+  return useSyncExternalStore(
+    (listener) => {
+      focusListeners.add(listener);
+      return () => focusListeners.delete(listener);
+    },
+    () => (agentFocus?.agentId === agentId ? agentFocus.messageId : null),
+  );
 }
 
 export function openChatMessage(messageId: string, agent?: AgentProfile) {
-  if (agent && !agent.isDefault) navigate(agentPath(agent));
-  else window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
+  if (agent && !agent.isDefault) {
+    focusAgentMessage({ agentId: agent.id, messageId });
+    navigate(agentPath(agent));
+  } else window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
 }
 
 export function agentPath(agent: Pick<AgentProfile, 'isDefault' | 'slug'>) {
@@ -238,38 +262,97 @@ export function useScopedMemory(path: string) {
 
 export type ChatTarget = { agentId: string } | { channelId: string };
 
+function joinHistory(earlier: Message[], latest: MessageHistoryPage) {
+  const first = latest.messages[0];
+  if (!latest.hasMore || !first) return latest.messages;
+  const ids = new Set(latest.messages.map((message) => message.id));
+  return [
+    ...earlier.filter((message) => !ids.has(message.id) && message.createdAt <= first.createdAt),
+    ...latest.messages,
+  ];
+}
+
 export function useScopedMessages(target: ChatTarget, active: boolean) {
+  const path = `/api/messages?${new URLSearchParams(target)}`;
   const page = usePolled<MessageHistoryPage>(
-    `/api/messages?${new URLSearchParams(target)}`,
+    path,
     (data) => active || Boolean(data?.working || data?.verificationRequests?.length),
   );
+  const latest = page.data;
+  const [earlier, setEarlier] = useState<{ messages: Message[]; hasMore: boolean } | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [earlierError, setEarlierError] = useState('');
+  const messages = latest ? joinHistory(earlier?.messages ?? [], latest) : [];
+  useEffect(() => {
+    if (!latest) return;
+    setEarlier((current) => {
+      if (!latest.hasMore) return null;
+      const ids = new Set(latest.messages.map((message) => message.id));
+      return current?.messages.some((message) => ids.has(message.id))
+        ? { ...current, messages: joinHistory(current.messages, latest) }
+        : { messages: latest.messages, hasMore: true };
+    });
+  }, [latest]);
+  const loadEarlier = async () => {
+    const first = messages[0];
+    if (!first || loadingEarlier) return;
+    setLoadingEarlier(true);
+    setEarlierError('');
+    try {
+      const next = await api<MessageHistoryPage>(
+        `${path}&${new URLSearchParams({ before: first.createdAt, beforeId: first.id })}`,
+      );
+      setEarlier((current) => ({
+        messages: [...next.messages, ...(current?.messages ?? [])],
+        hasMore: next.hasMore,
+      }));
+    } catch (cause) {
+      setEarlierError(`Earlier messages couldn’t be loaded: ${errorMessage(cause)}`);
+    } finally {
+      setLoadingEarlier(false);
+    }
+  };
   return {
+    error: page.error,
+    hasEarlier: Boolean(latest?.hasMore && (earlier?.hasMore ?? true)),
+    loadEarlier,
+    loadingEarlier,
+    earlierError,
     working: page.data?.working ?? false,
     questionId: page.data?.questionId ?? null,
-    messages: page.data?.messages ?? [],
+    messages,
     codes: page.data?.verificationRequests ?? [],
     loaded: page.data !== null,
     refresh: page.refresh,
   };
 }
 
-export async function sendToAgent(agentId: string, text: string, attachments: Artifact[] = []) {
+export async function sendToAgent(
+  agentId: string,
+  text: string,
+  attachments: Artifact[],
+  clientMessageId: string,
+) {
   await api(`/api/agents/${agentId}/queue`, {
     method: 'POST',
-    body: JSON.stringify({ text, attachmentIds: attachments.map((artifact) => artifact.id) }),
+    body: JSON.stringify({
+      text,
+      attachmentIds: attachments.map((artifact) => artifact.id),
+      clientMessageId,
+    }),
   });
-  await api(`/api/agents/${agentId}/drain`, { method: 'POST' });
 }
 
 export async function answerIn(
   target: ChatTarget,
   replyToMessageId: string,
   text: string,
+  clientMessageId: string,
   answer: Record<string, unknown> = {},
 ) {
   await api('/api/messages', {
     method: 'POST',
-    body: JSON.stringify({ text, ...target, replyToMessageId, ...answer }),
+    body: JSON.stringify({ text, ...target, replyToMessageId, clientMessageId, ...answer }),
   });
 }
 
@@ -315,7 +398,12 @@ export function useRoomTasks(roomId: string) {
   const page = usePolled<{ tasks: ChannelTask[] }>(`/api/agent-channels/${roomId}/tasks`, (data) =>
     Boolean(data?.tasks.some((task) => activeTaskStatuses.includes(task.status))),
   );
-  return { tasks: page.data?.tasks ?? [], loaded: page.data !== null, refresh: page.refresh };
+  return {
+    tasks: page.data?.tasks ?? [],
+    loaded: page.data !== null,
+    error: page.error,
+    refresh: page.refresh,
+  };
 }
 
 export const activeTaskStatuses: ChannelTask['status'][] = [
@@ -355,10 +443,10 @@ export async function updateRoom(
   return result.channel;
 }
 
-export async function postToRoom(roomId: string, text: string) {
+export async function postToRoom(roomId: string, text: string, clientMessageId: string) {
   await api(`/api/agent-channels/${roomId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, clientMessageId }),
   });
 }
 

@@ -38,6 +38,7 @@ import { ownedArtifactUrl as validArtifact } from '../lib/attachment-url';
 import { useArtifactDrawer } from './artifact-context';
 import { usePageData } from '../hooks/use-page-data';
 import { useVoiceRecorder } from '../hooks/use-voice-recorder';
+import { agentSlugFromPath } from '../lib/agents';
 import { LineIcon } from './line-icons';
 import { MicrophonePicker, VoiceRecorder, VoiceSetup } from './voice-recorder';
 import { MessageQuote } from './message';
@@ -288,7 +289,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   useEffect(() => {
     const receive = (event: Event) => {
       const item = (event as CustomEvent<ImagePreview>).detail;
-      if (!item || !validArtifact(item.url)) return;
+      if (!item || !validArtifact(item.url) || agentSlugFromPath(window.location.pathname)) return;
       const artifact = artifactFromPreview(item);
       if (
         attachmentValues.current.some(

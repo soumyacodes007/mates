@@ -1,6 +1,6 @@
-# Nod docs
+# Mates docs
 
-The source of [Nod's documentation](https://nod.n8n.io/docs/), built with [Astro Starlight](https://starlight.astro.build) and hosted on Cloudflare Pages. The **Docs** workflow builds and checks the site, and on `main` deploys it with the landing page to nod.n8n.io; see [Publish the docs](src/content/docs/contribute/write-docs.mdx#publish-the-docs).
+The source of Mates' documentation, built with [Astro Starlight](https://starlight.astro.build). The site isn't published yet; see [Publish the docs](src/content/docs/contribute/write-docs.mdx#publish-the-docs).
 
 ```sh
 pnpm --dir docs install --frozen-lockfile
@@ -10,7 +10,7 @@ pnpm --dir docs build
 
 The dev server opens at `http://localhost:4321/docs/`. The build fails on a broken link.
 
-Start with [Creating your own connectors](src/content/docs/contribute/apps/index.md) to add an app. The [custom app catalog](src/content/docs/connect/community-apps.mdx) and shareable pages use the same app folders as Nod.
+Start with [Creating your own connectors](src/content/docs/contribute/apps/index.md) to add an app. The [custom app catalog](src/content/docs/connect/community-apps.mdx) and shareable pages use the same app folders as Mates.
 
 | Path                                | What it holds                                                                                          |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |

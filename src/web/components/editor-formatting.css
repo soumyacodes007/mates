@@ -1,6 +1,6 @@
 .editor-formatting {
   z-index: 300;
-  max-width: calc(100vw - 24px);
+  max-width: calc(var(--viewport-width) - 24px);
   width: max-content;
   display: flex;
   flex-direction: column;
@@ -102,7 +102,7 @@
   align-items: center;
   gap: 8px;
   width: 363px;
-  max-width: calc(100vw - 24px);
+  max-width: calc(var(--viewport-width) - 24px);
   padding: 7px 8px 7px 12px;
   border-radius: var(--menu-radius);
   background: var(--surface-overlay);

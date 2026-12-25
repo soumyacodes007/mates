@@ -285,8 +285,8 @@ export async function initializeDatabase() {
       channel_id uuid NOT NULL REFERENCES agent_channels(id) ON DELETE CASCADE,
       root_task_id uuid NOT NULL,
       parent_task_id uuid REFERENCES channel_tasks(id) ON DELETE CASCADE,
-      owner_agent_id uuid NOT NULL REFERENCES agents(id),
-      assignee_agent_id uuid NOT NULL REFERENCES agents(id),
+      owner_agent_id uuid NOT NULL,
+      assignee_agent_id uuid NOT NULL,
       kind text NOT NULL CHECK (kind IN ('root','assign','transfer','reply')),
       depth integer NOT NULL DEFAULT 0,
       reply_count integer NOT NULL DEFAULT 0,
@@ -303,6 +303,8 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS channel_tasks_root ON channel_tasks(owner_id, root_task_id, created_at);
     CREATE INDEX IF NOT EXISTS channel_tasks_channel_status ON channel_tasks(owner_id, channel_id, status, created_at);
     ALTER TABLE channel_tasks ADD COLUMN IF NOT EXISTS dismissed_at timestamptz;
+    ALTER TABLE channel_tasks DROP CONSTRAINT IF EXISTS channel_tasks_owner_agent_id_fkey;
+    ALTER TABLE channel_tasks DROP CONSTRAINT IF EXISTS channel_tasks_assignee_agent_id_fkey;
     CREATE TABLE IF NOT EXISTS agentphone_events (
       owner_id text NOT NULL,
       id uuid NOT NULL,

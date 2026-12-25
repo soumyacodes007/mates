@@ -249,13 +249,13 @@
 }
 
 .memory-dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, calc(var(--viewport-width) - 32px));
 }
 .memory-import {
-  width: min(520px, calc(100vw - 32px));
+  width: min(520px, calc(var(--viewport-width) - 32px));
 }
 .memory-import-review {
-  max-height: min(420px, 52dvh);
+  max-height: min(420px, calc(var(--viewport-height) * 0.52));
   margin: 0 -12px;
   padding: 8px 0;
   overflow-y: auto;

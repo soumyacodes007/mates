@@ -2,7 +2,7 @@
   --ob-navigation-height: 88px;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--viewport-height);
   overflow: hidden;
   background: var(--canvas);
   color: var(--foreground);
@@ -10,7 +10,7 @@
   line-height: 1.5;
 }
 :root[data-desktop='true'] .ob {
-  height: calc(100dvh - var(--desktop-titlebar-height));
+  height: calc(var(--viewport-height) - var(--desktop-titlebar-height));
 }
 .ob p {
   margin: 0;

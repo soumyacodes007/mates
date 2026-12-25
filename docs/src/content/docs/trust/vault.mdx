@@ -66,13 +66,13 @@ sequenceDiagram
   participant Server
   participant Site as Website
   You->>Mates: Get this week's numbers from the reports site
-  Nod->>Site: Read the sign-in page
-  Nod->>Server: Use Work reports in these fields
+  Mates->>Site: Read the sign-in page
+  Mates->>Server: Use Work reports in these fields
   Server->>Server: Check task, account and exact origin
   Server->>Server: Claim one use
   Server->>Site: Enter and submit privately
   Site-->>Mates: Page after sign-in, secrets masked
-  Nod-->>You: Here are the numbers
+  Mates-->>You: Here are the numbers
 ```
 
 Mates picks the account, the fields and the submit button. Before the server opens a private form or uses a saved login, it checks that each one is on the page. If one is missing, it refuses the step, enters nothing and Mates reads the page again. The server enters and submits in one private step that Mates can't watch, then Mates carries on with the live page.

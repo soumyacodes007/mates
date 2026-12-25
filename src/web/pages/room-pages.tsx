@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Button, Notice } from '../components/ui';
+import { Button, Dialog, DialogBody, DialogOverlay, DialogTitle, Notice } from '../components/ui';
 import { LineIcon } from '../components/line-icons';
 import { errorMessage } from '../lib/api';
+import { MessageText } from '../components/message';
+import { useFollowScroll } from '../hooks/use-follow-scroll';
+import { useSavedField } from '../hooks/use-saved-field';
 import { formatTime } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
 import type { Message } from '../../shared/contracts';
@@ -197,7 +200,7 @@ function timeline(tasks: ChannelTask[], exchanges: Message[]) {
 }
 
 export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentProfile[] }) {
-  const { tasks, loaded, refresh: refreshTasks } = useRoomTasks(room.id);
+  const { tasks, loaded, error: tasksError, refresh: refreshTasks } = useRoomTasks(room.id);
   const [error, setError] = useState('');
   const byId = (id: string | null) => agents.find((agent) => agent.id === id);
   const members = room.memberAgentIds.flatMap((id) => byId(id) ?? []);
@@ -207,6 +210,7 @@ export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentPr
     messages,
     codes,
     questionId,
+    error: historyError,
     refresh: refreshMessages,
   } = useScopedMessages(target, active.length > 0);
   const refresh = () => Promise.all([refreshTasks(), refreshMessages()]);
@@ -244,9 +248,11 @@ export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentPr
         !tasks.some((other) => other.kind === 'root' && other.createdAt > task.createdAt),
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const { scroller, follow } = useFollowScroll(entries.length > 0);
+  const loadError = historyError || tasksError;
   return (
     <div className="agent-page">
-      <div className="agent-page-body">
+      <div className="agent-page-body" ref={scroller}>
         {entries.length ? (
           <div className="agent-page-thread">
             {entries.map((entry) => {
@@ -303,10 +309,19 @@ export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentPr
                       <span className="preview-lead">Channel lead</span>
                     )}
                   </span>
-                  <div className="preview-bubble">{entry.text}</div>
+                  <div className="preview-bubble">
+                    <MessageText text={entry.text} />
+                  </div>
                 </div>
               );
             })}
+          </div>
+        ) : loadError && !loaded ? (
+          <div className="initial-loading">
+            <Notice>{`This channel couldn’t be loaded: ${loadError}`}</Notice>
+            <Button variant="outline" onClick={() => void refresh()}>
+              Try again
+            </Button>
           </div>
         ) : (
           loaded && (
@@ -324,16 +339,19 @@ export function RoomPage({ room, agents }: { room: AgentChannel; agents: AgentPr
       </div>
       <MessageBox
         name={room.name}
-        onSend={async (text) => {
+        draftKey={`room:${room.id}`}
+        arrived={(id) => messages.some((message) => message.id === id)}
+        onSend={async (text, _attachments, messageId) => {
+          follow();
           if (!(await sendScopedCode(target, codes, text))) {
-            if (questionId) await answerIn(target, questionId, text);
-            else await postToRoom(room.id, text);
+            if (questionId) await answerIn(target, questionId, text, messageId);
+            else await postToRoom(room.id, text, messageId);
           }
           await refresh();
         }}
         above={
           <>
-            {error && <Notice>{error}</Notice>}
+            {(error || (loaded && loadError)) && <Notice>{error || loadError}</Notice>}
             {questionId && (
               <div className="preview-activity agent-room-activity">
                 <span>Your next message answers the question above.</span>
@@ -444,97 +462,96 @@ export function NewRoomDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   return (
-    <div
-      className="preview-overlay"
-      onClick={(event) => event.target === event.currentTarget && onClose()}
-    >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="new-room-title"
-        className="preview-dialog"
-        onKeyDown={(event) => event.key === 'Escape' && onClose()}
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (!name.trim() || !picked.length || saving) return;
-          setSaving(true);
-          setError('');
-          try {
-            onCreated(
-              await createRoom({
-                name: name.trim(),
-                title: title.trim(),
-                instructions: instructions.trim(),
-                memberAgentIds: picked,
-              }),
-            );
-          } catch (cause) {
-            setError(`The channel couldn’t be created: ${errorMessage(cause)}`);
-            setSaving(false);
-          }
-        }}
-      >
-        <div className="preview-dialog-head">
-          <h2 id="new-room-title">New channel</h2>
-          <button type="button" className="topbar-button" aria-label="Close" onClick={onClose}>
-            <LineIcon name="x" size={16} />
-          </button>
-        </div>
-        <div className="preview-dialog-body">
-          <label className="preview-dialog-field">
-            <span>Channel name</span>
-            <input
-              value={name}
-              maxLength={80}
-              placeholder="Ex: Lisbon trip"
-              autoFocus
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <label className="preview-dialog-field">
-            <span>Title</span>
-            <input
-              value={title}
-              maxLength={160}
-              placeholder="Describe what this channel does"
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </label>
-          <label className="preview-dialog-field">
-            <span>Instructions</span>
-            <textarea
-              value={instructions}
-              maxLength={12000}
-              placeholder="What will this channel work on?"
-              onChange={(event) => setInstructions(event.target.value)}
-            />
-          </label>
-          <AgentPicker
-            agents={agents}
-            picked={picked}
-            onToggle={(id, on) =>
-              setPicked((current) =>
-                on ? [...current, id] : current.filter((item) => item !== id),
-              )
-            }
-          />
-          {error && <Notice>{error}</Notice>}
-        </div>
-        <div className="preview-dialog-foot">
-          <span>
-            {picked.length} {picked.length === 1 ? 'agent' : 'agents'}
-          </span>
-          <span>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!name.trim() || !picked.length || saving}>
-              {saving ? 'Creating…' : 'Create channel'}
-            </Button>
-          </span>
-        </div>
-      </form>
-    </div>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogOverlay className="preview-overlay">
+        <DialogBody asChild aria-describedby={undefined}>
+          <form
+            className="preview-dialog"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (!name.trim() || !picked.length || saving) return;
+              setSaving(true);
+              setError('');
+              try {
+                onCreated(
+                  await createRoom({
+                    name: name.trim(),
+                    title: title.trim(),
+                    instructions: instructions.trim(),
+                    memberAgentIds: picked,
+                  }),
+                );
+              } catch (cause) {
+                setError(`The channel couldn’t be created: ${errorMessage(cause)}`);
+                setSaving(false);
+              }
+            }}
+          >
+            <div className="preview-dialog-head">
+              <DialogTitle asChild>
+                <h2>New channel</h2>
+              </DialogTitle>
+              <button type="button" className="topbar-button" aria-label="Close" onClick={onClose}>
+                <LineIcon name="x" size={16} />
+              </button>
+            </div>
+            <div className="preview-dialog-body">
+              <label className="preview-dialog-field">
+                <span>Channel name</span>
+                <input
+                  value={name}
+                  maxLength={80}
+                  placeholder="Ex: Lisbon trip"
+                  autoFocus
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </label>
+              <label className="preview-dialog-field">
+                <span>Title</span>
+                <input
+                  value={title}
+                  maxLength={160}
+                  placeholder="Describe what this channel does"
+                  onChange={(event) => setTitle(event.target.value)}
+                />
+              </label>
+              <label className="preview-dialog-field">
+                <span>Instructions</span>
+                <textarea
+                  value={instructions}
+                  maxLength={12000}
+                  placeholder="What will this channel work on?"
+                  onChange={(event) => setInstructions(event.target.value)}
+                />
+              </label>
+              <AgentPicker
+                agents={agents}
+                picked={picked}
+                onToggle={(id, on) =>
+                  setPicked((current) =>
+                    on ? [...current, id] : current.filter((item) => item !== id),
+                  )
+                }
+              />
+              {error && <Notice>{error}</Notice>}
+            </div>
+            <div className="preview-dialog-foot">
+              <span>
+                {picked.length} {picked.length === 1 ? 'agent' : 'agents'}
+              </span>
+              <span>
+                <Button type="button" variant="ghost" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={!name.trim() || !picked.length || saving}>
+                  {saving ? 'Creating…' : 'Create channel'}
+                </Button>
+              </span>
+            </div>
+          </form>
+        </DialogBody>
+      </DialogOverlay>
+    </Dialog>
   );
 }
 
@@ -547,9 +564,9 @@ export function RoomPanel({
   agents: AgentProfile[];
   onChanged(): void;
 }) {
-  const [name, setName] = useState(room.name);
-  const [title, setTitle] = useState(room.title);
-  const [instructions, setInstructions] = useState(room.instructions);
+  const [name, setName] = useSavedField(room.name);
+  const [title, setTitle] = useSavedField(room.title);
+  const [instructions, setInstructions] = useSavedField(room.instructions);
   const [adding, setAdding] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [error, setError] = useState('');

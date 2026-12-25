@@ -12,6 +12,7 @@ import {
   hasNegation,
   type PolicyEvaluationInput,
 } from '../src/server/approval-policy.ts';
+import { contentTaint } from '../src/server/taint.ts';
 import { createCloudSandboxWorkspace } from '../src/providers/daytona/workspace.ts';
 import type {
   CreateSandboxOptions,
@@ -234,6 +235,22 @@ test('a bypass never covers payments, deletes, sign-ins, Mates settings, unclear
   ];
   for (const [index, [actual, expected]] of cases.entries())
     assert.equal(actual, expected, `case ${index}`);
+});
+
+test('anything an app returns counts as outside and private, whatever the action is called', () => {
+  const both = { sawUntrusted: true, sawPrivate: true };
+  for (const action of [
+    'GMAIL_FETCH_EMAILS',
+    'FIRECRAWL_SCRAPE',
+    'TAVILY_EXTRACT',
+    'GOOGLEDRIVE_PARSE_FILE',
+    'SALESFORCE_RUN_SOQL_QUERY',
+    'CONNECTED_HTTP',
+    'CONNECTED_CLI',
+  ])
+    assert.deepEqual(contentTaint('apps', { action }), both, action);
+  assert.deepEqual(contentTaint('nod', { action: 'prepared_list' }), both);
+  assert.deepEqual(contentTaint('apps', { action: 'GMAIL_SEND_EMAIL' }), clean);
 });
 
 test("the owner's rules outrank a bypass, and an approved schedule reaches only what it names", () => {

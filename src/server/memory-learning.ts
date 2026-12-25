@@ -25,7 +25,9 @@ const ownerText = `SELECT m.id,m.text,${utc('m.created_at')} AS at,(SELECT time_
     SELECT 1 FROM messages offer, jsonb_array_elements(offer.suggestions->'tasks') task
     WHERE offer.owner_id=m.owner_id AND offer.thread_id=m.thread_id AND task->>'title'=m.text)
   AND NOT EXISTS (SELECT 1 FROM threads th JOIN agent_channels c ON c.id=th.agent_channel_id AND c.owner_id=th.owner_id
-    WHERE th.id=m.thread_id AND th.owner_id=m.owner_id AND c.isolated)`;
+    WHERE th.id=m.thread_id AND th.owner_id=m.owner_id AND c.isolated)
+  AND NOT EXISTS (SELECT 1 FROM threads th JOIN agents a ON a.id=th.agent_id AND a.owner_id=th.owner_id
+    WHERE th.id=m.thread_id AND th.owner_id=m.owner_id AND a.memory_scope='isolated')`;
 export const learnableText = `${ownerText} AND m.attachments='[]'::jsonb AND NOT ${withdrawnSql('m')}
   AND m.created_at<=now()-interval '10 minutes'
   AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.source_message_id=m.id AND a.action='NOD_memory_save')`;

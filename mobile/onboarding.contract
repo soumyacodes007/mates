@@ -34,202 +34,173 @@ component OnboardingStep
     traces = v
   view
     column flex=1 min-height=0 display="flex" flex-direction="column"
-      if step == "paired"
-        scroll flex=1 min-height=0
-          column padding="48px 24px 24px" gap=20
-            image "symbol:checkmark" color="AccentColor" font="-exact-large-title" aria-hidden=true
+      row height=44 align-items="center" gap=10 padding="0 16px 0 70px" flex-shrink=0
+        row flex=1 gap=5 role="progressbar" aria-label=`Step ${stepNumber(step)} of 7`
+          row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 1 ? "AccentColor" : "fill.seg")
+          row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 2 ? "AccentColor" : "fill.seg")
+          row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 3 ? "AccentColor" : "fill.seg")
+          row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 4 ? "AccentColor" : "fill.seg")
+          row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 5 ? "AccentColor" : "fill.seg")
+          row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 6 ? "AccentColor" : "fill.seg")
+          row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 7 ? "AccentColor" : "fill.seg")
+        if step == "roles" or step == "jobs" or step == "connect"
+          button press=next testId=`skip-${step}` appearance="none" min-width=44 padding=0 background-color="transparent" color="text.secondary" font-size=16 font-weight=500 display="flex" justify-content="flex-end"
+            text "Skip"
+        else
+          row width=44
+      scroll flex=1 min-height=0
+        column padding="14px 24px 24px" gap=20
+          column gap=0
+            text `Step ${stepNumber(step)} of 7` font-size=13 font-weight=500 color="text.label" testId="ob-step"
+          if step == "name"
             column gap=8
-              text "You’re paired" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
-              text "This phone now talks to Mates on Rick’s MacBook Pro." color="text.secondary" font-size=16 line-height="23px" margin-top=8
+              text "What should Mates call you?" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
+              text "Mates uses this when it writes to you and signs things for you." color="text.secondary" font-size=16 line-height="23px" margin-top=8
+            input value=name input=editName submit=next autocomplete="given-name" placeholder="Your name" aria-label="Your name" testId="ob-name"
+              padding="12px 14px" border-radius=12 background-color="surface.raised"
+          else if step == "roles" or step == "jobs"
+            column gap=8
+              text (step == "roles" ? "What do you do?" : "What should Mates take off your plate?") role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
+              text (step == "roles" ? "Pick any. It helps Mates suggest the right first routines." : "Pick the work you want help with first.") color="text.secondary" font-size=16 line-height="23px" margin-top=8
+            row flex-wrap="wrap" gap=10 padding-top=14
+              if step == "roles"
+                button aria-pressed=roles.includes("Founder") press=toggleRole("Founder") testId="role-Founder" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Founder") ? "fill.pick" : "surface.group") color=(roles.includes("Founder") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-founder" width=18 height=18 color=(roles.includes("Founder") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Founder"
+                button aria-pressed=roles.includes("Engineer") press=toggleRole("Engineer") testId="role-Engineer" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Engineer") ? "fill.pick" : "surface.group") color=(roles.includes("Engineer") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-engineer" width=18 height=18 color=(roles.includes("Engineer") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Engineer"
+                button aria-pressed=roles.includes("Designer") press=toggleRole("Designer") testId="role-Designer" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Designer") ? "fill.pick" : "surface.group") color=(roles.includes("Designer") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-designer" width=18 height=18 color=(roles.includes("Designer") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Designer"
+                button aria-pressed=roles.includes("Sales") press=toggleRole("Sales") testId="role-Sales" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Sales") ? "fill.pick" : "surface.group") color=(roles.includes("Sales") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-sales" width=18 height=18 color=(roles.includes("Sales") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Sales"
+                button aria-pressed=roles.includes("Marketing") press=toggleRole("Marketing") testId="role-Marketing" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Marketing") ? "fill.pick" : "surface.group") color=(roles.includes("Marketing") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-marketing" width=18 height=18 color=(roles.includes("Marketing") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Marketing"
+                button aria-pressed=roles.includes("Student") press=toggleRole("Student") testId="role-Student" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Student") ? "fill.pick" : "surface.group") color=(roles.includes("Student") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-student" width=18 height=18 color=(roles.includes("Student") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Student"
+                button aria-pressed=roles.includes("Freelancer") press=toggleRole("Freelancer") testId="role-Freelancer" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Freelancer") ? "fill.pick" : "surface.group") color=(roles.includes("Freelancer") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-freelancer" width=18 height=18 color=(roles.includes("Freelancer") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Freelancer"
+                button aria-pressed=roles.includes("Parent") press=toggleRole("Parent") testId="role-Parent" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Parent") ? "fill.pick" : "surface.group") color=(roles.includes("Parent") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-parent" width=18 height=18 color=(roles.includes("Parent") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Parent"
+                button aria-pressed=roles.includes("Something else") press=toggleRole("Something else") testId="role-Something else" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Something else") ? "fill.pick" : "surface.group") color=(roles.includes("Something else") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.role-something-else" width=18 height=18 color=(roles.includes("Something else") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Something else"
+              else
+                button aria-pressed=jobs.includes("Email") press=toggleJob("Email") testId="job-Email" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Email") ? "fill.pick" : "surface.group") color=(jobs.includes("Email") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-email" width=18 height=18 color=(jobs.includes("Email") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Email"
+                button aria-pressed=jobs.includes("Calendar") press=toggleJob("Calendar") testId="job-Calendar" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Calendar") ? "fill.pick" : "surface.group") color=(jobs.includes("Calendar") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-calendar" width=18 height=18 color=(jobs.includes("Calendar") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Calendar"
+                button aria-pressed=jobs.includes("Travel") press=toggleJob("Travel") testId="job-Travel" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Travel") ? "fill.pick" : "surface.group") color=(jobs.includes("Travel") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-travel" width=18 height=18 color=(jobs.includes("Travel") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Travel"
+                button aria-pressed=jobs.includes("Expenses") press=toggleJob("Expenses") testId="job-Expenses" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Expenses") ? "fill.pick" : "surface.group") color=(jobs.includes("Expenses") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-expenses" width=18 height=18 color=(jobs.includes("Expenses") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Expenses"
+                button aria-pressed=jobs.includes("Research") press=toggleJob("Research") testId="job-Research" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Research") ? "fill.pick" : "surface.group") color=(jobs.includes("Research") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-research" width=18 height=18 color=(jobs.includes("Research") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Research"
+                button aria-pressed=jobs.includes("Follow-ups") press=toggleJob("Follow-ups") testId="job-Follow-ups" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Follow-ups") ? "fill.pick" : "surface.group") color=(jobs.includes("Follow-ups") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-follow-ups" width=18 height=18 color=(jobs.includes("Follow-ups") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Follow-ups"
+                button aria-pressed=jobs.includes("Shopping") press=toggleJob("Shopping") testId="job-Shopping" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Shopping") ? "fill.pick" : "surface.group") color=(jobs.includes("Shopping") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-shopping" width=18 height=18 color=(jobs.includes("Shopping") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "Shopping"
+                button aria-pressed=jobs.includes("News") press=toggleJob("News") testId="job-News" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("News") ? "fill.pick" : "surface.group") color=(jobs.includes("News") ? "ink.pick" : "text.primary")
+                  image "symbol:ic.job-news" width=18 height=18 color=(jobs.includes("News") ? "ink.pick" : "text.secondary") aria-hidden=true
+                  text "News"
+          else if step == "brain"
+            column gap=8
+              text "Pick Mates’s brain" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
+              text "This is the model Mates thinks with." color="text.secondary" font-size=16 line-height="23px" margin-top=8
+            list appearance="none" margin="0 -24px"
+              section
+                column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                  button role="radio" aria-checked=(brain == "sonnet") press=setBrain("sonnet") testId="brain-sonnet" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none" appearance="none" width="100%" justify-content="flex-start" text-align="left"
+                    view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
+                      image "assets/anthropic.svg" width=18 height=18 alt=""
+                    column flex=1 min-width=0 gap=1 padding="11px 0"
+                      text "Claude Sonnet 5.5" font-size=16 line-height="21px"
+                      text "Anthropic · balanced, best for most work" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                    if brain == "sonnet"
+                      image "symbol:checkmark" color="AccentColor"
+                  button role="radio" aria-checked=(brain == "gpt") press=setBrain("gpt") testId="brain-gpt" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none" appearance="none" width="100%" justify-content="flex-start" text-align="left"
+                    view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
+                      image "assets/openai.svg" width=18 height=18 alt=""
+                    column flex=1 min-width=0 gap=1 padding="11px 0"
+                      text "GPT-5.5" font-size=16 line-height="21px"
+                      text "OpenAI · ChatGPT plan" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                    if brain == "gpt"
+                      image "symbol:checkmark" color="AccentColor"
+                  button role="radio" aria-checked=(brain == "opus") press=setBrain("opus") testId="brain-opus" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none" appearance="none" width="100%" justify-content="flex-start" text-align="left"
+                    view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
+                      image "assets/anthropic.svg" width=18 height=18 alt=""
+                    column flex=1 min-width=0 gap=1 padding="11px 0"
+                      text "Claude Opus 5.5" font-size=16 line-height="21px"
+                      text "Anthropic · strongest, costs more" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                    if brain == "opus"
+                      image "symbol:checkmark" color="AccentColor"
+                footer padding="7px 32px 0"
+                  text "Connected on your computer. You can change it any time." font-size=13 line-height="18px" color="text.tertiary"
+          else if step == "connect"
+            column gap=8
+              text "Connect your first apps" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
+              text "You can add more later from Apps." color="text.secondary" font-size=16 line-height="23px" margin-top=8
+            list appearance="none" margin="0 -24px"
+              section
+                column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                  for a in ["gmail", "googlecalendar", "slack", "notion"] key=a
+                    row flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                      view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
+                        image `assets/${a}.svg` width=18 height=18 alt=""
+                      column flex="1 1 6rem" min-width=0 gap=1 padding="11px 0"
+                        text obAppName(a) font-size=16 line-height="21px"
+                        text obAppKind(a) color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                      if connected.includes(a)
+                        text "Connected" color="text.secondary" testId=`ob-connected-${a}`
+                      else
+                        button press=connect(a) testId=`ob-connect-${a}`
+                          text "Connect"
+                footer padding="7px 32px 0"
+                  text "Mates reads only what your work needs, and asks before it sends, pays or deletes." font-size=13 line-height="18px" color="text.tertiary"
+          else if step == "privacy"
+            column gap=8
+              text "Your privacy" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
+              text "Your messages, memory and Vault stay on your computer." color="text.secondary" font-size=16 line-height="23px" margin-top=8
             list appearance="none" margin="0 -24px"
               section
                 column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
                   row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
-                    text "Computer" flex=1 font-size=16 line-height="21px"
-                    text "Rick’s MacBook Pro" color="text.secondary" font-size=16 line-height="21px"
-                  row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
-                    text "Mates" flex=1 font-size=16 line-height="21px"
-                    text "0.9.8" color="text.secondary" font-size=16 line-height="21px"
-                  row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
                     row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
-                      image "symbol:ic.dfaec3dd4" width=23 height=23 aria-hidden=true
-                    text "Model" flex=1 font-size=16 line-height="21px"
-                    text "Claude Sonnet 5.5" color="text.secondary" font-size=16 line-height="21px"
+                      image "symbol:ic.dc91a3553" width=23 height=23 aria-hidden=true
+                    column flex=1 min-width=0 gap=1 padding="11px 0"
+                      text "Share usage data" font-size=16 line-height="21px"
+                      text "Features you use. Never your messages." color="text.secondary" font="-exact-footnote"
+                    input type="checkbox" switch checked=shareUsage change=setShareUsage aria-label="Share usage data" testId="ob-usage"
                   row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
-                    text "Connection" flex=1 font-size=16 line-height="21px"
-                    text "Encrypted · direct" color="text.secondary" font-size=16 line-height="21px"
+                    column flex=1 min-width=0 gap=1 padding="11px 0"
+                      text "Send conversation traces" font-size=16 line-height="21px"
+                      text "Helps fix problems. Personal details are removed first." color="text.secondary" font="-exact-footnote"
+                    input type="checkbox" switch checked=traces change=setTraces aria-label="Send conversation traces" testId="ob-traces"
                 footer padding="7px 32px 0"
-                  text "Mates needs your computer on and connected. When it’s asleep, the phone shows what’s waiting." font-size=13 line-height="18px" color="text.tertiary"
-        column padding="12px 24px 24px" gap=10
-          PrimaryButton(label="Continue", press=next, disabled=false, testId="paired-continue")
-      else
-        row height=44 align-items="center" gap=10 padding="0 16px 0 70px" flex-shrink=0
-          row flex=1 gap=5 role="progressbar" aria-label=`Step ${stepNumber(step)} of 7`
-            row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 1 ? "AccentColor" : "fill.seg")
-            row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 2 ? "AccentColor" : "fill.seg")
-            row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 3 ? "AccentColor" : "fill.seg")
-            row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 4 ? "AccentColor" : "fill.seg")
-            row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 5 ? "AccentColor" : "fill.seg")
-            row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 6 ? "AccentColor" : "fill.seg")
-            row flex=1 height=5 border-radius=3 background-color=(stepNumber(step) >= 7 ? "AccentColor" : "fill.seg")
-          if step == "roles" or step == "jobs" or step == "connect"
-            button press=next testId=`skip-${step}` appearance="none" min-width=44 padding=0 background-color="transparent" color="text.secondary" font-size=16 font-weight=500 display="flex" justify-content="flex-end"
-              text "Skip"
+                  text "Usage data is counts and feature names. Traces include your conversations, and stay off until you turn them on." font-size=13 line-height="18px" color="text.tertiary"
           else
-            row width=44
-        scroll flex=1 min-height=0
-          column padding="14px 24px 24px" gap=20
-            column gap=0
-              text `Step ${stepNumber(step)} of 7` font-size=13 font-weight=500 color="text.label" testId="ob-step"
-            if step == "name"
-              column gap=8
-                text "What should Mates call you?" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
-                text "Mates uses this when it writes to you and signs things for you." color="text.secondary" font-size=16 line-height="23px" margin-top=8
-              input value=name input=editName submit=next autocomplete="given-name" placeholder="Your name" aria-label="Your name" testId="ob-name"
-                padding="12px 14px" border-radius=12 background-color="surface.raised"
-            else if step == "roles" or step == "jobs"
-              column gap=8
-                text (step == "roles" ? "What do you do?" : "What should Mates take off your plate?") role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
-                text (step == "roles" ? "Pick any. It helps Mates suggest the right first routines." : "Pick the work you want help with first.") color="text.secondary" font-size=16 line-height="23px" margin-top=8
-              row flex-wrap="wrap" gap=10 padding-top=14
-                if step == "roles"
-                  button aria-pressed=roles.includes("Founder") press=toggleRole("Founder") testId="role-Founder" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Founder") ? "fill.pick" : "surface.group") color=(roles.includes("Founder") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-founder" width=18 height=18 color=(roles.includes("Founder") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Founder"
-                  button aria-pressed=roles.includes("Engineer") press=toggleRole("Engineer") testId="role-Engineer" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Engineer") ? "fill.pick" : "surface.group") color=(roles.includes("Engineer") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-engineer" width=18 height=18 color=(roles.includes("Engineer") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Engineer"
-                  button aria-pressed=roles.includes("Designer") press=toggleRole("Designer") testId="role-Designer" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Designer") ? "fill.pick" : "surface.group") color=(roles.includes("Designer") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-designer" width=18 height=18 color=(roles.includes("Designer") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Designer"
-                  button aria-pressed=roles.includes("Sales") press=toggleRole("Sales") testId="role-Sales" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Sales") ? "fill.pick" : "surface.group") color=(roles.includes("Sales") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-sales" width=18 height=18 color=(roles.includes("Sales") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Sales"
-                  button aria-pressed=roles.includes("Marketing") press=toggleRole("Marketing") testId="role-Marketing" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Marketing") ? "fill.pick" : "surface.group") color=(roles.includes("Marketing") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-marketing" width=18 height=18 color=(roles.includes("Marketing") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Marketing"
-                  button aria-pressed=roles.includes("Student") press=toggleRole("Student") testId="role-Student" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Student") ? "fill.pick" : "surface.group") color=(roles.includes("Student") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-student" width=18 height=18 color=(roles.includes("Student") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Student"
-                  button aria-pressed=roles.includes("Freelancer") press=toggleRole("Freelancer") testId="role-Freelancer" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Freelancer") ? "fill.pick" : "surface.group") color=(roles.includes("Freelancer") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-freelancer" width=18 height=18 color=(roles.includes("Freelancer") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Freelancer"
-                  button aria-pressed=roles.includes("Parent") press=toggleRole("Parent") testId="role-Parent" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Parent") ? "fill.pick" : "surface.group") color=(roles.includes("Parent") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-parent" width=18 height=18 color=(roles.includes("Parent") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Parent"
-                  button aria-pressed=roles.includes("Something else") press=toggleRole("Something else") testId="role-Something else" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(roles.includes("Something else") ? "fill.pick" : "surface.group") color=(roles.includes("Something else") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.role-something-else" width=18 height=18 color=(roles.includes("Something else") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Something else"
-                else
-                  button aria-pressed=jobs.includes("Email") press=toggleJob("Email") testId="job-Email" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Email") ? "fill.pick" : "surface.group") color=(jobs.includes("Email") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-email" width=18 height=18 color=(jobs.includes("Email") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Email"
-                  button aria-pressed=jobs.includes("Calendar") press=toggleJob("Calendar") testId="job-Calendar" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Calendar") ? "fill.pick" : "surface.group") color=(jobs.includes("Calendar") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-calendar" width=18 height=18 color=(jobs.includes("Calendar") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Calendar"
-                  button aria-pressed=jobs.includes("Travel") press=toggleJob("Travel") testId="job-Travel" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Travel") ? "fill.pick" : "surface.group") color=(jobs.includes("Travel") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-travel" width=18 height=18 color=(jobs.includes("Travel") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Travel"
-                  button aria-pressed=jobs.includes("Expenses") press=toggleJob("Expenses") testId="job-Expenses" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Expenses") ? "fill.pick" : "surface.group") color=(jobs.includes("Expenses") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-expenses" width=18 height=18 color=(jobs.includes("Expenses") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Expenses"
-                  button aria-pressed=jobs.includes("Research") press=toggleJob("Research") testId="job-Research" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Research") ? "fill.pick" : "surface.group") color=(jobs.includes("Research") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-research" width=18 height=18 color=(jobs.includes("Research") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Research"
-                  button aria-pressed=jobs.includes("Follow-ups") press=toggleJob("Follow-ups") testId="job-Follow-ups" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Follow-ups") ? "fill.pick" : "surface.group") color=(jobs.includes("Follow-ups") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-follow-ups" width=18 height=18 color=(jobs.includes("Follow-ups") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Follow-ups"
-                  button aria-pressed=jobs.includes("Shopping") press=toggleJob("Shopping") testId="job-Shopping" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("Shopping") ? "fill.pick" : "surface.group") color=(jobs.includes("Shopping") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-shopping" width=18 height=18 color=(jobs.includes("Shopping") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "Shopping"
-                  button aria-pressed=jobs.includes("News") press=toggleJob("News") testId="job-News" appearance="none" height=46 padding="0 16px 0 14px" border-radius=23 display="flex" align-items="center" gap=8 font-size=16 font-weight=500 background-color=(jobs.includes("News") ? "fill.pick" : "surface.group") color=(jobs.includes("News") ? "ink.pick" : "text.primary")
-                    image "symbol:ic.job-news" width=18 height=18 color=(jobs.includes("News") ? "ink.pick" : "text.secondary") aria-hidden=true
-                    text "News"
-            else if step == "brain"
-              column gap=8
-                text "Pick Mates’s brain" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
-                text "This is the model Mates thinks with." color="text.secondary" font-size=16 line-height="23px" margin-top=8
-              list appearance="none" margin="0 -24px"
-                section
-                  column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
-                    button role="radio" aria-checked=(brain == "sonnet") press=setBrain("sonnet") testId="brain-sonnet" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none" appearance="none" width="100%" justify-content="flex-start" text-align="left"
-                      view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
-                        image "assets/anthropic.svg" width=18 height=18 alt=""
-                      column flex=1 min-width=0 gap=1 padding="11px 0"
-                        text "Claude Sonnet 5.5" font-size=16 line-height="21px"
-                        text "Anthropic · balanced, best for most work" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                      if brain == "sonnet"
-                        image "symbol:checkmark" color="AccentColor"
-                    button role="radio" aria-checked=(brain == "gpt") press=setBrain("gpt") testId="brain-gpt" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none" appearance="none" width="100%" justify-content="flex-start" text-align="left"
-                      view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
-                        image "assets/openai.svg" width=18 height=18 alt=""
-                      column flex=1 min-width=0 gap=1 padding="11px 0"
-                        text "GPT-5.5" font-size=16 line-height="21px"
-                        text "OpenAI · ChatGPT plan" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                      if brain == "gpt"
-                        image "symbol:checkmark" color="AccentColor"
-                    button role="radio" aria-checked=(brain == "opus") press=setBrain("opus") testId="brain-opus" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none" appearance="none" width="100%" justify-content="flex-start" text-align="left"
-                      view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
-                        image "assets/anthropic.svg" width=18 height=18 alt=""
-                      column flex=1 min-width=0 gap=1 padding="11px 0"
-                        text "Claude Opus 5.5" font-size=16 line-height="21px"
-                        text "Anthropic · strongest, costs more" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                      if brain == "opus"
-                        image "symbol:checkmark" color="AccentColor"
-                  footer padding="7px 32px 0"
-                    text "Connected on your computer. You can change it any time." font-size=13 line-height="18px" color="text.tertiary"
-            else if step == "connect"
-              column gap=8
-                text "Connect your first apps" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
-                text "You can add more later from Apps." color="text.secondary" font-size=16 line-height="23px" margin-top=8
-              list appearance="none" margin="0 -24px"
-                section
-                  column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
-                    for a in ["gmail", "googlecalendar", "slack", "notion"] key=a
-                      row flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
-                        view width=28 height=28 border-radius=7 background-color="surface.logo" display="flex" align-items="center" justify-content="center"
-                          image `assets/${a}.svg` width=18 height=18 alt=""
-                        column flex="1 1 6rem" min-width=0 gap=1 padding="11px 0"
-                          text obAppName(a) font-size=16 line-height="21px"
-                          text obAppKind(a) color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                        if connected.includes(a)
-                          text "Connected" color="text.secondary" testId=`ob-connected-${a}`
-                        else
-                          button press=connect(a) testId=`ob-connect-${a}`
-                            text "Connect"
-                  footer padding="7px 32px 0"
-                    text "Mates reads only what your work needs, and asks before it sends, pays or deletes." font-size=13 line-height="18px" color="text.tertiary"
-            else if step == "privacy"
-              column gap=8
-                text "Your privacy" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
-                text "Your messages, memory and Vault stay on your computer." color="text.secondary" font-size=16 line-height="23px" margin-top=8
-              list appearance="none" margin="0 -24px"
-                section
-                  column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
-                    row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
-                      row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
-                        image "symbol:ic.dc91a3553" width=23 height=23 aria-hidden=true
-                      column flex=1 min-width=0 gap=1 padding="11px 0"
-                        text "Share usage data" font-size=16 line-height="21px"
-                        text "Features you use. Never your messages." color="text.secondary" font="-exact-footnote"
-                      input type="checkbox" switch checked=shareUsage change=setShareUsage aria-label="Share usage data" testId="ob-usage"
-                    row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
-                      column flex=1 min-width=0 gap=1 padding="11px 0"
-                        text "Send conversation traces" font-size=16 line-height="21px"
-                        text "Helps fix problems. Personal details are removed first." color="text.secondary" font="-exact-footnote"
-                      input type="checkbox" switch checked=traces change=setTraces aria-label="Send conversation traces" testId="ob-traces"
-                  footer padding="7px 32px 0"
-                    text "Usage data is counts and feature names. Traces include your conversations, and stay off until you turn them on." font-size=13 line-height="18px" color="text.tertiary"
-            else
-              column gap=8
-                text "Mates is ready" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
-                text "Try one of these, or just say hi." color="text.secondary" font-size=16 line-height="23px" margin-top=8
-              column gap=8
-                for p in ["What needs a reply in my inbox?", "Every weekday at 9, brief me on my day", "Remind me to follow up with Lena on Friday"] key=p
-                  button press=start(p) testId="ob-suggestion" justify-content="flex-start" padding="12px 14px" border-radius=14 background-color="surface.raised"
-                    text p text-align="start"
-        column padding="18px 16px 34px" gap=10
-          if step == "ready"
-            PrimaryButton(label="Start chatting", press=start(""), disabled=false, testId="start-chatting")
-          else
-            PrimaryButton(label="Continue", press=next, disabled=(step == "name" and name.trim() == ""), testId=`continue-${step}`)
+            column gap=8
+              text "Mates is ready" role="heading" aria-level=1 font-size=32 line-height="38px" font-weight=700 letter-spacing="-0.8px"
+              text "Try one of these, or just say hi." color="text.secondary" font-size=16 line-height="23px" margin-top=8
+            column gap=8
+              for p in ["What needs a reply in my inbox?", "Every weekday at 9, brief me on my day", "Remind me to follow up with Lena on Friday"] key=p
+                button press=start(p) testId="ob-suggestion" justify-content="flex-start" padding="12px 14px" border-radius=14 background-color="surface.raised"
+                  text p text-align="start"
+      column padding="18px 16px 34px" gap=10
+        if step == "ready"
+          PrimaryButton(label="Start chatting", press=start(""), disabled=false, testId="start-chatting")
+        else
+          PrimaryButton(label="Continue", press=next, disabled=(step == "name" and name.trim() == ""), testId=`continue-${step}`)

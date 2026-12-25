@@ -1757,6 +1757,57 @@ test('real Pi sessions persist a credential pause and resume without replaying c
     });
 });
 
+test('background text stays private, but a channel agent’s written answer is delivered', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-'));
+  const runtime = createAgentRuntime({
+    agent: createPiAgent({
+      provider: 'openai',
+      apiKey: 'runtime-fixture-key',
+      sessionRoot: join(directory, 'sessions'),
+      createSession: async (options) => {
+        const result = await createAgentSession(options);
+        result.session.agent.streamFunction = (model) => {
+          const stream = createAssistantMessageEventStream();
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...fauxAssistantMessage('The synthetic plan.'),
+              api: model.api,
+              provider: model.provider,
+              model: model.id,
+            },
+          });
+          return stream;
+        };
+        return result;
+      },
+    }),
+    computer: fakeComputer(),
+    workspace: fakeWorkspace(),
+  });
+  const run = async (work: Partial<RuntimeContext>) => {
+    const delivered: string[] = [];
+    await runtime.runTurn({
+      ...context(directory),
+      threadId: 'test-' + randomUUID(),
+      turnId: randomUUID(),
+      sessionId: randomUUID(),
+      background: true,
+      reply: async (text) => void delivered.push(text),
+      ...work,
+    });
+    return delivered;
+  };
+  try {
+    assert.deepEqual(await run({}), []);
+    assert.deepEqual(await run({ channelTaskId: randomUUID() }), ['The synthetic plan.']);
+  } finally {
+    await runtime.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('a proactive check starts fresh once its cache is cold or its context outgrows compaction, and a resumed check keeps its context', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-pi-'));
   const prompts: string[] = [];

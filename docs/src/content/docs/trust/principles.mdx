@@ -107,7 +107,7 @@ With a local desktop or source install, Mates' server, database, workspace and b
 You shouldn't have to trust a security claim you can't check.
 
 - Mates is open source under the Apache License 2.0, including the trust check, Vault and their tests.
-- Usage analytics are on by default for new owners, existing saved choices stay as they are, and they stop when you turn off **Share usage data**. Usage analytics never capture screen recordings or session replays.
+- Usage analytics are sent only when the deployment sets `NOD_ANALYTICS_ENABLED=true`, and they stop when you turn off **Share usage data**. Usage analytics never capture screen recordings or session replays.
 - Conversation traces stay off until you turn on **Share conversation traces**, and Mates removes personal details before any leave.
 - Feedback reaches its configured recipient only when you send it. A diagnostic report is selected by default, with an exact preview and an option to leave it out. Redaction can miss personal details, so review it first.
 

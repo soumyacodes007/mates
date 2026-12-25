@@ -30,6 +30,7 @@ shape LiveOption
 shape LiveRow
   id: string
   kind: string
+  who: string
   body: string
   approval: string
   app: string
@@ -110,7 +111,7 @@ component LiveConnect
     address = v
   action editToken(v: string)
     token = v
-  action join
+  action signIn
     if address.trim() != "" and token.trim() != "" and not pending(joined)
       send joined = liveConnect(address, token)
   action joinedOk
@@ -131,12 +132,12 @@ component LiveConnect
             input value=address input=editAddress inputmode="url" placeholder="https://mates.example.com" aria-label="Server address" autocapitalize="none" autocorrect="off" spellcheck=false testId="server-address" background-color="transparent" border-width=0 padding="4px 0" font-size=16 line-height="21px" color="text.primary"
           column padding="11px 16px" gap=2 background-color="surface.group"
             text "Server token" font-size=13 line-height="18px" color="text.secondary"
-            input type="password" value=token input=editToken submit=join autocomplete="off" placeholder="Paste your token" aria-label="Server token" testId="server-token" background-color="transparent" border-width=0 padding="4px 0" font-size=16 line-height="21px" color="text.primary"
+            input type="password" value=token input=editToken submit=signIn autocomplete="off" placeholder="Paste your token" aria-label="Server token" testId="server-token" background-color="transparent" border-width=0 padding="4px 0" font-size=16 line-height="21px" color="text.primary"
         if problem != "" and not pending(joined)
           text problem role="alert" testId="connect-error" margin="12px 32px 0" font-size=14 line-height="20px" color="text.danger"
         text "The token gives full control of Mates. This phone keeps it in secure storage and sends it only to this address." margin="12px 32px 0" font-size=13 line-height="18px" color="text.tertiary"
       column padding="18px 16px 34px"
-        PrimaryButton(label=(pending(joined) ? "Connecting…" : "Connect"), press=join, disabled=(address.trim() == "" or token.trim() == "" or pending(joined)), testId="connect")
+        PrimaryButton(label=(pending(joined) ? "Connecting…" : "Connect"), press=signIn, disabled=(address.trim() == "" or token.trim() == "" or pending(joined)), testId="connect")
 
 component LiveError
   props
@@ -190,7 +191,10 @@ component LiveChatScreen
     scrollId: string
     close: action
   state draft = ""
-  state code = ""
+  state sending = ""
+  state picked: string[] = []
+  state typedCode = ""
+  state typedFor = ""
   resource thread = liveThread(id) when shown as shape LiveThread else empty()
   mutation sent as shape LiveReply refreshes thread then sentOk
   mutation answered as shape LiveReply refreshes thread
@@ -199,6 +203,7 @@ component LiveChatScreen
   derive sendError = match sent { case some(r) => r.error, case none => "" }
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive codeError = match coded { case some(r) => r.error, case none => "" }
+  derive code = typedFor == thread.code ? typedCode : ""
   derive stopError = match stopped { case some(r) => r.error, case none => "" }
   task poll mount
     every(3000, tick)
@@ -211,24 +216,33 @@ component LiveChatScreen
     draft = v
   action submit
     if draft.trim() != "" and thread.id == id and thread.name != "" and not pending(sent)
-      send sent = liveSend(id, thread.thread, draft.trim())
-  action sentOk
-    if sendError == ""
+      let text = draft.trim()
+      sending = text
       draft = ""
+      send sent = liveSend(id, thread.thread, text)
+  action sentOk
+    if sendError != ""
+      draft = draft.trim() == "" ? sending : `${sending} ${draft}`
   action approve(row: string, approval: string, yes: bool, label: string)
     if not pending(answered)
       send answered = liveApprove(id, thread.thread, row, approval, yes, label)
   action choose(row: string, option: string, label: string)
     if not pending(answered)
-      send answered = liveChoose(id, thread.thread, row, option, label)
+      send answered = liveChoose(id, thread.thread, row, [option], label)
+  action togglePick(key: string)
+    picked = picked.includes(key) ? picked.filter(x => x != key) : picked.concat([key])
+  action choosePicked(row: string, options: LiveOption[])
+    if not pending(answered)
+      send answered = liveChoose(id, thread.thread, row, options.map(o => o.id), options.map(o => o.label).join("\n"))
   action editCode(v: string)
-    code = v
+    typedCode = v
+    typedFor = thread.code
   action submitCode
     if code.trim() != "" and not pending(coded)
       send coded = liveCode(id, thread.thread, thread.code, code)
   action codedOk
     if codeError == ""
-      code = ""
+      typedCode = ""
   action stop
     if not pending(stopped)
       send stopped = liveStop(id, thread.thread)
@@ -239,69 +253,89 @@ component LiveChatScreen
           image "symbol:ic.bar-back" width=22 height=22
         text thread.name role="heading" aria-level=1 flex=1 min-width=0 text-align="center" font-size=17 line-height="22px" font-weight=600 white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="live-chat-name"
         row width=44
-      list id=scrollId appearance="none" virtualized=true scroll-start="end" flex=1 min-height=0 align-content="end" padding-bottom=24 testId="live-transcript"
-        if thread.error != ""
-          LiveError(message=thread.error, label="Try again", retry=reload)
-        else if thread.name == ""
-          row justify-content="center" padding=40
-            progress aria-label="Loading messages"
-        else if thread.rows.isEmpty()
-          text `${thread.name} is ready. Send a message to start.` padding="40px 32px" text-align="center" font-size=15 line-height="21px" color="text.secondary"
-        for r in thread.rows key=r.id
-          column padding="7px 16px"
-            if r.kind == "day"
-              text r.body align-self="center" color="text.day" font-size=12 line-height="16px" font-weight=500 padding="4px 0"
-            else if r.kind == "mine"
-              text r.body align-self="flex-end" max-width="80%" padding="10px 14px" border-radius="20px 20px 6px 20px" background-color="bubble.mine" color="ink.mine" font-size=16 line-height="22px" white-space="pre-wrap" testId=`live-mine-${r.id}`
-            else if r.kind == "agent"
-              text r.body padding-right=12 font-size=16 line-height="24px" color="text.body" white-space="pre-wrap" testId=`live-agent-${r.id}`
-            else if r.kind == "choice"
-              column gap=8
-                for o in r.options key=o.id
-                  button press=choose(r.id, o.id, o.label) disabled=pending(answered) testId=`live-option-${o.id}` appearance="none" padding="12px 16px" border-radius=20 display="flex" flex-direction="column" align-items="flex-start" gap=2 background-color="surface.group" color="text.primary" text-align="left"
-                    text o.label font-size=16 line-height="21px" font-weight=600
-                    if o.detail != ""
-                      text o.detail font-size=14 line-height="19px" color="text.secondary"
-            else
-              column gap=12 padding=14 border-radius=24 background-color="surface.group" testId=`live-approval-${r.approval}`
-                row gap=10 align-items="center"
-                  column flex=1 min-width=0
-                    text r.body font-size=16 line-height="21px" font-weight=600
-                    if r.app != ""
-                      text r.app color="text.secondary" font-size=13 line-height="17px"
+      if thread.error != ""
+        LiveError(message=thread.error, label="Try again", retry=reload)
+      if thread.rows.isEmpty() and not thread.working and thread.code == ""
+        column flex=1 min-height=0 justify-content="flex-end"
+          if thread.error == "" and thread.name == ""
+            row justify-content="center" padding=40
+              progress aria-label="Loading messages"
+          else if thread.error == ""
+            text `${thread.name} is ready. Send a message to start.` padding="40px 32px" text-align="center" font-size=15 line-height="21px" color="text.secondary"
+      else
+        list id=scrollId appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true flex=1 min-height=0 align-content="end" padding-bottom=24 testId="live-transcript"
+          for r in thread.rows key=r.id
+            column padding="7px 16px"
+              if r.kind == "day"
+                text r.body align-self="center" color="text.day" font-size=12 line-height="16px" font-weight=500 padding="4px 0"
+              else if r.kind == "mine"
+                text r.body align-self="flex-end" max-width="80%" padding="10px 14px" border-radius="20px 20px 6px 20px" background-color="bubble.mine" color="ink.mine" font-size=16 line-height="22px" white-space="pre-wrap" testId=`live-mine-${r.id}`
+              else if r.kind == "queued"
+                column align-self="flex-end" max-width="80%" gap=4 align-items="flex-end"
+                  text r.body padding="10px 14px" border-radius="20px 20px 6px 20px" background-color="bubble.mine" color="ink.mine" font-size=16 line-height="22px" white-space="pre-wrap" testId=`live-queued-${r.id}`
+                  text "Waiting its turn" font-size=13 line-height="18px" color="text.secondary"
+              else if r.kind == "agent"
+                if r.who != ""
+                  text r.who font-size=13 line-height="18px" font-weight=600 color="text.secondary" testId=`live-who-${r.id}`
+                text r.body padding-right=12 font-size=16 line-height="24px" color="text.body" white-space="pre-wrap" testId=`live-agent-${r.id}`
+              else if r.kind == "choice"
+                column gap=8
+                  for o in r.options key=o.id
+                    button press=choose(r.id, o.id, o.label) disabled=pending(answered) testId=`live-option-${o.id}` appearance="none" padding="12px 16px" border-radius=20 display="flex" flex-direction="column" align-items="flex-start" gap=2 background-color="surface.group" color="text.primary" text-align="left"
+                      text o.label font-size=16 line-height="21px" font-weight=600
+                      if o.detail != ""
+                        text o.detail font-size=14 line-height="19px" color="text.secondary"
+              else if r.kind == "choices"
+                column gap=8
+                  for o in r.options key=o.id
+                    button press=togglePick(`${r.id} ${o.id}`) aria-pressed=picked.includes(`${r.id} ${o.id}`) disabled=pending(answered) testId=`live-pick-${o.id}` appearance="none" padding="12px 16px" border-radius=20 display="flex" align-items="center" gap=12 background-color=(picked.includes(`${r.id} ${o.id}`) ? "fill.seg" : "surface.group") color="text.primary" text-align="left"
+                      column flex=1 min-width=0 gap=2
+                        text o.label font-size=16 line-height="21px" font-weight=600
+                        if o.detail != ""
+                          text o.detail font-size=14 line-height="19px" color="text.secondary"
+                      if picked.includes(`${r.id} ${o.id}`)
+                        image "symbol:checkmark" width=18 height=18 color="AccentColor" aria-hidden=true
+                  PrimaryButton(label="Send answer", press=choosePicked(r.id, r.options.filter(o => picked.includes(`${r.id} ${o.id}`))), disabled=(pending(answered) or r.options.filter(o => picked.includes(`${r.id} ${o.id}`)).isEmpty()), testId="live-send-picks")
+              else
+                column gap=12 padding=14 border-radius=24 background-color="surface.group" testId=`live-approval-${r.approval}`
+                  row gap=10 align-items="center"
+                    column flex=1 min-width=0
+                      text r.body font-size=16 line-height="21px" font-weight=600
+                      if r.app != ""
+                        text r.app color="text.secondary" font-size=13 line-height="17px"
+                    if r.state == "pending"
+                      text "Needs your OK" color="text.warn" font-size=13 line-height="18px" font-weight=500 white-space="nowrap"
+                  if not r.fields.isEmpty()
+                    column border-radius=14 background-color="surface.raised2" padding="2px 12px"
+                      for f in r.fields key=f.id
+                        column gap=2 padding="9px 0"
+                          text f.label color="text.label" font-size=13 line-height="18px"
+                          text f.value font-size=15 line-height="21px" white-space="pre-wrap"
                   if r.state == "pending"
-                    text "Needs your OK" color="text.warn" font-size=13 line-height="18px" font-weight=500 white-space="nowrap"
-                if not r.fields.isEmpty()
-                  column border-radius=14 background-color="surface.raised2" padding="2px 12px"
-                    for f in r.fields key=f.id
-                      column gap=2 padding="9px 0"
-                        text f.label color="text.label" font-size=13 line-height="18px"
-                        text f.value font-size=15 line-height="21px" white-space="pre-wrap"
-                if r.state == "pending"
-                  row gap=8
-                    button press=approve(r.id, r.approval, false, r.decline) disabled=pending(answered) testId="live-decline" appearance="none" flex=1 min-height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.seg" color="text.primary" font-size=16 font-weight=600
-                      text r.decline
-                    button press=approve(r.id, r.approval, true, r.accept) disabled=pending(answered) testId="live-accept" appearance="none" flex=1 min-height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="AccentColor" color="ink.on-accent" font-size=16 font-weight=600
-                      text r.accept
-                else
-                  text r.failure color=((r.state == "uncertain" or r.state == "expired") ? "text.warn" : "text.secondary") font-size=14 line-height="20px" testId="live-approval-state"
-        if answerError != "" and not pending(answered)
-          text answerError role="alert" padding="7px 16px" font-size=14 line-height="20px" color="text.danger" testId="live-answer-error"
-        if thread.code != ""
-          column margin="7px 16px" gap=12 padding=14 border-radius=24 background-color="surface.group" testId="live-code-card"
-            text (thread.codeKind == "payment" ? "Card security code" : "Verification code") font-size=16 line-height="21px" font-weight=600
-            text "Mates types it in privately. It never shows in the chat." font-size=14 line-height="20px" color="text.secondary"
-            input type="password" value=code input=editCode submit=submitCode inputmode="numeric" autocomplete="one-time-code" maxlength=8 placeholder="Enter the code" aria-label="Code" testId="live-code" background-color="surface.cell" border-width=0 border-radius=14 padding="12px 14px" font-size=18 color="text.primary"
-            if codeError != "" and not pending(coded)
-              text codeError role="alert" font-size=14 line-height="20px" color="text.danger" testId="live-code-error"
-            PrimaryButton(label="Send code", press=submitCode, disabled=(code.trim().length < 3 or pending(coded)), testId="live-send-code")
-        if thread.working
-          row gap=10 align-items="center" padding="7px 16px"
-            text `${thread.name} is working…` flex=1 font-size=14 line-height="20px" color="text.secondary" testId="live-working"
-            button press=stop disabled=pending(stopped) testId="live-stop" appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" background-color="fill.seg" color="text.primary" font-size=15 font-weight=600
-              text "Stop"
-        if stopError != "" and not pending(stopped)
-          text stopError role="alert" padding="7px 16px" font-size=14 line-height="20px" color="text.danger"
+                    row gap=8
+                      button press=approve(r.id, r.approval, false, r.decline) disabled=pending(answered) testId="live-decline" appearance="none" flex=1 min-height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.seg" color="text.primary" font-size=16 font-weight=600
+                        text r.decline
+                      button press=approve(r.id, r.approval, true, r.accept) disabled=pending(answered) testId="live-accept" appearance="none" flex=1 min-height=44 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="AccentColor" color="ink.on-accent" font-size=16 font-weight=600
+                        text r.accept
+                  else
+                    text r.failure color=((r.state == "uncertain" or r.state == "expired") ? "text.warn" : "text.secondary") font-size=14 line-height="20px" testId="live-approval-state"
+          if answerError != "" and not pending(answered)
+            text answerError role="alert" padding="7px 16px" font-size=14 line-height="20px" color="text.danger" testId="live-answer-error"
+          if thread.code != ""
+            column margin="7px 16px" gap=12 padding=14 border-radius=24 background-color="surface.group" testId="live-code-card"
+              text (thread.codeKind == "payment" ? "Card security code" : "Verification code") font-size=16 line-height="21px" font-weight=600
+              text "Mates types it in privately. It never shows in the chat." font-size=14 line-height="20px" color="text.secondary"
+              input type="password" value=code input=editCode submit=submitCode inputmode="numeric" autocomplete="one-time-code" maxlength=8 placeholder="Enter the code" aria-label="Code" testId="live-code" background-color="surface.cell" border-width=0 border-radius=14 padding="12px 14px" font-size=18 color="text.primary"
+              if codeError != "" and not pending(coded)
+                text codeError role="alert" font-size=14 line-height="20px" color="text.danger" testId="live-code-error"
+              PrimaryButton(label="Send code", press=submitCode, disabled=(code.trim().length < 3 or pending(coded)), testId="live-send-code")
+          if thread.working
+            row gap=10 align-items="center" padding="7px 16px"
+              text `${thread.name} is working…` flex=1 font-size=14 line-height="20px" color="text.secondary" testId="live-working"
+              button press=stop disabled=pending(stopped) testId="live-stop" appearance="none" height=44 padding="0 16px" border-radius=22 display="flex" align-items="center" background-color="fill.seg" color="text.primary" font-size=15 font-weight=600
+                text "Stop"
+          if stopError != "" and not pending(stopped)
+            text stopError role="alert" padding="7px 16px" font-size=14 line-height="20px" color="text.danger"
       if sendError != "" and not pending(sent)
         text sendError role="alert" padding="4px 20px" font-size=14 line-height="20px" color="text.danger" testId="live-send-error"
       row padding="8px 12px 12px" gap=8 align-items="center" flex-shrink=0
@@ -411,7 +445,7 @@ component LiveUsageScreen
     list id=scrollId appearance="none" flex=1 min-height=0 testId="live-usage"
       if usage.error != ""
         LiveError(message=usage.error, label="Try again", retry=reload)
-      else if usage.total != ""
+      if usage.total != ""
         column padding="4px 16px 0"
           text "This month" font-size=15 line-height="20px" font-weight=500 color="text.secondary"
           text usage.total font-size=52 line-height="60px" font-weight=700 letter-spacing="-1.8px" font-variant-numeric="tabular-nums" testId="live-total"

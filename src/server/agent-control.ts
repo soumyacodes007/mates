@@ -17,6 +17,7 @@ export function createAgentControl(options: {
   channelTasks: ChannelTasksService;
   refresh(): void;
   clearBrowsers?(sessionIds: string[]): Promise<void>;
+  release?(agentId: string): Promise<void>;
 }) {
   const { pool, ownerId, agents, channelTasks } = options;
 
@@ -42,9 +43,10 @@ export function createAgentControl(options: {
       const open: string[] = [];
       for (const threadId of threadIds)
         if (await lockOpenThread(client, threadId, ownerId)) open.push(threadId);
-      await client.query(
+      const dropped = await client.query<{ channel_task_id: string | null }>(
         `UPDATE mailbox_deliveries SET status='cancelled', updated_at=now()
-         WHERE owner_id=$1 AND recipient_agent_id=ANY($2::uuid[]) AND status IN ('queued','running')`,
+         WHERE owner_id=$1 AND recipient_agent_id=ANY($2::uuid[]) AND status IN ('queued','running')
+         RETURNING channel_task_id`,
         [ownerId, ids],
       );
       const turnIds: string[] = [];
@@ -54,12 +56,14 @@ export function createAgentControl(options: {
         turnIds.push(...cancelled.ids);
         browsers.push(...cancelled.browsers);
       }
-      return { turnIds, browsers };
+      const tasks = new Set(dropped.rows.flatMap((row) => row.channel_task_id ?? []));
+      return { turnIds, browsers, tasks };
     }, pool);
     abortTurns(stopped.turnIds);
+    for (const taskId of stopped.tasks) await channelTasks.cancelTree(taskId);
     if (stopped.browsers.length) await options.clearBrowsers?.(stopped.browsers).catch(() => {});
     options.refresh();
-    return { stoppedAgents: ids.length, stoppedRoomTasks: roots.rows.length };
+    return { stoppedAgents: ids.length, stoppedRoomTasks: roots.rows.length + stopped.tasks.size };
   }
 
   async function newChat(agentId: string) {
@@ -90,7 +94,19 @@ export function createAgentControl(options: {
     return { threadId };
   }
 
+  async function remove(agentId: string) {
+    const agent = (await agents.get(z.uuid().parse(agentId))) ?? fail('Agent not found.', 404);
+    if (agent.isDefault) fail('The default agent cannot be deleted.', 400);
+    await stop(agent.id);
+    await options.release?.(agent.id);
+    await agents.remove(agent.id);
+  }
+
   function registerRoutes(app: FastifyInstance) {
+    app.delete<{ Params: { id: string } }>('/api/agents/:id', async (request, reply) => {
+      await remove(request.params.id);
+      return reply.code(204).send();
+    });
     app.post('/api/agents/stop', async () => stop(null));
     app.post<{ Params: { id: string } }>('/api/agents/:id/stop', async (request) =>
       stop(request.params.id),
@@ -100,5 +116,5 @@ export function createAgentControl(options: {
     );
   }
 
-  return { stop, newChat, registerRoutes };
+  return { stop, newChat, remove, registerRoutes };
 }

@@ -125,7 +125,7 @@
 }
 .dialog-content.model-connection-dialog,
 .dialog-content.model-discard-dialog {
-  width: min(450px, calc(100vw - 32px));
+  width: min(450px, calc(var(--viewport-width) - 32px));
   max-height: calc(var(--dialog-viewport-height) - 32px);
   overflow-y: auto;
 }
@@ -304,7 +304,7 @@
 .dialog-content.model-picker-dialog {
   display: flex;
   flex-direction: column;
-  width: min(650px, calc(100vw - 32px));
+  width: min(650px, calc(var(--viewport-width) - 32px));
   max-height: calc(var(--dialog-viewport-height) - 32px);
   overflow-y: auto;
   container-name: model-picker;
@@ -461,7 +461,7 @@
   font-size: 11px;
 }
 .model-settings-dialog {
-  width: min(650px, calc(100vw - 32px));
+  width: min(650px, calc(var(--viewport-width) - 32px));
   max-height: calc(var(--dialog-viewport-height) - 32px);
   overflow-y: auto;
 }

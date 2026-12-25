@@ -8,7 +8,7 @@ export function KeyboardSettings() {
   const alt = mac ? '⌥' : 'Alt';
   const shortcuts: [string, string[]][] = [
     ['New agent', desktop ? [mod, 'N'] : [mod, alt, 'N']],
-    ['Search everything', [mod, 'K']],
+    ['Open commands', [mod, 'K']],
     ...(desktop
       ? ([
           ['Search in chat', [mod, 'F']],

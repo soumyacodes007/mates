@@ -445,7 +445,7 @@
   line-height: 1.4;
 }
 .settings-review-dialog {
-  width: min(560px, calc(100vw - 32px));
+  width: min(560px, calc(var(--viewport-width) - 32px));
 }
 .settings-review-dialog > h2 {
   padding-right: 28px;
@@ -456,7 +456,7 @@
   font-size: 13px;
 }
 .settings-change-list {
-  max-height: min(400px, 45dvh);
+  max-height: min(400px, calc(var(--viewport-height) * 0.45));
   overflow-y: auto;
   scrollbar-width: thin;
   margin: 20px 0;
@@ -694,8 +694,8 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  width: min(480px, calc(100vw - 32px));
-  max-height: min(600px, calc(100dvh - 48px));
+  width: min(480px, calc(var(--viewport-width) - 32px));
+  max-height: min(600px, calc(var(--viewport-height) - 48px));
   padding: 24px;
   overflow: hidden;
 }

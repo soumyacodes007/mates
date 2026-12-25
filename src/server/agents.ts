@@ -119,6 +119,7 @@ export function createAgentsService(options: {
   pool: Pool;
   ownerId: string;
   refresh?: () => void;
+  stopWork?: (agentId: string) => Promise<void>;
 }) {
   const { pool, ownerId } = options;
 
@@ -314,6 +315,12 @@ export function createAgentsService(options: {
         `UPDATE threads SET archived_at=now() WHERE owner_id=$1 AND agent_id=$2 AND archived_at IS NULL`,
         [ownerId, agentId],
       );
+      await client.query(
+        `UPDATE channel_tasks SET status='cancelled',finished_at=now()
+         WHERE owner_id=$1 AND (owner_agent_id=$2 OR assignee_agent_id=$2)
+           AND status IN ('queued','blocked','running','waiting')`,
+        [ownerId, agentId],
+      );
       await client.query('DELETE FROM agents WHERE owner_id=$1 AND id=$2', [ownerId, agentId]);
     }, pool);
     options.refresh?.();
@@ -385,13 +392,14 @@ export function createAgentsService(options: {
         failed: boolean;
         replies: number;
       }>(
-        `SELECT DISTINCT ON (t.agent_id) t.agent_id AS "agentId", COALESCE(m.display_text, m.text) AS text, m.created_at AS at,
+        `SELECT t.agent_id AS "agentId", COALESCE(m.display_text, m.text) AS text, m.created_at AS at,
            COALESCE(m.presentation->>'type'='schedule-run' AND m.presentation->>'outcome'='failed', false) AS failed,
            (SELECT count(*)::int FROM messages r WHERE r.owner_id=t.owner_id AND r.thread_id=t.id
              AND r.role='assistant' AND r.hidden_at IS NULL) AS replies
-         FROM threads t JOIN messages m ON m.thread_id=t.id AND m.owner_id=t.owner_id
-         WHERE t.owner_id=$1 AND t.kind='agent_dm' AND t.archived_at IS NULL AND m.hidden_at IS NULL AND m.text<>''
-         ORDER BY t.agent_id, m.created_at DESC, m.id DESC`,
+         FROM threads t CROSS JOIN LATERAL (
+           SELECT * FROM messages l WHERE l.thread_id=t.id AND l.owner_id=t.owner_id
+             AND l.hidden_at IS NULL AND l.text<>'' ORDER BY l.created_at DESC, l.id DESC LIMIT 1) m
+         WHERE t.owner_id=$1 AND t.kind='agent_dm' AND t.archived_at IS NULL`,
         [ownerId],
       );
       const latest = new Map(rows.map((row) => [row.agentId, row]));
@@ -426,12 +434,9 @@ export function createAgentsService(options: {
     });
 
     app.patch<{ Params: { id: string } }>('/api/agents/:id', async (request) => {
-      return { agent: await update(request.params.id, request.body) };
-    });
-
-    app.delete<{ Params: { id: string } }>('/api/agents/:id', async (request, reply) => {
-      await remove(request.params.id);
-      return reply.code(204).send();
+      const agent = await update(request.params.id, request.body);
+      if (agent.archivedAt) await options.stopWork?.(agent.id);
+      return { agent };
     });
   }
 

@@ -29,43 +29,6 @@ One server belongs to one person. Its access token grants full access to that pe
 
 Choose a [cloud server](/deploy/providers/) or prepare a [Mac mini](/deploy/mac-mini/). The suggested size is a starting point; simultaneous browser tasks and local models need more capacity.
 
-## Install a prebuilt bundle
-
-Download a prebuilt bundle from a successful **Self-host bundle** [workflow run](https://github.com/soumyacodes007/mates/actions/workflows/self-host-bundle.yml). Open the run and check that the `nod-server-linux-<architecture>-<commit>` artifact is still listed. Workflow artifacts expire after 14 days. If none is available, [build from source](#build-from-source). The Self-host bundle workflow builds and validates each architecture natively before uploading its artifact. Its private server release job runs only after both architecture jobs succeed. Keep the downloaded bundle with your backups.
-
-The public [Releases](https://github.com/soumyacodes007/mates/releases) page lists only desktop `nod-v*` releases, not server bundles. Maintainers can also [prepare a private server release](/deploy/server-operations/#prepare-a-private-server-release), whose files don't expire.
-
-Choose `amd64` for Intel or AMD servers, or `arm64` for Apple Silicon and ARM servers. The Docker Engine must use Linux containers.
-
-Check the full source commit in the workflow run or release tag before downloading. Download only from GitHub while signed in. The bundle's checksums detect transfer corruption.
-
-<Steps>
-
-1. Download the artifact named `nod-server-linux-<architecture>-<commit>` and extract its ZIP to get the `.tar.gz` bundle and its `.sha256` file. From a private server release, download those two files directly.
-2. Transfer those two files to your server using SCP, SFTP, or your provider's file transfer. On a Mac mini, copy them to the Mac.
-3. Check the archive and unpack it. Replace the placeholders with the downloaded filename.
-
-   ```sh title="Server"
-   sha256sum -c nod-server-linux-<architecture>-<commit>.tar.gz.sha256
-   tar -xzf nod-server-linux-<architecture>-<commit>.tar.gz
-   cd nod-server-linux-<architecture>
-   sh install.sh
-   ```
-
-   On macOS, use `shasum -a 256 -c` instead of `sha256sum -c`.
-
-4. If the server is on another computer, first [open an SSH tunnel](#open-a-remote-server-without-a-domain). Open the address printed by the installer and enter `NOD_AUTH_TOKEN` from the server's private `.env`. Finish onboarding to connect a model.
-
-</Steps>
-
-The installer checks the bundle and Docker architecture, loads its exact application images, generates private keys, and waits for a healthy stack. Each fresh installation gets its own Compose project name and data volumes. An existing `.env` keeps its keys, project name, and settings. PostgreSQL and the runtime helpers download from pinned public images, so installation needs internet access. The server needs no Node.js, Git, registry login, or GitHub credentials.
-
-For another independent assistant on the same computer, use a fresh folder and a different `PORT` for each loopback installation. Run `sh setup.sh` before editing the new `.env`. Keep each installation's `COMPOSE_PROJECT_NAME` unchanged after its first start. Use [Restore](/deploy/server-operations/#restore-into-a-fresh-installation) to move saved data into a new project.
-
-Multiple HTTPS installations on one computer need a [shared reverse proxy](#use-an-existing-proxy) instead of the bundled HTTPS profile. That profile always uses host ports 80 and 443, regardless of `PORT`.
-
-To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC_URL` in `.env`, then run `sh install.sh --https`. See [Add public HTTPS](#add-public-https) for DNS and firewall setup.
-
 ## Build from source
 
 <Steps>
@@ -97,7 +60,11 @@ To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC
 
 </Steps>
 
-This option compiles the application and its browser tools on the server. Use a prebuilt bundle to avoid that first build. Neither option needs a separately installed database.
+This compiles the application and its browser tools on the server. You don't need a separately installed database. Mates doesn't publish prebuilt server bundles.
+
+For another independent assistant on the same computer, use a fresh checkout and a different `PORT`. Run `sh setup.sh` before editing the new `.env`. Keep each installation's `COMPOSE_PROJECT_NAME` unchanged after its first start. Use [Restore](/deploy/server-operations/#restore-into-a-fresh-installation) to move saved data into a new project.
+
+Multiple HTTPS installations on one computer need a [shared reverse proxy](#use-an-existing-proxy). The HTTPS profile always uses host ports 80 and 443, regardless of `PORT`.
 
 ### Open a remote server without a domain
 
@@ -122,13 +89,7 @@ To use another port, change `PORT` in `.env` and use that port in the tunnel and
    NOD_PUBLIC_URL=https://nod.example.com
    ```
 
-3. Start the HTTPS profile. For a bundle, run:
-
-   ```sh title="Bundle installation"
-   sh install.sh --https
-   ```
-
-   For a source checkout, run:
+3. Start the HTTPS profile:
 
    ```sh title="Terminal"
    docker compose --profile https up -d --build --wait
@@ -185,26 +146,39 @@ docker compose up -d --build --wait
 `backup.sh` and `restore.sh` are for the full stack and don't work here. From `mates/deploy`, stop Mates, save the database, its files and `.env` together, then start it again:
 
 ```sh title="Server"
-umask 077
-mkdir ~/mates-backup
-docker compose stop mates
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > ~/mates-backup/database.dump
-docker compose run --rm --no-deps -T --entrypoint tar mates -C /var/lib/nod -czf - . > ~/mates-backup/data.tgz
-cp .env ~/mates-backup/.env
-docker compose up -d --wait
+(
+  set -eu
+  umask 077
+  backup=~/mates-backup-$(date +%Y%m%d-%H%M%S)
+  mkdir "$backup"
+  trap 'docker compose up -d --wait' EXIT
+  docker compose stop mates
+  docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$backup/database.dump"
+  docker compose run --rm --no-deps -T --entrypoint tar mates -C /var/lib/nod -czf - . > "$backup/data.tgz"
+  cp .env "$backup/.env"
+  echo "Backup complete: $backup"
+)
 ```
 
-Copy `~/mates-backup` off the server. It holds your keys and data, so keep it private.
+Each run makes a new folder. If a step fails, the commands stop and start Mates again. Keep the folder only if you see `Backup complete`.
 
-To restore on a fresh server, copy the folder back to `~/mates-backup` and its `.env` to `mates/deploy/.env`, then load the data before Mates starts for the first time:
+Copy the folder off the server. It holds your keys and data, so keep it private.
+
+To restore on a fresh server, copy the folder back and its `.env` to `mates/deploy/.env`. Replace the placeholder with your folder, then load the data before Mates starts for the first time:
 
 ```sh title="Server"
-docker compose build mates
-docker compose up -d --wait postgres
-docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < ~/mates-backup/database.dump
-docker compose run --rm --no-deps -T --entrypoint tar mates -C /var/lib/nod -xzf - < ~/mates-backup/data.tgz
-docker compose up -d --wait
+(
+  set -eu
+  backup=~/mates-backup-<date>
+  docker compose build mates
+  docker compose up -d --wait postgres
+  docker compose exec -T postgres sh -c 'pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < "$backup/database.dump"
+  docker compose run --rm --no-deps -T --entrypoint tar mates -C /var/lib/nod -xzf - < "$backup/data.tgz"
+  docker compose up -d --wait
+)
 ```
+
+If a step fails, Mates doesn't start. Fix the cause before you run the block again.
 
 ## Connect the desktop app
 

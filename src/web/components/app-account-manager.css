@@ -1,5 +1,5 @@
 .app-manage-dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, calc(var(--viewport-width) - 32px));
 }
 .app-manage-heading {
   display: flex;
@@ -112,7 +112,7 @@
   margin-top: 24px;
 }
 .app-disconnect-dialog {
-  width: min(400px, calc(100vw - 32px));
+  width: min(400px, calc(var(--viewport-width) - 32px));
 }
 .app-disconnect-dialog > h2 {
   padding-right: 24px;

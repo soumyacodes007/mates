@@ -1,5 +1,7 @@
 :root {
   color-scheme: light;
+  --viewport-width: calc(100vw / var(--interface-scale, 1));
+  --viewport-height: calc(100dvh / var(--interface-scale, 1));
   --white: #fafafa;
   --black: #191919;
   --gray-0: #fff;

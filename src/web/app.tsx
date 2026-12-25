@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import {
   type ReactNode,
   Suspense,
@@ -31,9 +32,11 @@ import {
   AgentPanel,
   AgentPanelBar,
   AgentPanelToggle,
+  closeCompactPanel,
   useAgentPanelOpen,
 } from './components/agent-panel';
 import { previewMode } from './lib/preview-mode';
+import { useCompactWidth } from './lib/appearance';
 import {
   agentPath,
   agentSlugFromPath,
@@ -301,7 +304,7 @@ function Workspace({
       ) {
         const box = [
           ...document.querySelectorAll<HTMLElement>(
-            '.agent-page-composer input, .composer-wrap [contenteditable="true"], .composer-wrap textarea',
+            '.agent-page-composer textarea, .composer-wrap [contenteditable="true"], .composer-wrap textarea',
           ),
         ].find((element) => element.offsetParent !== null);
         if (!box) return;
@@ -312,12 +315,18 @@ function Workspace({
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, []);
+  const activity = state?.activity;
+  const mainActivity = useMemo(() => activity?.filter((item) => !item.elsewhere) ?? [], [activity]);
+  const mainState = useMemo(
+    () => (state ? { ...state, activity: mainActivity } : state),
+    [state, mainActivity],
+  );
   const presence: AgentPresence | undefined = !connected
     ? undefined
     : state?.turns[0]?.status === 'waiting' ||
         state?.tasks?.some((task) => task.status === 'needs_you')
       ? 'waiting'
-      : state?.activity?.length
+      : mainActivity.length
         ? 'working'
         : undefined;
   const {
@@ -326,9 +335,11 @@ function Workspace({
     refresh: refreshAgents,
     remember: rememberAgent,
   } = useAgents();
-  const { rooms, refresh: refreshRooms } = useRooms();
+  const { rooms, loaded: roomsLoaded, refresh: refreshRooms } = useRooms();
   const attention = useAttention();
   const panelOpen = useAgentPanelOpen();
+  const compact = useCompactWidth();
+  useEffect(closeCompactPanel, [path]);
   const [newRoomOpen, setNewRoomOpen] = useState(false);
   const mainAgent = agents.find((agent) => agent.isDefault);
   const computerSlug = computerSlugFromPath(path);
@@ -380,9 +391,29 @@ function Workspace({
   const modelLabel = state
     ? `${chosen?.name ?? state.configuration.model} · ${chosen ? effortNames[models!.selection!.effort] : providerName}`
     : '';
+  const panelLabel = currentRoom ? 'Channel settings' : 'Agent settings';
+  const panelActions = desktop ? toolbarActions : mobileActions;
+  const panel =
+    !agentsRoute || !panelOpen ? null : currentRoom ? (
+      <RoomPanel
+        key={`panel-${currentRoom.id}`}
+        room={currentRoom}
+        agents={agents}
+        onChanged={() => void refreshRooms()}
+      />
+    ) : currentAgent ? (
+      <AgentPanel
+        key={currentAgent.id}
+        agent={currentAgent}
+        onChanged={() => void refreshAgents()}
+        model={state ? modelLabel : undefined}
+        onSettings={account.onSettings}
+        onNavigate={navigate}
+      />
+    ) : null;
   return (
     <div
-      className={`app-shell sidebar-collapsed ${agentsHidden ? 'agents-hidden' : ''} ${entering ? 'shell-entering' : ''} ${settingsPage(path) ? 'settings-open' : ''}`}
+      className={`app-shell sidebar-collapsed ${compact ? 'is-compact' : ''} ${agentsHidden ? 'agents-hidden' : ''} ${entering ? 'shell-entering' : ''} ${settingsPage(path) ? 'settings-open' : ''}`}
     >
       <a href="#workspace" className="skip-link">
         Skip to content
@@ -396,6 +427,10 @@ function Workspace({
         onToggle={toggleSidebar}
         onNavigate={navigate}
         account={account}
+        agents={agents}
+        rooms={rooms}
+        attention={attention}
+        chatTitle={path === '/' || !agentsRoute ? undefined : headerTitle}
         actionsRef={setMobileActions}
         onHelp={onFeedback}
       />
@@ -464,12 +499,10 @@ function Workspace({
                     </button>
                   )}
                   <PinButton />
-                  {currentAgent && <AgentPanelToggle />}
-                  {currentRoom && <AgentPanelToggle label="Channel settings" />}
+                  {(currentAgent || currentRoom) && <AgentPanelToggle label={panelLabel} />}
                 </div>
               </header>
-              {currentAgent && <AgentPanelBar />}
-              {currentRoom && <AgentPanelBar label="Channel settings" />}
+              {(currentAgent || currentRoom) && <AgentPanelBar label={panelLabel} />}
             </>
           </div>
         )}
@@ -486,7 +519,7 @@ function Workspace({
                   attention={attention}
                   preview={
                     (presence === 'working' &&
-                      (state?.activity?.find((item) => item.title)?.title ?? undefined)) ||
+                      (mainActivity.find((item) => item.title)?.title ?? undefined)) ||
                     preview
                   }
                   updatedAt={lastMessage?.createdAt}
@@ -495,7 +528,7 @@ function Workspace({
                 />
               )}
               <div className="chat-slot" hidden={path !== '/' && path !== '/rooms/new'}>
-                {state ? (
+                {mainState ? (
                   <Chat
                     agentName={mainAgent?.name}
                     turnTraces={session.capabilities.turnTraces === true}
@@ -505,7 +538,7 @@ function Workspace({
                         : undefined
                     }
                     ownerId={session.user!.id}
-                    state={state}
+                    state={mainState}
                     streams={streams}
                     connected={connected}
                     refresh={refresh}
@@ -572,16 +605,21 @@ function Workspace({
                   }}
                 />
               )}
-              {chatHeader && currentRoom && panelOpen && (
-                <RoomPanel
-                  key={currentRoom.id + currentRoom.updatedAt}
-                  room={currentRoom}
-                  agents={agents}
-                  onChanged={() => void refreshRooms()}
-                />
+              {!chatHeader &&
+                agentsRoute &&
+                (currentAgent || currentRoom) &&
+                panelActions &&
+                createPortal(<AgentPanelToggle label={panelLabel} />, panelActions)}
+              {chatHeader || !panel ? (
+                panel
+              ) : (
+                <div className="agent-panel-dock">
+                  <AgentPanelBar label={panelLabel} />
+                  {panel}
+                </div>
               )}
               {(((agentSlug ?? computerSlug) && agentsLoaded && !currentAgent) ||
-                (roomId && !currentRoom)) && (
+                (roomId && roomsLoaded && !currentRoom)) && (
                 <div className="empty-state">
                   <h1>{roomId ? 'This channel isn’t here.' : 'This agent isn’t here.'}</h1>
                   <Button variant="outline" onClick={() => navigate('/')}>
@@ -589,16 +627,6 @@ function Workspace({
                     Back to chat
                   </Button>
                 </div>
-              )}
-              {chatHeader && currentAgent && (
-                <AgentPanel
-                  key={currentAgent.id}
-                  agent={currentAgent}
-                  onChanged={() => void refreshAgents()}
-                  model={state ? modelLabel : undefined}
-                  onSettings={account.onSettings}
-                  onNavigate={navigate}
-                />
               )}
             </div>
             <Suspense fallback={null}>

@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path';
 const flatpak = () => process.env.FLATPAK_ID === 'io.n8n.Nod';
 const autostartEntry = () =>
   flatpak()
-    ? '[Desktop Entry]\nType=Application\nName=Nod\nExec=flatpak run io.n8n.Nod\nX-Flatpak=io.n8n.Nod\n'
-    : '[Desktop Entry]\nType=Application\nName=Nod\nExec=nod\n';
+    ? '[Desktop Entry]\nType=Application\nName=Mates\nExec=flatpak run io.n8n.Nod\nX-Flatpak=io.n8n.Nod\n'
+    : '[Desktop Entry]\nType=Application\nName=Mates\nExec=nod\n';
 const autostartPath = () =>
   join(
     (flatpak() ? process.env.HOST_XDG_CONFIG_HOME : process.env.XDG_CONFIG_HOME) ||

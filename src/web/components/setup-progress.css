@@ -2,7 +2,7 @@
   position: relative;
   display: grid;
   grid-template-rows: minmax(28px, 2fr) auto minmax(28px, 3fr) auto;
-  min-height: 100dvh;
+  min-height: var(--viewport-height);
   padding: 28px;
   background: var(--canvas);
   color: var(--foreground);
@@ -13,7 +13,7 @@
   outline: none;
 }
 :root[data-desktop='true'] .setup-progress {
-  min-height: calc(100dvh - var(--desktop-titlebar-height, 0px));
+  min-height: calc(var(--viewport-height) - var(--desktop-titlebar-height, 0px));
 }
 .setup-progress-content {
   grid-row: 2;

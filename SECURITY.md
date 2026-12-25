@@ -6,7 +6,7 @@ Mates keeps saved logins, model keys and connected accounts, and it acts on your
 
 Do not open a public issue, discussion or pull request for a vulnerability.
 
-Report it privately through [GitHub private vulnerability reporting](https://github.com/soumyacodes007/mates/security/advisories/new). Only Mates' maintainers and you can see the report. You can also use [n8n's Vulnerability Disclosure Program](https://n8n.io/report-a-vulnerability/); mention Mates in the report.
+Report it privately through [GitHub private vulnerability reporting](https://github.com/soumyacodes007/mates/security/advisories/new). Only Mates' maintainers and you can see the report.
 
 Please include:
 
@@ -38,7 +38,7 @@ Mates is an early preview. Fixes go into `main` and the next desktop release. Us
 
 ## Scope
 
-Report anything that breaks the boundaries in [How Mates protects your data](#how-nod-protects-your-data), for example:
+Report anything that breaks the boundaries in [How Mates protects your data](#how-mates-protects-your-data), for example:
 
 - getting past a server check that should have stopped or held an action, such as an approval, a read-only turn or an owner check;
 - reaching the host machine, provider keys or another sandbox from the workspace or browser;

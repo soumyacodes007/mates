@@ -4,7 +4,7 @@ import test from 'node:test';
 import type { RuntimeContext, RuntimeResult } from '../src/ports/agent.ts';
 import pg from 'pg';
 import type { AgentProfile } from '../src/shared/multi-agent.ts';
-import { maxChannelReplies } from '../src/shared/multi-agent.ts';
+import { maxChannelReplies, maxChannelTransfers } from '../src/shared/multi-agent.ts';
 import {
   createAgentChannelsService,
   extractMentionedAgentIds,
@@ -391,6 +391,14 @@ test(
     assert.ok((await learnable()).includes('Audit site and patch pricing'));
     await channels.update(room.id, { isolated: true });
     assert.ok(!(await learnable()).includes('Audit site and patch pricing'));
+    await pool.query(
+      "INSERT INTO messages(id,owner_id,role,text,thread_id,created_at) VALUES($1,$2,'user','Coder keeps this',$3,now()-interval '20 minutes')",
+      [randomUUID(), ownerId, await agents.ensureDmThread(coder.id)],
+    );
+    assert.ok((await learnable()).includes('Coder keeps this'));
+    await agents.update(coder.id, { memoryScope: 'isolated' });
+    assert.ok(!(await learnable()).includes('Coder keeps this'));
+    await agents.update(coder.id, { memoryScope: 'shared_and_self' });
 
     await t.test('AgentPhone calls stay untrusted, owner-matched and token-bound', async () => {
       const phoneOwner = `phone-${suffix}`;
@@ -642,6 +650,34 @@ test(
         assert.equal(ordinary.statusCode, 201);
         const queued = ordinary.json().delivery;
         assert.equal(queued.senderKind, 'owner');
+        const repeated = { text: 'Compare the two hotels', clientMessageId: randomUUID() };
+        for (let attempt = 0; attempt < 2; attempt++)
+          assert.equal(
+            (await send(`/api/agents/${researcher.id}/queue`, repeated)).json().delivery.id,
+            repeated.clientMessageId,
+          );
+        assert.equal(
+          (await mailbox.listQueue(researcher.id)).filter((item) => item.text === repeated.text)
+            .length,
+          1,
+        );
+        assert.equal(
+          (
+            await send(`/api/agents/${researcher.id}/queue`, {
+              ...repeated,
+              text: 'A different message',
+            })
+          ).statusCode,
+          409,
+        );
+        const posted = { text: 'Plan the launch', clientMessageId: randomUUID() };
+        const once = await send(`/api/agent-channels/${room.id}/messages`, posted);
+        const twice = await send(`/api/agent-channels/${room.id}/messages`, posted);
+        assert.ok(once.json().tasks.length);
+        assert.deepEqual(
+          [twice.statusCode, twice.json().messageId, twice.json().tasks],
+          [201, posted.clientMessageId, []],
+        );
         assert.equal(
           (
             await send(
@@ -702,6 +738,166 @@ test(
         await assert.rejects(() => control.newChat(stranger.id), /not found/i);
       },
     );
+
+    await t.test('a channel task always ends, and only its own agents change it', async () => {
+      const [boss, one, two, outsider] = await Promise.all(
+        ['Boss', 'One', 'Two', 'Outsider'].map((name) => agents.create({ name })),
+      );
+      const inbox = createMailboxService({
+        pool,
+        ownerId,
+        agents,
+        onChannelTaskDropped: (taskId, by) => crewTasks.cancelTask(taskId, by),
+      });
+      const crewTasks = createChannelTasksService({ pool, ownerId, channels, mailbox: inbox });
+      const crewRoom = await channels.create({
+        name: 'Crew',
+        memberAgentIds: [boss!.id, one!.id, two!.id],
+        leadAgentId: boss!.id,
+      });
+      const status = async (id: string) =>
+        (await crewTasks.listTasks(crewRoom.id)).find((task) => task.id === id)?.status;
+      const ask = async () => (await crewTasks.postOwnerMessage(crewRoom.id, 'Go')).tasks[0]!;
+      const assign = (parentTaskId: string, to: string, dependencies: string[] = []) =>
+        crewTasks.assign({
+          parentTaskId,
+          ownerAgentId: boss!.id,
+          recipientAgentId: to,
+          task: 'Part',
+          dependencies,
+        });
+
+      const root = await ask();
+      const report = { taskId: root.id, targetAgentId: one!.id, text: 'Forged' };
+      await assert.rejects(
+        () => crewTasks.reply({ ...report, senderAgentId: outsider!.id }),
+        /Only an agent working on this task/,
+      );
+      await assert.rejects(
+        () => crewTasks.reply({ ...report, targetAgentId: outsider!.id, senderAgentId: boss!.id }),
+        /not a member/,
+      );
+      await assert.rejects(
+        () => crewTasks.cancelTree(root.id, undefined, outsider!.id),
+        /Only an agent working on this task/,
+      );
+      assert.equal(await status(root.id), 'running');
+
+      const early = await assign(root.id, one!.id);
+      const leading = (await inbox.listQueue(boss!.id)).find(
+        (item) => item.channelTaskId === root.id,
+      )!;
+      await inbox.complete(leading.id, 'cancelled');
+      assert.equal(await status(root.id), 'waiting');
+      await crewTasks.publishResult({ taskId: early.id, agentId: one!.id, text: 'Ready' });
+      assert.equal(await status(root.id), 'running');
+
+      const failing = await assign(root.id, one!.id);
+      const dependent = await assign(root.id, two!.id, [failing.id]);
+      const last = await assign(root.id, two!.id, [dependent.id]);
+      assert.equal(await status(root.id), 'waiting');
+      await crewTasks.publishResult(
+        { taskId: failing.id, agentId: one!.id, text: 'Broken' },
+        { status: 'failed', record: true },
+      );
+      assert.deepEqual(
+        [await status(dependent.id), await status(last.id), await status(root.id)],
+        ['cancelled', 'cancelled', 'running'],
+      );
+
+      const dropped = await assign(root.id, one!.id);
+      const waiting = (await inbox.listQueue(one!.id)).find(
+        (item) => item.channelTaskId === dropped.id,
+      )!;
+      await inbox.cancel(one!.id, waiting.id);
+      assert.deepEqual([await status(dropped.id), await status(root.id)], ['cancelled', 'running']);
+
+      const lost = { id: randomUUID(), text: 'Sent once' };
+      await inbox.enqueue(two!.id, lost);
+      await inbox.cancel(two!.id, lost.id);
+      await assert.rejects(() => inbox.enqueue(two!.id, lost), /cancelled before it finished/);
+
+      await agents.update(two!.id, { archived: true });
+      await assert.rejects(() => assign(root.id, two!.id), /not a member/);
+      await agents.update(two!.id, { archived: false });
+
+      let held = root;
+      const pass = () =>
+        crewTasks.transfer({
+          taskId: held.id,
+          fromAgentId: held.assigneeAgentId,
+          recipientAgentId: held.assigneeAgentId === boss!.id ? one!.id : boss!.id,
+          task: 'You do it',
+        });
+      for (let count = 0; count < maxChannelTransfers; count++) held = await pass();
+      await assert.rejects(pass, /already been transferred/);
+      await crewTasks.cancelTree(held.id);
+      await assert.rejects(pass, /already ended/);
+
+      const busy = await ask();
+      await crewTasks.cancelChannel(crewRoom.id);
+      assert.equal(await status(busy.id), 'cancelled');
+
+      const outcomes = await Promise.allSettled(
+        Array.from({ length: 12 }, async () => {
+          const { tasks: posted } = await crewTasks.postOwnerMessage(crewRoom.id, '@one @two go');
+          await Promise.all(
+            posted.map((task) =>
+              crewTasks.publishResult({
+                taskId: task.id,
+                agentId: task.assigneeAgentId,
+                text: 'Done',
+              }),
+            ),
+          );
+        }),
+      );
+      assert.deepEqual(
+        outcomes.flatMap((result) => (result.status === 'rejected' ? [result.reason] : [])),
+        [],
+      );
+
+      const { createAgentControl } = await import('../src/server/agent-control.ts');
+      const released: string[] = [];
+      const control = createAgentControl({
+        pool,
+        ownerId,
+        agents,
+        channelTasks: crewTasks,
+        refresh: () => {},
+        release: async (id) => void released.push(id),
+      });
+      const history = (await crewTasks.listTasks(crewRoom.id)).map((task) => task.id);
+      await control.remove(one!.id);
+      assert.deepEqual(
+        (await crewTasks.listTasks(crewRoom.id)).map((task) => task.id),
+        history,
+      );
+      assert.equal(await agents.get(one!.id), null);
+      assert.deepEqual(released, [one!.id]);
+      await assert.rejects(() => control.remove(lead.id), /default agent/);
+    });
+
+    await t.test('an isolated search never leaves its own chat', async () => {
+      const own = await agents.ensureDmThread(coder.id);
+      const other = await agents.ensureDmThread(lead.id);
+      for (const [threadId, text] of [
+        [own, 'heliotrope stays here'],
+        [other, 'heliotrope in the main chat'],
+      ])
+        await pool.query(
+          "INSERT INTO messages(id,owner_id,role,text,thread_id) VALUES($1,$2,'user',$3,$4)",
+          [randomUUID(), ownerId, text, threadId],
+        );
+      const search = createHistorySearch({ pool, ownerId, threadId: own });
+      for (const scope of [undefined, 'self', 'workspace'] as const)
+        assert.deepEqual(
+          (await search({ query: 'heliotrope', scope })).messages
+            .filter((message) => message.match)
+            .map((message) => message.text),
+          ['heliotrope stays here'],
+        );
+    });
 
     await t.test('a routine bypass skips the card only for that routine’s runs', async () => {
       const { ownerId: owner } = await import('../src/server/config.ts');
@@ -769,6 +965,81 @@ test(
       assert.equal((await decide()).confirm, true);
     });
 
+    await t.test('channel work asks for a confirmation and runs it once', async () => {
+      const { ownerId: owner } = await import('../src/server/config.ts');
+      const { appConfirmation } = await import('../src/ports/agent.ts');
+      const { createApprovals } = await import('../src/server/approvals.ts');
+      const thread = await import('../src/server/thread.ts');
+      await thread.initializeThreads();
+      const crew = createAgentsService({ pool, ownerId: owner });
+      const worker = await crew.create({ name: 'Room worker' });
+      const rooms = createAgentChannelsService({ pool, ownerId: owner, agents: crew });
+      const club = await rooms.create({ name: 'Approvals', memberAgentIds: [worker.id] });
+      const threadId = await rooms.ensureChannelThread(club.id);
+      let runs = 0;
+      const approvals = await createApprovals(
+        async () => ({ sent: ++runs }),
+        undefined,
+        async () => true,
+        async () => 'Send the synthetic note?',
+      );
+      const start = async (source: 'task' | 'resume', channelTaskId: string | null) => {
+        const turnId = await thread.enqueueTurn('synthetic work', {
+          source,
+          threadId,
+          sessionId: threadId,
+          agentId: worker.id,
+          channelTaskId,
+        });
+        await pool.query("UPDATE turns SET status='running',started_at=now() WHERE id=$1", [
+          turnId,
+        ]);
+        return { threadId, turnId };
+      };
+      const args = { recipient_email: 'reader@example.test', body: 'Synthetic' };
+      const turn = await start('task', randomUUID());
+      const asked = (await approvals.request(turn, 'GMAIL_SEND_EMAIL', args)) as object;
+      assert.ok(appConfirmation in asked);
+      assert.equal(runs, 0);
+      const card = (
+        await pool.query<{ id: string; confirmation_message_id: string; source: string | null }>(
+          'SELECT id,confirmation_message_id,source_message_id AS source FROM approvals WHERE turn_id=$1',
+          [turn.turnId],
+        )
+      ).rows[0]!;
+      assert.equal(card.source, null);
+      const { transaction } = await import('../src/server/transaction.ts');
+      const answered = await transaction(
+        (client) =>
+          approvals.chat.accept(client, {
+            text: 'Yes',
+            threadId,
+            channel: 'web',
+            replyToMessageId: card.confirmation_message_id,
+            clicked: true,
+            answer: { approvalId: card.id, approved: true },
+          }),
+        pool,
+      );
+      assert.ok(answered && 'turnId' in answered);
+      await pool.query("UPDATE turns SET status='running',started_at=now() WHERE id=$1", [
+        answered.turnId,
+      ]);
+      await approvals.executeConfirmed(answered.turnId, new AbortController().signal);
+      const again = { threadId, turnId: answered.turnId };
+      assert.deepEqual(await approvals.request(again, 'GMAIL_SEND_EMAIL', args), { sent: 1 });
+      assert.equal(runs, 1);
+      const unlinked = await start('task', null);
+      await assert.rejects(
+        () => approvals.request(unlinked, 'GMAIL_SEND_EMAIL', args),
+        /direct request from the user/,
+      );
+      await pool.query("UPDATE turns SET status='succeeded',finished_at=now() WHERE thread_id=$1", [
+        threadId,
+      ]);
+      await thread.stopThreadWorkers();
+    });
+
     await t.test('agent work waits, resumes, stops and recovers in its own thread', async (t) => {
       const { ownerId: owner } = await import('../src/server/config.ts');
       const thread = await import('../src/server/thread.ts');
@@ -804,6 +1075,14 @@ test(
         mailbox: inbox,
         onAbortTurns: async (ids) => thread.abortTurns(ids),
       });
+      const strandedAgent = await crew.create({ name: 'Stranded', slug: 'stranded' });
+      const strandedThread = await crew.ensureDmThread(strandedAgent.id);
+      const strandedTurn = randomUUID();
+      await pool.query(
+        `INSERT INTO turns(id,owner_id,thread_id,session_id,agent_id,source,prompt,status)
+         VALUES($1,$2,$3,$3,$4,'resume','queued before a crash','queued')`,
+        [strandedTurn, owner, strandedThread, strandedAgent.id],
+      );
       let launchFailure: Error | undefined;
       let launches = 0;
       runner = createAgentRunner({
@@ -811,6 +1090,7 @@ test(
         ownerId: owner,
         agents: crew,
         mailbox: inbox,
+        finish: (turnId, outcome) => finish(turnId, outcome),
         retryMs: 200,
         launcher: {
           async launch({ delivery, agentId, assign }) {
@@ -831,7 +1111,7 @@ test(
                 sessionId: delivery.threadId,
                 agentId,
                 channelTaskId: delivery.channelTaskId,
-                untrusted: delivery.senderKind === 'agent',
+                fromAgent: delivery.senderKind === 'agent',
                 client,
               });
               await assign(client, id);
@@ -882,6 +1162,7 @@ test(
             started = task.id;
             return { status: 'succeeded' };
           }
+          if (context.prompt.startsWith('break')) throw new Error('The synthetic service refused.');
           if (context.prompt.startsWith('ask'))
             return { status: 'waiting_user', message: `Question for ${context.prompt}` };
           if (context.prompt.startsWith('hold'))
@@ -920,6 +1201,12 @@ test(
             [threadId, text],
           )
         ).rows[0];
+      await until(
+        'a turn queued in an agent chat before a crash runs',
+        async () =>
+          (await pool.query('SELECT status FROM turns WHERE id=$1', [strandedTurn])).rows[0]
+            .status === 'succeeded',
+      );
       const alpha = await crew.create({ name: 'Alpha', slug: 'alpha' });
       const beta = await crew.create({ name: 'Beta', slug: 'beta' });
       const alphaThread = await crew.ensureDmThread(alpha.id);
@@ -969,6 +1256,79 @@ test(
       ]);
       assert.deepEqual(placed.rows[0], { thread_id: betaThread, agent_id: beta.id });
 
+      const breaker = await crew.create({ name: 'Breaker', slug: 'breaker' });
+      const breakerThread = await crew.ensureDmThread(breaker.id);
+      const inBreaker = { threadId: breakerThread, agentId: breaker.id };
+      const broken = await thread.submitUserMessage('break this', [], inBreaker);
+      const failures = () =>
+        pool.query<{ id: string; thread_id: string; text: string }>(
+          "SELECT id,thread_id,text FROM messages WHERE turn_id=$1 AND role='assistant'",
+          [broken.turnId],
+        );
+      await until('the owner is told the agent failed', async () =>
+        Boolean((await failures()).rowCount),
+      );
+      const failure = (await failures()).rows[0]!;
+      assert.equal(failure.thread_id, breakerThread);
+      assert.match(failure.text, /The synthetic service refused\./);
+      await thread.reactToAssistantMessage(failure.id, '👍', true);
+      const reacted = await pool.query(
+        "SELECT thread_id,agent_id FROM turns WHERE source_id LIKE 'reaction-reply:'||$1||'%'",
+        [failure.id],
+      );
+      assert.deepEqual(reacted.rows, [{ thread_id: breakerThread, agent_id: breaker.id }]);
+
+      const room = await rooms.create({
+        name: 'Reply room',
+        memberAgentIds: [alpha.id, beta.id],
+        leadAgentId: alpha.id,
+      });
+      const replyThread = await rooms.ensureChannelThread(room.id);
+      const post = { byBeta: randomUUID(), byOwner: randomUUID(), task: randomUUID() };
+      await pool.query(
+        `INSERT INTO messages(id,owner_id,role,text,thread_id,sender_kind,sender_agent_id,channel_task_id)
+         VALUES($1,$3,'assistant','The plan is ready.',$4,'agent',$5,$6),
+           ($2,$3,'user','Plan it.',$4,'owner',NULL,NULL)`,
+        [post.byBeta, post.byOwner, owner, replyThread, beta.id, post.task],
+      );
+      await thread.reactToAssistantMessage(post.byBeta, '👍', true);
+      const answered = await pool.query<{ id: string }>(
+        "SELECT id,thread_id,agent_id,channel_task_id FROM turns WHERE source_id LIKE 'reaction-reply:'||$1||'%'",
+        [post.byBeta],
+      );
+      assert.deepEqual(answered.rows, [
+        {
+          id: answered.rows[0]!.id,
+          thread_id: replyThread,
+          agent_id: beta.id,
+          channel_task_id: post.task,
+        },
+      ]);
+      assert.deepEqual(
+        await createTaintTracker({ pool, ownerId: owner }).read(answered.rows[0]!.id),
+        { sawUntrusted: true, sawPrivate: true },
+      );
+      const toOwner = await thread.submitUserMessage('Also this', [], {
+        threadId: replyThread,
+        replyToMessageId: post.byOwner,
+      });
+      assert.deepEqual(
+        (await pool.query('SELECT agent_id FROM turns WHERE id=$1', [toOwner.turnId])).rows,
+        [{ agent_id: alpha.id }],
+      );
+
+      const { createActivity } = await import('../src/server/activity.ts');
+      const activity = createActivity({ pool, ownerId: owner });
+      const held = await thread.submitUserMessage('hold on', [], inBreaker);
+      await until('the agent works', async () =>
+        (await activity.read()).some((item) => item.turnId === held.turnId),
+      );
+      assert.equal(
+        (await activity.read()).find((item) => item.turnId === held.turnId)?.elsewhere,
+        true,
+      );
+      thread.abortTurns([held.turnId]);
+
       await inbox.sendAgentMessage({
         senderAgentId: alpha.id,
         recipientAgentId: beta.id,
@@ -987,6 +1347,14 @@ test(
         taint.record(own.turnId, { sawUntrusted: false, sawPrivate: true }),
       ]);
       assert.deepEqual(await taint.read(own.turnId), { sawUntrusted: true, sawPrivate: true });
+      const passedOn = await pool.query<{ id: string }>(
+        'SELECT turn_id AS id FROM mailbox_deliveries WHERE id=$1',
+        [request.deliveryId],
+      );
+      assert.deepEqual(await taint.read(passedOn.rows[0]!.id), {
+        sawUntrusted: true,
+        sawPrivate: true,
+      });
 
       const gamma = await crew.create({ name: 'Gamma', slug: 'gamma' });
       const delta = await crew.create({ name: 'Delta', slug: 'delta' });
@@ -1110,8 +1478,8 @@ test(
       const crashed = randomUUID();
       const epsThread = await crew.ensureDmThread(eps.id);
       await pool.query(
-        `INSERT INTO turns(id,owner_id,thread_id,session_id,agent_id,source,prompt,status,started_at)
-         VALUES($1,$2,$3,$3,$4,'resume','synthetic','failed',now())`,
+        `INSERT INTO turns(id,owner_id,thread_id,session_id,agent_id,source,prompt,status,started_at,finished_at)
+         VALUES($1,$2,$3,$3,$4,'resume','synthetic','failed',now(),now())`,
         [crashed, owner, epsThread, eps.id],
       );
       await pool.query(
@@ -1119,6 +1487,8 @@ test(
          VALUES($1,$2,$3,$4,'owner','crashed','running',$5,0),($6,$2,$3,$4,'owner','after restart','queued',NULL,1)`,
         [randomUUID(), owner, eps.id, epsThread, crashed, randomUUID()],
       );
+      await runner.onTurnFinished(held.turnId, 'succeeded');
+      assert.ok((await states(eps.id)).includes('crashed:running'));
       await runner.recover(finish);
       await until('work after a restart runs', async () =>
         (await states(eps.id)).includes('after restart:done'),

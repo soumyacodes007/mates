@@ -153,7 +153,7 @@
 }
 
 .channel-remove-dialog {
-  width: min(400px, calc(100vw - 32px));
+  width: min(400px, calc(var(--viewport-width) - 32px));
 }
 
 .channel-remove-dialog > h2 {
@@ -190,7 +190,7 @@
 }
 
 .channel-wizard {
-  width: min(470px, calc(100vw - 32px));
+  width: min(470px, calc(var(--viewport-width) - 32px));
 }
 
 .channel-wizard-title {

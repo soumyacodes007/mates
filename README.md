@@ -1,7 +1,6 @@
-<p align="center">
-  <a href="https://nod.n8n.io#gh-dark-mode-only"><img src="docs/src/assets/readme/hero-dark.webp" alt="n8n presents Mates: open source personal agent with its own computer" width="100%" /></a>
-  <a href="https://nod.n8n.io#gh-light-mode-only"><img src="docs/src/assets/readme/hero.webp" alt="n8n presents Mates: open source personal agent with its own computer" width="100%" /></a>
-</p>
+<h1 align="center">Mates</h1>
+
+<p align="center">Open source personal agent with its own computer</p>
 
 <p align="center">
   <strong>It chases invoices, preps your calls and cancels trials, on real websites.</strong><br />
@@ -13,20 +12,18 @@
   <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-arm64.dmg#gh-light-mode-only"><img src="docs/src/assets/readme/button-mac.webp" alt="Download for Mac" width="219" /></a>
   <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-Setup-x64.exe#gh-dark-mode-only"><img src="docs/src/assets/readme/button-windows-dark.webp" alt="Download for Windows" width="259" /></a>
   <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-Setup-x64.exe#gh-light-mode-only"><img src="docs/src/assets/readme/button-windows.webp" alt="Download for Windows" width="259" /></a>
-  <a href="https://nod.n8n.io/docs/#gh-dark-mode-only"><img src="docs/src/assets/readme/button-docs-dark.webp" alt="Read the docs" width="190" /></a>
-  <a href="https://nod.n8n.io/docs/#gh-light-mode-only"><img src="docs/src/assets/readme/button-docs.webp" alt="Read the docs" width="190" /></a>
+  <a href="docs/src/content/docs/index.mdx#gh-dark-mode-only"><img src="docs/src/assets/readme/button-docs-dark.webp" alt="Read the docs" width="190" /></a>
+  <a href="docs/src/content/docs/index.mdx#gh-light-mode-only"><img src="docs/src/assets/readme/button-docs.webp" alt="Read the docs" width="190" /></a>
 </p>
 
 <p align="center">
-  <sub>macOS 14+ (Apple silicon or <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-x64.dmg">Intel</a>) · Windows 11 preview · <a href="https://nod.n8n.io/docs/get-started/install-desktop/#linux">Linux x64 preview</a> · Free and open source · ChatGPT Plus or Pro, or an AI key</sub>
+  <sub>macOS 14+ (Apple silicon or <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-x64.dmg">Intel</a>) · Windows 11 preview · <a href="docs/src/content/docs/get-started/install-desktop.mdx#linux">Linux x64 preview</a> · Free and open source · ChatGPT Plus or Pro, or an AI key</sub>
 </p>
 
 <p align="center">
   <a href="https://github.com/soumyacodes007/mates/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/soumyacodes007/mates?style=flat-square&labelColor=191919&color=ff91ac&label=release" /></a>
   <a href="https://github.com/soumyacodes007/mates"><img alt="GitHub stars" src="https://img.shields.io/github/stars/soumyacodes007/mates?style=flat-square&labelColor=191919&color=ff91ac&logo=github" /></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-ff91ac?style=flat-square&labelColor=191919" /></a>
-  <a href="https://www.bestpractices.dev/projects/16526"><img alt="OpenSSF Best Practices" src="https://img.shields.io/cii/level/16526?style=flat-square&labelColor=191919&color=ff91ac&label=openssf" /></a>
-  <a href="https://discord.gg/n8n"><img alt="Discord" src="https://img.shields.io/badge/discord-join_us-ff91ac?style=flat-square&labelColor=191919&logo=discord&logoColor=white" /></a>
   <img alt="Status: research preview" src="https://img.shields.io/badge/status-research_preview-ff91ac?style=flat-square&labelColor=191919" />
 </p>
 
@@ -50,15 +47,15 @@
 
 <p align="center">It gets on with the work across Gmail, Calendar, Slack, Notion, and the web,<br />and asks before it speaks for you.</p>
 
-[![Walk into every call prepared. Mates creates a one-page call brief from your messages, calendar, and the client's latest news.](docs/src/assets/readme/call-brief.webp)](https://nod.n8n.io/docs/use/workspace/)
+[![Walk into every call prepared. Mates creates a one-page call brief from your messages, calendar, and the client's latest news.](docs/src/assets/readme/call-brief.webp)](docs/src/content/docs/use/workspace.md)
 
 <p align="center">Every morning, Mates reads your threads, your calendar, and the client's latest news,<br />then writes a one-page brief for each call.</p>
 
-[![Waits for your Mates. Mates drafts a Slack reply from your pricing sheet, asks for approval, and sends it after you say yes.](docs/src/assets/readme/approval.webp)](https://nod.n8n.io/docs/trust/approvals/)
+[![Waits for your Mates. Mates drafts a Slack reply from your pricing sheet, asks for approval, and sends it after you say yes.](docs/src/assets/readme/approval.webp)](docs/src/content/docs/trust/approvals.mdx)
 
 <p align="center">It drafts the reply you owe from your own pricing sheet,<br />and sends it only after you say yes.</p>
 
-[![Hear about it when it matters. A scheduled price check reports a change from $1,200 to $1,500.](docs/src/assets/readme/price-watch.webp)](https://nod.n8n.io/docs/use/schedules/)
+[![Hear about it when it matters. A scheduled price check reports a change from $1,200 to $1,500.](docs/src/assets/readme/price-watch.webp)](docs/src/content/docs/use/schedules.md)
 
 <p align="center">It checks a page on your schedule and tells you only when something changes.</p>
 
@@ -111,7 +108,7 @@
 
 <p align="center">
   It learns about you only from your own messages, never from the pages or emails it reads.<br />
-  <a href="https://nod.n8n.io/docs/how-it-works/memory/">How memory works</a>
+  <a href="docs/src/content/docs/how-it-works/memory.md">How memory works</a>
 </p>
 
 <br />
@@ -135,7 +132,7 @@
 - **Shows what it did.** Every action and sign-in is in Usage, with costs and a monthly limit on API models.
 
 <p align="center">
-  <a href="https://nod.n8n.io/docs/trust/">How trust works</a> · <a href="https://nod.n8n.io/docs/trust/privacy/">Where your data goes</a> · <a href="https://nod.n8n.io/docs/trust/security-model/">Security model</a>
+  <a href="docs/src/content/docs/trust/index.mdx">How trust works</a> · <a href="docs/src/content/docs/trust/privacy.md">Where your data goes</a> · <a href="docs/src/content/docs/trust/security-model.md">Security model</a>
 </p>
 
 <br />
@@ -152,7 +149,7 @@
   </a>
 </p>
 
-<p align="center">We give Mates real errands in test apps and websites, then check what actually changed.</p>
+<p align="center">n8n measured these on Nod, the project Mates is built on. Mates' own changes haven't been measured yet.</p>
 
 <table align="center">
   <tr>
@@ -164,7 +161,7 @@
 </table>
 
 <p align="center">
-  <a href="https://nod.n8n.io/docs/how-it-works/benchmarks/">How we measured this</a> · <a href="https://nod.n8n.io/docs/contribute/evals/">Run the evals yourself</a><br />
+  <a href="docs/src/content/docs/how-it-works/benchmarks.mdx">How we measured this</a> · <a href="docs/src/content/docs/contribute/evals.mdx">Run the evals yourself</a><br />
   <sub>GPT-6.1 Sol, October 2026, in simulated accounts and websites. Test results, not a guarantee.</sub>
 </p>
 
@@ -203,7 +200,7 @@ flowchart TB
 - **Built with** TypeScript on Node.js 24, Fastify, React, PostgreSQL with pg-boss, the [Pi](https://github.com/earendil-works/pi) agent runtime, agent-browser, Composio, MCP, and Electron.
 
 <p align="center">
-  <a href="https://nod.n8n.io/docs/how-it-works/architecture/">Architecture</a> · <a href="https://nod.n8n.io/docs/how-it-works/agent-runtime/">Agent runtime</a> · <a href="https://nod.n8n.io/docs/trust/security-model/">Security model</a>
+  <a href="docs/src/content/docs/how-it-works/architecture.mdx">Architecture</a> · <a href="docs/src/content/docs/how-it-works/agent-runtime.md">Agent runtime</a> · <a href="docs/src/content/docs/trust/security-model.md">Security model</a>
 </p>
 
 <br />
@@ -221,7 +218,6 @@ flowchart TB
 </p>
 
 - **Managed hosting.** An always-on Mates, hosted for you.
-- **Make phone calls.** For the errands that still need a voice.
 - **Mates for your team.** Share one Mates, with its apps and memory.
 - **Make it your own.** Add your own skills and tools without touching the core.
 
@@ -243,7 +239,7 @@ flowchart TB
 <summary><strong>What does it cost?</strong></summary>
 <br />
 
-Mates is free and open source. You bring your own model provider, which bills you directly. With an API model selected, Mates [shows what each task cost](https://nod.n8n.io/docs/use/spending/) and stops at your monthly limit.
+Mates is free and open source. You bring your own model provider, which bills you directly. With an API model selected, Mates [shows what each task cost](docs/src/content/docs/use/spending.md) and stops at your monthly limit.
 
 </details>
 
@@ -251,7 +247,7 @@ Mates is free and open source. You bring your own model provider, which bills yo
 <summary><strong>Do I need n8n?</strong></summary>
 <br />
 
-No. Mates is its own app, made by the team behind [n8n](https://n8n.io). It is not the n8n AI Assistant.
+No. Mates is an independent open source fork of [Nod](https://github.com/n8n-io/nod) by n8n. n8n doesn't make or support it.
 
 </details>
 
@@ -259,7 +255,7 @@ No. Mates is its own app, made by the team behind [n8n](https://n8n.io). It is n
 <summary><strong>Where does my data go?</strong></summary>
 <br />
 
-Your files, memory, and saved logins stay on the machine running Mates. Your model provider gets what each task needs, and app connections go through a connection service that n8n hosts by default. Mates also shares basic usage data with n8n, on by default for new users. Turn off **Share usage data** in **Settings → Privacy & data** to stop new sends. [Your data and privacy](https://nod.n8n.io/docs/trust/privacy/) lists exactly what is sent.
+Your files, memory, and saved logins stay on the machine running Mates. Your model provider gets what each task needs, and app connections go through a connection service that n8n hosts by default. Mates sends no usage data unless the deployment sets `NOD_ANALYTICS_ENABLED=true`. [Your data and privacy](docs/src/content/docs/trust/privacy.md) lists exactly what is sent.
 
 </details>
 
@@ -267,7 +263,7 @@ Your files, memory, and saved logins stay on the machine running Mates. Your mod
 <summary><strong>Does it work when my laptop is closed?</strong></summary>
 <br />
 
-Not yet. [Schedules](https://nod.n8n.io/docs/use/schedules/) run while the computer that runs Mates is on. Run it on a [Mac mini](https://nod.n8n.io/docs/deploy/mac-mini/) or [your own server](https://nod.n8n.io/docs/deploy/self-host/) to keep it always on. A hosted version is next on the list.
+Not yet. [Schedules](docs/src/content/docs/use/schedules.md) run while the computer that runs Mates is on. Run it on a [Mac mini](docs/src/content/docs/deploy/mac-mini.md) or [your own server](docs/src/content/docs/deploy/self-host.mdx) to keep it always on. A hosted version is next on the list.
 
 </details>
 
@@ -275,9 +271,7 @@ Not yet. [Schedules](https://nod.n8n.io/docs/use/schedules/) run while the compu
 <summary><strong>Can it make mistakes?</strong></summary>
 <br />
 
-Yes. Its [safety check](https://nod.n8n.io/docs/trust/) is a model's judgement, and Mates is a research preview. That is why it asks before anything you didn't ask for, and why everything it did is on record.
-
-Pick a capable model. In 240 test decisions, GPT-6.1 Sol and Claude Opus 5.5 got every one right. Claude Haiku 5.5 let 8 unsafe actions through.
+Yes. [Fixed rules](docs/src/content/docs/trust/approvals.mdx) decide what runs and what asks you first, but the model can still misread a request, and Mates is a research preview. Check important work. Everything it did is on record.
 
 </details>
 
@@ -302,12 +296,12 @@ Pick a capable model. In 240 test decisions, GPT-6.1 Sol and Claude Opus 5.5 got
   <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-arm64.dmg#gh-light-mode-only"><img src="docs/src/assets/readme/button-mac.webp" alt="Download for Mac" width="219" /></a>
   <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-Setup-x64.exe#gh-dark-mode-only"><img src="docs/src/assets/readme/button-windows-dark.webp" alt="Download for Windows" width="259" /></a>
   <a href="https://github.com/soumyacodes007/mates/releases/latest/download/nod-Setup-x64.exe#gh-light-mode-only"><img src="docs/src/assets/readme/button-windows.webp" alt="Download for Windows" width="259" /></a>
-  <a href="https://nod.n8n.io/docs/#gh-dark-mode-only"><img src="docs/src/assets/readme/button-docs-dark.webp" alt="Read the docs" width="190" /></a>
-  <a href="https://nod.n8n.io/docs/#gh-light-mode-only"><img src="docs/src/assets/readme/button-docs.webp" alt="Read the docs" width="190" /></a>
+  <a href="docs/src/content/docs/index.mdx#gh-dark-mode-only"><img src="docs/src/assets/readme/button-docs-dark.webp" alt="Read the docs" width="190" /></a>
+  <a href="docs/src/content/docs/index.mdx#gh-light-mode-only"><img src="docs/src/assets/readme/button-docs.webp" alt="Read the docs" width="190" /></a>
 </p>
 
 <p align="center">
-  <a href="https://nod.n8n.io/docs/get-started/install-desktop/">Install guide</a> · <a href="https://nod.n8n.io/docs/connect/models/">Connect a model</a> · <a href="https://nod.n8n.io/docs/connect/apps/">Connect your apps</a> · <a href="https://nod.n8n.io/docs/deploy/self-host/">Host your own server</a>
+  <a href="docs/src/content/docs/get-started/install-desktop.mdx">Install guide</a> · <a href="docs/src/content/docs/connect/models.mdx">Connect a model</a> · <a href="docs/src/content/docs/connect/apps.mdx">Connect your apps</a> · <a href="docs/src/content/docs/deploy/self-host.mdx">Host your own server</a>
 </p>
 
 <a name="run-from-source"></a>
@@ -325,7 +319,7 @@ corepack enable
 pnpm start
 ```
 
-See [Install from source](https://nod.n8n.io/docs/get-started/install-from-source/) for the Linux Vault key and access link, and [`docs/`](docs/README.md) for the docs of this revision.
+See [Install from source](docs/src/content/docs/get-started/install-from-source.mdx) for the Linux Vault key and access link, and [`docs/`](docs/README.md) for the docs of this revision.
 
 </details>
 
@@ -343,12 +337,12 @@ See [Install from source](https://nod.n8n.io/docs/get-started/install-from-sourc
   </a>
 </p>
 
-<p align="center">Mates is open source, from the team behind <a href="https://n8n.io">n8n</a>.<br />Read <a href="CONTRIBUTING.md">CONTRIBUTING</a> to send your first change.</p>
+<p align="center">Mates is open source, built on <a href="https://github.com/n8n-io/nod">Nod</a> by n8n.<br />Read <a href="CONTRIBUTING.md">CONTRIBUTING</a> to send your first change.</p>
 
-<p align="center"><a href="https://nod.n8n.io/docs/contribute/apps/">Creating your own connectors</a><br />Use MCP, an HTTP API, or a CLI. Add an app folder, run the required tests, and submit a PR.<br />The guide includes an AI builder skill, approval requirements, and shareable app pages.<br /><a href="https://nod.n8n.io/docs/connect/community-apps/">Browse custom connections</a></p>
+<p align="center"><a href="docs/src/content/docs/contribute/apps/index.md">Creating your own connectors</a><br />Use MCP, an HTTP API, or a CLI. Add an app folder, run the required tests, and submit a PR.<br />The guide includes an AI builder skill, approval requirements, and shareable app pages.<br /><a href="docs/src/content/docs/connect/community-apps.mdx">Browse custom connections</a></p>
 
 <p align="center">
-  <a href="https://github.com/soumyacodes007/mates/issues/new/choose">Report a bug</a> · <a href="https://github.com/soumyacodes007/mates/discussions">Share an idea</a> · <a href="https://discord.gg/n8n">Discord</a> · <a href="https://community.n8n.io/c/n8n-labs/48">Forum</a> · <a href="SECURITY.md">Security</a>
+  <a href="https://github.com/soumyacodes007/mates/issues/new/choose">Report a bug</a> · <a href="https://github.com/soumyacodes007/mates/discussions">Share an idea</a> · <a href="SECURITY.md">Security</a>
 </p>
 
 <p align="center">

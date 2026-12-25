@@ -86,6 +86,7 @@ export function createAgentChannelsService(options: {
   ownerId: string;
   agents: AgentsService;
   refresh?: () => void;
+  onArchived?: (channelId: string) => Promise<void>;
 }) {
   const { pool, ownerId, agents } = options;
 
@@ -315,7 +316,9 @@ export function createAgentChannelsService(options: {
     });
 
     app.patch<{ Params: { id: string } }>('/api/agent-channels/:id', async (request) => {
-      return { channel: await update(request.params.id, request.body) };
+      const channel = await update(request.params.id, request.body);
+      if (channel.archivedAt) await options.onArchived?.(channel.id);
+      return { channel };
     });
   }
 

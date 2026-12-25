@@ -65,44 +65,19 @@ Require **Conventional PR title** in the status checks for `main`. In the merge 
 
 ## From merge to release
 
-Merged changes reach desktop users in the next desktop release. A maintainer runs **Release desktop**, merges its version pull request, and CI publishes one GitHub release. Installed Mac and Windows apps then update on their own. Linux x64 preview users install the next Flatpak bundle. See [Desktop releases](/contribute/desktop-releases/). Self-hosted servers follow the [server update procedure](/deploy/server-operations/); merging does not update a running server.
+Merged changes reach desktop users in the next desktop release. Once this repository has a [release workflow](/contribute/desktop-releases/), a maintainer runs **Release desktop**, merges its version pull request, and CI publishes one GitHub release. Installed Mac and Windows apps then update on their own. Linux x64 preview users install the next Flatpak bundle. See [Desktop releases](/contribute/desktop-releases/). Self-hosted servers follow the [server update procedure](/deploy/server-operations/); merging does not update a running server.
 
 ## Dependency updates
 
 [Dependabot](https://github.com/soumyacodes007/mates/blob/main/.github/dependabot.yml) checks for updates every Monday at 06:00 Europe/Lisbon. It covers npm packages in the app, the desktop app and the docs site, GitHub Actions, Dockerfiles and Compose images.
 
-| Rule       | What it does                                                                                                                                                                 |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cooldown   | A version update waits until the release is at least three days old. Security updates don't wait.                                                                            |
-| Grouping   | Related npm packages update together, such as Pi, Tiptap, the chat SDK, React and Tailwind. Patch and minor updates to one Docker image share a pull request across folders. |
-| Limits     | Up to 10 open version-update pull requests per ecosystem. Security updates have a separate limit set by GitHub.                                                              |
-| Auto-merge | Verified patch and minor updates merge on their own once required checks pass. Every dependency in a group must qualify.                                                     |
+| Rule     | What it does                                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cooldown | A version update waits until the release is at least three days old. Security updates don't wait.                                                                            |
+| Grouping | Related npm packages update together, such as Pi, Tiptap, the chat SDK, React and Tailwind. Patch and minor updates to one Docker image share a pull request across folders. |
+| Limits   | Up to 10 open version-update pull requests per ecosystem. Security updates have a separate limit set by GitHub.                                                              |
 
-```mermaid
-flowchart TD
-  pr[Dependabot PR] --> kind{{Patch or minor,<br/>stable 1.0 or later?}}
-  kind -- no --> manual[Manual review]:::stop
-  kind -- yes --> checks{{Required checks pass?}}
-  checks -- no --> open[Stays open]:::muted
-  checks -- yes --> merge[Approve and<br/>squash-merge]:::go
-  merge --> main[Run CI on main]
-```
-
-Major updates, pre-1.0 npm versions, npm prereleases and unclassified updates always wait for a person. So do GitHub Actions updates, because they change workflow files. A passing CI run lowers the risk of an update, but it doesn't guarantee compatibility.
-
-The [merge workflow](https://github.com/soumyacodes007/mates/blob/main/.github/workflows/dependabot-auto-merge.yml) never checks out pull request code. It binds the approval and merge to one signed Dependabot commit and waits up to 60 minutes for checks. If checks fail or the commit changes, the pull request stays open. After you fix or rerun CI, rerun the merge workflow if needed.
-
-GitHub doesn't trigger workflows from a merge made with `GITHUB_TOKEN`, so the workflow starts CI on `main` itself. It validates the merged source; it does not deploy the docs or update running servers. If the dispatch fails, rerun CI on `main` by hand.
-
-<details>
-<summary>Repository settings auto-merge needs</summary>
-
-- `Checks, tests and build`, `Secret scanning` and `Conventional PR title` are required on `main`, and the branch must be up to date.
-- `main` requires one approving review.
-- GitHub Actions is allowed to approve pull requests. Its approval satisfies the one-review rule.
-- The `auto-merge` job itself isn't a required check, because it waits for the required checks.
-
-</details>
+A person reviews and merges every update, after its checks pass. A passing CI run lowers the risk of an update, but it doesn't guarantee compatibility.
 
 :::caution[Not every pin is covered]
 Dependabot doesn't update Python packages installed inline in Dockerfiles, tools downloaded by pinned workflow commands, or the desktop runtime's custom build lock. Update those by hand. It also skips `@composio/client`, which must match the exact version `@composio/core` depends on: change both together.

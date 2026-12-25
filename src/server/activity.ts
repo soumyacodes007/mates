@@ -57,7 +57,7 @@ const query = (
     CASE WHEN u.status='running' THEN ARRAY(SELECT q.message_id FROM turns q WHERE q.owner_id=u.owner_id
       AND q.session_id=u.session_id AND q.status='queued' AND q.source IN ('user','task') AND q.message_id IS NOT NULL
       ORDER BY q.created_at,q.id) END AS received_message_ids,
-    r.id AS run_id,r.schedule_id
+    r.id AS run_id,r.schedule_id,th.kind<>'primary' AS elsewhere
   FROM turns u
   JOIN threads th ON th.id=u.thread_id AND th.owner_id=u.owner_id AND th.archived_at IS NULL
   LEFT JOIN LATERAL (SELECT id,title,now_text,message_id FROM tasks WHERE owner_id=u.owner_id AND session_id=u.session_id
@@ -223,6 +223,7 @@ export function createActivity({
           ? { received: true as const, receivedMessageIds: row.received_message_ids }
           : {}),
         ...(row.owner_started ? {} : { background: true as const }),
+        ...(row.elsewhere ? { elsewhere: true as const } : {}),
         ...(row.run_id
           ? { runId: row.run_id as string, scheduleId: row.schedule_id as string }
           : {}),

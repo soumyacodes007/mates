@@ -6,6 +6,7 @@ import {
   maxChannelParallel,
   maxChannelReplies,
   maxChannelTaskDepth,
+  maxChannelTransfers,
   type ChannelTask,
   type ChannelTaskKind,
   type ChannelTaskStatus,
@@ -114,6 +115,8 @@ function fail(message: string, statusCode = 400): never {
   throw Object.assign(new Error(message), { statusCode });
 }
 
+const retryable = new Set(['40P01', '40001', '57P01']);
+
 export function createChannelTasksService(options: {
   pool: Pool;
   ownerId: string;
@@ -124,9 +127,90 @@ export function createChannelTasksService(options: {
 }) {
   const { pool, ownerId, channels, mailbox } = options;
 
+  function assertParticipant(
+    task: Pick<TaskRow, 'assignee_agent_id' | 'owner_agent_id'>,
+    agentId: string,
+  ) {
+    if (task.assignee_agent_id !== agentId && task.owner_agent_id !== agentId)
+      fail('Only an agent working on this task can do that.', 403);
+  }
+
+  async function assertMember(client: PoolClient, channelId: string, agentId: string) {
+    const { rowCount } = await client.query(
+      `SELECT 1 FROM agent_channel_members m JOIN agents a ON a.id=m.agent_id
+       WHERE a.owner_id=$1 AND a.archived_at IS NULL AND m.channel_id=$2 AND m.agent_id=$3`,
+      [ownerId, channelId, agentId],
+    );
+    if (!rowCount) fail('Recipient agent is not a member of this channel.', 400);
+  }
+
+  const isActive = (task: Pick<TaskRow, 'status'>) =>
+    ['queued', 'blocked', 'running', 'waiting'].includes(task.status);
+
+  function assertActive(task: Pick<TaskRow, 'status'>) {
+    if (!isActive(task)) fail('This channel task has already ended.', 409);
+  }
+
+  async function commit<T>(work: (client: PoolClient) => Promise<T>, database?: PoolClient) {
+    if (database) return work(database);
+    for (let attempt = 1; ; attempt++)
+      try {
+        return await transaction(work, pool);
+      } catch (error) {
+        if (!retryable.has((error as { code?: string }).code ?? '') || attempt === 3) throw error;
+      }
+  }
+
+  async function lockChannel(client: PoolClient, channelId: string) {
+    await client.query(
+      'SELECT 1 FROM agent_channels WHERE owner_id=$1 AND id=$2 FOR NO KEY UPDATE',
+      [ownerId, channelId],
+    );
+  }
+
+  async function lockTask(client: PoolClient, taskId: string): Promise<TaskRow> {
+    const read = async (lock: string) =>
+      (
+        await client.query<TaskRow>(
+          `SELECT ${taskColumns} FROM channel_tasks WHERE owner_id=$1 AND id=$2 ${lock}`,
+          [ownerId, taskId],
+        )
+      ).rows[0] ?? fail('Channel task not found.', 404);
+    await lockChannel(client, (await read('')).channel_id);
+    return read('FOR UPDATE');
+  }
+
+  async function resumeParent(client: PoolClient, task: TaskRow, note: string) {
+    if (!task.parent_task_id) return;
+    const { rows } = await client.query<TaskRow>(
+      `UPDATE channel_tasks SET status='running'
+       WHERE owner_id=$1 AND id=$2 AND status='waiting' AND NOT EXISTS (
+         SELECT 1 FROM channel_tasks sub WHERE sub.owner_id=$1 AND sub.parent_task_id=$2
+           AND sub.status NOT IN ('done','failed','cancelled'))
+       RETURNING ${taskColumns}`,
+      [ownerId, task.parent_task_id],
+    );
+    if (!rows[0]) return;
+    await mailbox.enqueue(
+      rows[0].assignee_agent_id,
+      {
+        text: `Subtask ${task.id} ${note}`,
+        senderKind: 'agent',
+        senderAgentId: task.assignee_agent_id,
+        channelTaskId: rows[0].id,
+        threadId: await channels.ensureChannelThread(task.channel_id, client),
+      },
+      client,
+    );
+  }
+
+  const changed = (client: PoolClient, task: Pick<TaskRow, 'id' | 'channel_id'>) =>
+    afterCommit(client, () => options.onTaskChanged?.(task.channel_id, task.id));
+
   async function scheduleReady(channelId: string, client?: PoolClient): Promise<ChannelTask[]> {
     const validChannel = z.uuid().parse(channelId);
     const run = async (db: PoolClient) => {
+      await lockChannel(db, validChannel);
       const threadId = await channels.ensureChannelThread(validChannel, db);
       const { rows } = await db.query<TaskRow>(
         `SELECT ${taskColumns} FROM channel_tasks
@@ -151,6 +235,7 @@ export function createChannelTasksService(options: {
       }
 
       const started: ChannelTask[] = [];
+      const dropped: TaskRow[] = [];
       for (const candidate of pending) {
         const deps = candidate.dependencies ?? [];
         const anyFailed = deps.some((depId) => {
@@ -162,6 +247,8 @@ export function createChannelTasksService(options: {
             `UPDATE channel_tasks SET status='cancelled', finished_at=now() WHERE owner_id=$1 AND id=$2`,
             [ownerId, candidate.id],
           );
+          depStates.set(candidate.id, 'cancelled');
+          dropped.push(candidate);
           continue;
         }
         const depsDone = deps.every((depId) => depStates.get(depId) === 'done');
@@ -198,27 +285,42 @@ export function createChannelTasksService(options: {
           db,
         );
       }
+      for (const task of dropped)
+        await resumeParent(db, task, 'was cancelled because a step it depends on did not finish.');
+      for (const task of [...started, ...dropped])
+        changed(db, { id: task.id, channel_id: validChannel });
       return started;
     };
-    const started = client ? await run(client) : await transaction(run, pool);
-    for (const task of started) options.onTaskChanged?.(validChannel, task.id);
-    return started;
+    return commit(run, client);
   }
 
-  async function postOwnerMessage(channelId: string, text: string) {
+  async function postOwnerMessage(
+    channelId: string,
+    text: string,
+    messageId: string = randomUUID(),
+  ) {
     const channel = await channels.get(channelId);
     if (!channel || channel.archivedAt) fail('Channel not found.', 404);
     const recipients = await channels.resolveRecipients(channel.id, text);
     if (!recipients.length) fail('Channel has no active agents.', 400);
-    const result = await transaction(async (client) => {
+    const result = await commit(async (client) => {
+      await lockChannel(client, channel.id);
       const threadId = await channels.ensureChannelThread(channel.id, client);
-      const messageId = randomUUID();
-      await client.query(
+      const created: ChannelTask[] = [];
+      const inserted = await client.query(
         `INSERT INTO messages(id,owner_id,role,text,thread_id,sender_kind)
-         VALUES($1,$2,'user',$3,$4,'owner')`,
+         VALUES($1,$2,'user',$3,$4,'owner') ON CONFLICT (id) DO NOTHING`,
         [messageId, ownerId, text, threadId],
       );
-      const created: ChannelTask[] = [];
+      if (!inserted.rowCount) {
+        const previous = await client.query(
+          `SELECT 1 FROM messages WHERE id=$1 AND owner_id=$2 AND role='user' AND text=$3 AND thread_id=$4`,
+          [messageId, ownerId, text, threadId],
+        );
+        if (!previous.rowCount)
+          fail('This message ID is already in use. Send this as a new message.', 409);
+        return { threadId, messageId, tasks: created };
+      }
       for (const agentId of recipients) {
         const taskId = randomUUID();
         const { rows } = await client.query<TaskRow>(
@@ -233,29 +335,23 @@ export function createChannelTasksService(options: {
       }
       await scheduleReady(channel.id, client);
       return { threadId, messageId, tasks: created };
-    }, pool);
+    });
     for (const task of result.tasks) options.onTaskChanged?.(channel.id, task.id);
     return result;
   }
 
-  async function assign(raw: unknown): Promise<ChannelTask> {
+  async function assign(raw: unknown, database?: PoolClient): Promise<ChannelTask> {
     const input = assignSchema.parse(raw);
-    const created = await transaction(async (client) => {
-      const { rows: parentRows } = await client.query<TaskRow>(
-        `SELECT ${taskColumns} FROM channel_tasks WHERE owner_id=$1 AND id=$2 FOR UPDATE`,
-        [ownerId, input.parentTaskId],
-      );
-      const parent = parentRows[0];
-      if (!parent) fail('Parent channel task not found.', 404);
+    return commit(async (client) => {
+      const parent = await lockTask(client, input.parentTaskId);
+      assertActive(parent);
       if (parent.assignee_agent_id !== input.ownerAgentId)
         fail('Only the current task owner can assign subtasks.', 403);
       if (parent.depth >= maxChannelTaskDepth)
         fail(`Subtask nesting cannot exceed depth ${maxChannelTaskDepth}.`, 400);
       if (input.recipientAgentId === input.ownerAgentId)
         fail('Assign subtasks to a different channel member.', 400);
-      const channel = await channels.get(parent.channel_id);
-      if (!channel || !channel.memberAgentIds.includes(input.recipientAgentId))
-        fail('Recipient agent is not a member of this channel.', 400);
+      await assertMember(client, parent.channel_id, input.recipientAgentId);
       if (input.dependencies.length) {
         const { rows: depRows } = await client.query<{ id: string }>(
           `SELECT id FROM channel_tasks WHERE owner_id=$1 AND root_task_id=$2 AND id = ANY($3::uuid[])`,
@@ -295,28 +391,28 @@ export function createChannelTasksService(options: {
         `SELECT ${taskColumns} FROM channel_tasks WHERE owner_id=$1 AND id=$2`,
         [ownerId, id],
       );
+      changed(client, rows[0]!);
       return toTask(refreshed[0] ?? rows[0]!);
-    }, pool);
-    options.onTaskChanged?.(created.channelId, created.id);
-    return created;
+    }, database);
   }
 
-  async function transfer(raw: unknown): Promise<ChannelTask> {
+  async function transfer(raw: unknown, database?: PoolClient): Promise<ChannelTask> {
     const input = transferSchema.parse(raw);
-    const created = await transaction(async (client) => {
-      const { rows: currentRows } = await client.query<TaskRow>(
-        `SELECT ${taskColumns} FROM channel_tasks WHERE owner_id=$1 AND id=$2 FOR UPDATE`,
-        [ownerId, input.taskId],
-      );
-      const current = currentRows[0];
-      if (!current) fail('Channel task not found.', 404);
+    return commit(async (client) => {
+      const current = await lockTask(client, input.taskId);
       if (current.assignee_agent_id !== input.fromAgentId)
         fail('Only the assigned agent can transfer this task.', 403);
+      assertActive(current);
+      const { rows: transfers } = await client.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM channel_tasks
+         WHERE owner_id=$1 AND root_task_id=$2 AND kind='transfer'`,
+        [ownerId, current.root_task_id],
+      );
+      if (transfers[0]!.count >= maxChannelTransfers)
+        fail(`This request has already been transferred ${maxChannelTransfers} times.`, 409);
       if (input.recipientAgentId === input.fromAgentId)
         fail('Transfer target must be another channel member.', 400);
-      const channel = await channels.get(current.channel_id);
-      if (!channel || !channel.memberAgentIds.includes(input.recipientAgentId))
-        fail('Recipient agent is not a member of this channel.', 400);
+      await assertMember(client, current.channel_id, input.recipientAgentId);
       await client.query(
         `UPDATE channel_tasks SET status='done', result_text='Transferred to teammate.', finished_at=now()
          WHERE owner_id=$1 AND id=$2`,
@@ -348,25 +444,20 @@ export function createChannelTasksService(options: {
         `SELECT ${taskColumns} FROM channel_tasks WHERE owner_id=$1 AND id=$2`,
         [ownerId, id],
       );
+      changed(client, rows[0]!);
       return toTask(refreshed[0] ?? rows[0]!);
-    }, pool);
-    options.onTaskChanged?.(created.channelId, created.id);
-    return created;
+    }, database);
   }
 
-  async function reply(raw: unknown): Promise<ChannelTask> {
+  async function reply(raw: unknown, database?: PoolClient): Promise<ChannelTask> {
     const input = replySchema.parse(raw);
-    const created = await transaction(async (client) => {
-      const { rows: taskRows } = await client.query<TaskRow>(
-        `SELECT ${taskColumns} FROM channel_tasks WHERE owner_id=$1 AND id=$2 FOR UPDATE`,
-        [ownerId, input.taskId],
-      );
-      const current = taskRows[0];
-      if (!current) fail('Channel task not found.', 404);
-      if (current.status === 'done' || current.status === 'cancelled')
-        fail('Cannot send a teammate reply after a task has ended.', 400);
+    return commit(async (client) => {
+      const current = await lockTask(client, input.taskId);
+      assertParticipant(current, input.senderAgentId);
+      assertActive(current);
       if (input.targetAgentId === input.senderAgentId)
         fail('Cannot reply to yourself in a channel.', 400);
+      await assertMember(client, current.channel_id, input.targetAgentId);
       const { rows: rootRows } = await client.query<{ reply_count: number }>(
         `SELECT reply_count FROM channel_tasks WHERE owner_id=$1 AND id=$2 FOR UPDATE`,
         [ownerId, current.root_task_id],
@@ -408,18 +499,19 @@ export function createChannelTasksService(options: {
         `SELECT ${taskColumns} FROM channel_tasks WHERE owner_id=$1 AND id=$2`,
         [ownerId, id],
       );
+      changed(client, rows[0]!);
       return toTask(refreshed[0] ?? rows[0]!);
-    }, pool);
-    options.onTaskChanged?.(created.channelId, created.id);
-    return created;
+    }, database);
   }
 
   async function publishResult(
     raw: unknown,
     outcome: { status: 'done' | 'failed'; record: boolean } = { status: 'done', record: true },
+    database?: PoolClient,
   ): Promise<ChannelTask> {
     const input = resultSchema.parse(raw);
-    const finished = await transaction(async (client) => {
+    return commit(async (client) => {
+      await lockTask(client, input.taskId);
       const { rows } = await client.query<TaskRow>(
         `UPDATE channel_tasks SET status=$5, result_text=$4, finished_at=now()
          WHERE owner_id=$1 AND id=$2 AND assignee_agent_id=$3 AND status IN ('running','waiting','queued')
@@ -435,38 +527,38 @@ export function createChannelTasksService(options: {
            VALUES($1,$2,'assistant',$3,$4,'agent',$5,$6)`,
           [randomUUID(), ownerId, input.text, threadId, input.agentId, task.id],
         );
-      if (task.parent_task_id) {
-        const { rows: remaining } = await client.query<{ count: string }>(
-          `SELECT count(*)::text AS count FROM channel_tasks
-           WHERE owner_id=$1 AND parent_task_id=$2 AND status NOT IN ('done','failed','cancelled')`,
-          [ownerId, task.parent_task_id],
-        );
-        if (Number(remaining[0]?.count ?? '0') === 0) {
-          const { rows: parentRows } = await client.query<TaskRow>(
-            `UPDATE channel_tasks SET status='running'
-             WHERE owner_id=$1 AND id=$2 AND status='waiting' RETURNING ${taskColumns}`,
-            [ownerId, task.parent_task_id],
-          );
-          if (parentRows[0]) {
-            await mailbox.enqueue(
-              parentRows[0].assignee_agent_id,
-              {
-                text: `Subtask ${task.id} ${outcome.status === 'done' ? 'finished with result' : 'failed'}:\n${input.text}`,
-                senderKind: 'agent',
-                senderAgentId: input.agentId,
-                channelTaskId: parentRows[0].id,
-                threadId,
-              },
-              client,
-            );
-          }
-        }
-      }
+      await resumeParent(
+        client,
+        task,
+        `${outcome.status === 'done' ? 'finished with result' : 'failed'}:\n${input.text}`,
+      );
       await scheduleReady(task.channel_id, client);
+      changed(client, task);
       return toTask(task);
-    }, pool);
-    options.onTaskChanged?.(finished.channelId, finished.id);
-    return finished;
+    }, database);
+  }
+
+  async function cancelTask(taskId: string, by: 'owner' | 'turn' = 'owner') {
+    await commit(async (client) => {
+      const task = await lockTask(client, taskId);
+      if (!isActive(task) || (by === 'turn' && task.status === 'waiting')) return;
+      await client.query(
+        `UPDATE channel_tasks SET status='cancelled', finished_at=now() WHERE owner_id=$1 AND id=$2`,
+        [ownerId, task.id],
+      );
+      await resumeParent(client, task, 'was cancelled.');
+      await scheduleReady(task.channel_id, client);
+      changed(client, task);
+    });
+  }
+
+  async function cancelChannel(channelId: string) {
+    const { rows } = await pool.query<{ root_task_id: string }>(
+      `SELECT DISTINCT root_task_id FROM channel_tasks
+       WHERE owner_id=$1 AND channel_id=$2 AND status IN ('queued','blocked','running','waiting')`,
+      [ownerId, z.uuid().parse(channelId)],
+    );
+    for (const { root_task_id } of rows) await cancelTree(root_task_id);
   }
 
   async function finishFromTurn(turnId: string, succeeded: boolean) {
@@ -481,30 +573,32 @@ export function createChannelTasksService(options: {
     ).rows[0];
     if (!task) return;
     const reply = (
-      await pool.query<{ text: string }>(
-        `SELECT text FROM messages WHERE owner_id=$1 AND turn_id=$2 AND role='assistant' AND text<>''
+      await pool.query<{ text: string; failure: boolean }>(
+        `SELECT text,COALESCE(stream_id LIKE '%failure:'||$2::text,false) AS failure FROM messages
+         WHERE owner_id=$1 AND turn_id=$2::uuid AND role='assistant' AND text<>''
          ORDER BY created_at DESC,id DESC LIMIT 1`,
         [ownerId, turnId],
       )
-    ).rows[0]?.text;
+    ).rows[0];
     await publishResult(
       {
         taskId: task.id,
         agentId: task.assignee_agent_id,
         text: succeeded
-          ? (reply ?? 'Finished without a written result.')
+          ? (reply?.text ?? 'Finished without a written result.')
           : `This step failed: ${task.error ?? 'the work stopped before it finished.'}`.slice(
               0,
               32_000,
             ),
       },
-      { status: succeeded ? 'done' : 'failed', record: !succeeded || !reply },
+      { status: succeeded ? 'done' : 'failed', record: succeeded ? !reply : !reply?.failure },
     );
   }
 
   async function cancelTree(
     taskId: string,
     database?: PoolClient,
+    agentId?: string,
   ): Promise<{
     rootTaskId: string;
     channelId: string;
@@ -512,12 +606,9 @@ export function createChannelTasksService(options: {
   }> {
     const validId = z.uuid().parse(taskId);
     const cancel = async (client: PoolClient) => {
-      const { rows: targetRows } = await client.query<{ root_task_id: string; channel_id: string }>(
-        'SELECT root_task_id, channel_id FROM channel_tasks WHERE owner_id=$1 AND id=$2',
-        [ownerId, validId],
-      );
-      if (!targetRows[0]) fail('Channel task not found.', 404);
-      const { root_task_id: rootTaskId, channel_id: channelId } = targetRows[0];
+      const target = await lockTask(client, validId);
+      if (agentId) assertParticipant(target, agentId);
+      const { root_task_id: rootTaskId, channel_id: channelId } = target;
       const { rows: cancelled } = await client.query<{ id: string }>(
         `UPDATE channel_tasks SET status='cancelled', finished_at=now()
          WHERE owner_id=$1 AND root_task_id=$2 AND status IN ('queued','blocked','running','waiting')
@@ -541,7 +632,7 @@ export function createChannelTasksService(options: {
       });
       return { rootTaskId, channelId, cancelledIds };
     };
-    return database ? cancel(database) : transaction(cancel, pool);
+    return commit(cancel, database);
   }
 
   async function reassign(channelId: string, taskId: string, raw: unknown): Promise<ChannelTask> {
@@ -550,7 +641,8 @@ export function createChannelTasksService(options: {
     if (!channel || channel.archivedAt) fail('Channel not found.', 404);
     if (!channel.memberAgentIds.includes(agentId))
       fail('Choose an agent that is a member of this channel.', 400);
-    const created = await transaction(async (client) => {
+    return commit(async (client) => {
+      await lockChannel(client, channel.id);
       const { rows } = await client.query<TaskRow>(
         `UPDATE channel_tasks SET dismissed_at=now()
          WHERE owner_id=$1 AND id=$2 AND channel_id=$3 AND status IN ('failed','cancelled')
@@ -578,10 +670,9 @@ export function createChannelTasksService(options: {
         ],
       );
       await scheduleReady(channel.id, client);
+      changed(client, inserted.rows[0]!);
       return toTask(inserted.rows[0]!);
-    }, pool);
-    options.onTaskChanged?.(channel.id, created.id);
-    return created;
+    });
   }
 
   async function dismiss(channelId: string, taskId: string): Promise<ChannelTask> {
@@ -616,11 +707,14 @@ export function createChannelTasksService(options: {
       '/api/agent-channels/:id/messages',
       async (request, reply) => {
         const body = z
-          .object({ text: z.string().trim().min(1).max(32_000) })
+          .object({
+            text: z.string().trim().min(1).max(32_000),
+            clientMessageId: z.uuid().optional(),
+          })
           .strict()
           .parse(request.body);
         refuseCodeForAgents(body.text);
-        const result = await postOwnerMessage(request.params.id, body.text);
+        const result = await postOwnerMessage(request.params.id, body.text, body.clientMessageId);
         return reply.code(201).send(result);
       },
     );
@@ -653,6 +747,8 @@ export function createChannelTasksService(options: {
     publishResult,
     finishFromTurn,
     cancelTree,
+    cancelTask,
+    cancelChannel,
     reassign,
     dismiss,
     scheduleReady,
