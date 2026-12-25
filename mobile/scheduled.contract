@@ -1,0 +1,292 @@
+use PrimaryButton, Row, Rows from "./ui.contract"
+
+shape Run
+  id: string
+  when: string
+  detail: string
+  result: string
+  warn: bool
+
+shape RoutineDetail
+  id: string
+  name: string
+  schedule: string
+  instructions: string
+  runs: string
+  failures: string
+  history: Run[]
+
+shape Step
+  id: string
+  title: string
+  detail: string
+  at: string
+  waiting: bool
+
+shape TaskDetail
+  id: string
+  name: string
+  started: string
+  doneWhen: string
+  progress: string
+  steps: Step[]
+  cost: string
+  costDetail: string
+  needsYou: bool
+
+component RoutineScreen
+  props
+    id: string
+    scrollId: string
+  state on = true
+  state ran = false
+  resource routine = loadRoutine(id) as shape RoutineDetail else empty()
+  action setOn(v: bool)
+    on = v
+  action runNow
+    ran = true
+  view
+    list appearance="none" id=scrollId flex=1 min-height=0 testId="routine"
+      section
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            column flex=1 min-width=0 gap=1 padding="11px 0" padding-top=4 padding-bottom=4
+              text routine.name font-weight=600 font-size=16 line-height="21px"
+              text routine.schedule color="text.secondary" font="-exact-footnote"
+            input type="checkbox" switch checked=on change=setOn aria-label="Routine on" testId="routine-on"
+      section
+        header padding="22px 16px 7px"
+          text "Instructions" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text routine.instructions flex=1 min-width=0 font-size=16 line-height="21px"
+      section padding-top=22
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            button press=runNow flex=1 disabled=ran testId="run-now" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+              text (ran ? "Running now" : "Run now")
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            link href=path("rsheet", "edit") flex=1 testId="edit-routine"
+              text "Edit routine"
+      section
+        header padding="22px 16px 7px"
+          text "Last 30 runs" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text routine.runs font-size=16 line-height="21px"
+            text routine.failures color="text.warn" font-size=16 line-height="21px"
+      section
+        header padding="22px 16px 7px"
+          text "History" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for r in routine.history key=r.id
+            link href=path("run", `run-${r.id}`) testId=`run-${r.id}` flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              column flex=1 min-width=0 gap=1 padding="11px 0" padding-top=4 padding-bottom=4
+                text r.when font-size=16 line-height="21px"
+                text r.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              text r.result color=(r.warn ? "text.warn" : "text.secondary") font="-exact-footnote"
+              image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+
+component TaskScreen
+  props
+    id: string
+    scrollId: string
+    enterCode: action
+    follow: action
+  state stopped = false
+  resource task = loadTask(id) as shape TaskDetail else empty()
+  action stop
+    stopped = true
+  view
+    column flex=1 min-height=0
+      list appearance="none" id=scrollId flex=1 min-height=0 testId="task"
+        column align-items="center" gap=4 padding="10px 16px 18px"
+          if task.needsYou and not stopped
+            text "Needs you" font-size=13 line-height="18px" font-weight=500 color="text.warn"
+          else if stopped
+            text "Stopped" font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+          text task.name role="heading" aria-level=1 text-align="center" font-size=28 line-height="34px" font-weight=700 letter-spacing="-0.6px"
+          text task.started text-align="center" font-size=15 line-height="20px" color="text.secondary"
+        column margin="0 16px" border-radius=22 background-color="surface.group" padding="14px 16px" gap=6
+          text "Done when" font-size=13 line-height="18px" color="text.secondary"
+          text task.doneWhen font-size=16 line-height="23px"
+        text task.progress padding="22px 32px 7px" font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+        column margin="0 16px" border-radius=22 background-color="surface.group" overflow="hidden" padding="0 16px"
+          for s in task.steps key=s.id
+            row testId=`step-${s.id}` align-items="flex-start" gap=12 padding="12px 0"
+              row width=24 height=21 align-items="center" justify-content="center" flex-shrink=0
+                if s.waiting
+                  row width=8 height=8 border-radius=4 background-color="text.warn"
+                else
+                  image "symbol:checkmark" width=14 height=14 color="text.secondary"
+              column flex=1 min-width=0 gap=1
+                text s.title font-size=16 line-height="21px" font-weight=600
+                text s.detail font-size=13 line-height="18px" color=(s.waiting ? "text.warn" : "text.secondary")
+              text s.at font-size=13 line-height="21px" color="text.tertiary"
+        row margin="0 16px" border-radius=22 background-color="surface.group" margin-top=14 gap=12 align-items="center" padding="12px 16px"
+          row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+            image "symbol:ic.tab-usage" width=22 height=22 aria-hidden=true
+          column flex=1 min-width=0 gap=1
+            text "Cost so far" font-size=16 line-height="21px"
+            text task.costDetail font-size=13 line-height="18px" color="text.secondary"
+          text task.cost font-variant-numeric="tabular-nums" font-size=17 font-weight=600
+        if task.needsYou and not stopped
+          column
+            button press=follow testId="follow-task" appearance="none" margin="0 16px" border-radius=22 background-color="surface.group" margin-top=14 display="flex" align-items="center" min-height=52 padding="0 16px" color="text.primary" font-size=16 justify-content="flex-start" text-align="left"
+              text "Show on Lock Screen"
+      if task.needsYou and not stopped
+        row gap=10 padding="8px 16px 27px" flex-shrink=0
+          button press=stop testId="stop-task" appearance="none" height=52 padding="0 22px" border-radius=26 display="flex" align-items="center" justify-content="center" background-color="surface.raised2" color="text.primary" font-size=17 font-weight=600 flex-shrink=0
+            text "Stop task"
+          column flex=1
+            PrimaryButton(label="Enter card code", press=enterCode, disabled=false, testId="enter-card-code")
+
+component RoutineForm
+  props
+    id: string
+    scrollId: string
+    done: action
+  state name = (id == "edit" ? "Morning brief" : "Market report")
+  state prompt = (id == "edit" ? "Summarize my calendar for today, flag clashes, and list emails that need a reply. Keep it under 10 lines." : "Check my watchlist after close and tell me anything that moved more than 3%.")
+  state repeat = "Weekly"
+  state days: string[] = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+  state at = (id == "edit" ? "09:00" : "17:00")
+  state on = true
+  state confirmDelete = false
+  action editName(v: string)
+    name = v
+  action editPrompt(v: string)
+    prompt = v
+  action setRepeat(v: string)
+    repeat = v
+  action toggleDay(d: string)
+    days = days.includes(d) ? days.filter(x => x != d) : days.concat([d])
+  action editAt(v: string)
+    at = v
+  action setOn(v: bool)
+    on = v
+  action askDelete
+    confirmDelete = true
+  action cancelDelete
+    confirmDelete = false
+  view
+    column flex=1 min-height=0
+      list appearance="none" id=scrollId flex=1 min-height=0 testId=`routine-form-${id}`
+        section
+          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              row flex=1 min-width=0 align-items="center" gap=0
+                text "Name" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                input value=name input=editName aria-label="Name" testId="routine-name" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+        section
+          header padding="22px 16px 7px"
+            text "What should Mates do?" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+          column margin="0 16px" padding="14px 16px" border-radius=22 background-color="surface.group"
+            textarea value=prompt input=editPrompt rows=2 aria-label="What should Mates do?" testId="routine-prompt" background-color="transparent" border-width=0 padding=0 font-size=16 line-height="23px" color="text.primary" width="100%"
+        section
+          header padding="22px 16px 7px"
+            text "When" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+            row role="radiogroup" aria-label="Repeat" display="flex" align-items="center" gap=0 min-height=52 padding="8px 12px" background-color="surface.group" color="text.primary" text-decoration="none"
+              for r in ["Daily", "Weekly", "Monthly"] key=r
+                button role="radio" aria-checked=(repeat == r) press=setRepeat(r) testId=`repeat-${r}` appearance="none" flex=1 height=34 border-radius=17 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(repeat == r ? "fill.thumb" : "fill.seg")
+                  text r
+            if repeat == "Weekly"
+              column gap=10 padding="12px 16px 14px" background-color="surface.group" color="text.primary"
+                row
+                  text "Days" flex=1 font-size=16 line-height="21px"
+                  text (days.length == 5 and not days.includes("Sat") and not days.includes("Sun") ? "Weekdays" : days.length == 7 ? "Every day" : `${days.length} ${days.length == 1 ? "day" : "days"}`) font-size=16 line-height="21px" color="text.secondary"
+                row justify-content="space-between"
+                  for d in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] key=d
+                    button aria-pressed=days.includes(d) press=toggleDay(d) aria-label=d testId=`day-${d}` appearance="none" width=38 height=38 min-width=38 padding=0 border-radius=19 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600
+                      background-color=(days.includes(d) ? "fill.selected" : "fill.chip") color=(days.includes(d) ? "ink.on-selected" : "text.secondary")
+                      text d.slice(0, 1)
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              text "Time" flex=1 font-size=16 line-height="21px"
+              input type="time" value=at input=editAt aria-label="Time" testId="routine-time" background-color="transparent" border-width=0 padding="12px 0" font-size=16 line-height="21px" color="text.primary"
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                image "symbol:ic.d73cbbbf8" width=23 height=23 aria-hidden=true
+              text "Time zone" flex=1 font-size=16 line-height="21px"
+              text "Copenhagen" color="text.secondary" font-size=16 line-height="21px"
+        section
+          header padding="22px 16px 7px"
+            text "Where" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+          column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                image "symbol:ic.dbd3e5da0" width=23 height=23 aria-hidden=true
+              text "Runs on" flex=1 font-size=16 line-height="21px"
+              text "Rick’s MacBook Pro" color="text.secondary" font-size=16 line-height="21px"
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              text "Agent" flex=1 font-size=16 line-height="21px"
+              text "Mates" color="text.secondary" font-size=16 line-height="21px"
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                image "symbol:ic.d010f3ba3" width=23 height=23 aria-hidden=true
+              text "Send answers to" flex=1 font-size=16 line-height="21px"
+              text "This chat" color="text.secondary" font-size=16 line-height="21px"
+        if id == "edit"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "On" font-size=16 line-height="21px"
+                  text "Turn off to stop it running without deleting it" color="text.secondary" font="-exact-footnote"
+                input type="checkbox" switch checked=on change=setOn aria-label="Routine on"
+              if confirmDelete
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  text "Delete Morning brief? Its history goes too." flex=1 min-width=0 font-size=16 line-height="21px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=done destructive=true flex=1 testId="confirm-delete-routine" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                    text "Delete routine"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=cancelDelete flex=1 appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                    text "Cancel"
+              else
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=askDelete destructive=true flex=1 testId="delete-routine" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                    text "Delete routine"
+      row padding="8px 16px 27px" flex-shrink=0
+        column flex=1
+          PrimaryButton(label=(id == "edit" ? "Save changes" : "Save routine"), press=done, disabled=(name.trim() == "" or prompt.trim() == "" or (repeat == "Weekly" and days.length == 0)), testId="save-routine")
+
+component RunLog
+  props
+    id: string
+    scrollId: string
+  resource rows = loadRows("run") as shape Rows else empty()
+  view
+    list appearance="none" id=scrollId flex=1 min-height=0 testId="run-log"
+      section
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+              image "symbol:ic.dd63b963d" width=23 height=23 aria-hidden=true
+            column flex=1 min-width=0 gap=1 padding="11px 0"
+              text "Morning brief" font-weight=600 font-size=16 line-height="21px"
+              text "Ran today at 9:14 AM · 14 min late" color="text.warn" font="-exact-footnote"
+          row flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            column flex="1 1 5rem" gap=1 padding="11px 0"
+              text "Time" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              text "1m 12s" font-weight=600 font-variant-numeric="tabular-nums"
+            column flex="1 1 5rem" gap=1 padding="11px 0"
+              text "Tokens" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              text "18.4K" font-weight=600 font-variant-numeric="tabular-nums"
+            column flex="1 1 5rem" gap=1 padding="11px 0"
+              text "Cost" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              text "$0.04" font-weight=600 font-variant-numeric="tabular-nums"
+      section
+        header padding="22px 16px 7px"
+          text "Steps" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for r in rows.rows key=r.id
+            row testId=`run-step-${r.id}` display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              text r.id color="text.secondary" width="1.5rem" font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+              column flex=1 min-width=0 gap=4 padding-top=4 padding-bottom=4
+                row
+                  text r.title flex=1
+                  text r.value color="text.secondary" font-variant-numeric="tabular-nums"
+                text r.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+        footer padding="7px 32px 0"
+          text "Steps show only while conversation traces are on in More › Privacy." font-size=13 line-height="18px" color="text.tertiary"

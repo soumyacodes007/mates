@@ -1,0 +1,48 @@
+component PrimaryButton
+  props
+    label: string
+    press: action
+    disabled: bool
+    testId: string
+  view
+    button press=press disabled=disabled testId=testId
+      display="flex" align-items="center" justify-content="center" min-height=52 padding="0 20px"
+      border-radius=26 background-color=(disabled ? "fill.accent-off" : "AccentColor")
+      color=(disabled ? "ink.accent-off" : "ink.on-accent") font-size=17 font-weight=600
+      box-shadow=(disabled ? "none" : "0 10px 26px -12px rgba(255, 145, 172, 0.7)")
+      text label
+
+shape Row
+  id: string
+  title: string
+  detail: string
+  value: string
+  warn: bool
+
+shape Rows
+  rows: Row[]
+
+component ChatRow
+  props
+    id: string
+    avatar: string
+    name: string
+    time: string
+    preview: string
+    unread: bool
+    needsYou: bool
+    last: bool
+  view
+    row display="flex" align-items="center" gap=12 padding="0 16px" min-height=78 width="100%" box-sizing="border-box"
+      image avatar width=56 height=56 border-radius=28 background-color="surface.raised" object-fit="cover" flex-shrink=0 alt=""
+      column flex=1 min-width=0 padding="12px 0" align-self="stretch" justify-content="center"
+        border-bottom=(last ? "none" : "0.5px solid line.hair")
+        row align-items="baseline" gap=8
+          text name flex=1 min-width=0 font-size=17 line-height="22px" font-weight=600
+          text time font-size=14 color="text.tertiary" font-variant-numeric="tabular-nums"
+        row align-items="flex-start" gap=10
+          text preview flex=1 min-width=0 font-size=15 line-height="20px" color="text.secondary"
+          if unread
+            row width=10 height=10 border-radius=5 margin-top=5 flex-shrink=0 background-color="AccentColor"
+        if needsYou
+          text "Needs you" testId=`needs-${id}` margin-top=6 font-size=13 line-height="18px" font-weight=500 color="text.warn"

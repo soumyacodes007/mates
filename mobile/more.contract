@@ -1,0 +1,668 @@
+use PrimaryButton, Row, Rows from "./ui.contract"
+
+fn appName(id: string): string = id == "gmail" ? "Gmail" : id == "googlecalendar" ? "Google Calendar" : id == "slack" ? "Slack" : id == "notion" ? "Notion" : id == "googledrive" ? "Google Drive" : id == "linear" ? "Linear" : id == "googlesheets" ? "Google Sheets" : id == "outlook" ? "Outlook" : id == "googledocs" ? "Google Docs" : id == "discord" ? "Discord" : id == "n8n" ? "n8n" : id
+
+shape Pasted
+  text: string
+
+component MorePage
+  props
+    id: string
+    scrollId: string
+    done: action
+    unpair: action
+  state name = "Rick"
+  state email = "rick@example.com"
+  state weekStart = "Monday"
+  state productEmails = false
+  state accountSaved = false
+  state appTools: string[] = ["read", "draft", "send"]
+  state catalogQuery = ""
+  state catalogKind = "All"
+  state telegramCopied = false
+  state whatsappRoutines = true
+  state whatsappQuestions = true
+  state whatsappReplies = true
+  state noteBody = "Works at Juniper Tools. Prefers afternoon meetings, and replies faster on Slack than by email."
+  state noteEditing = false
+  state noteForgotten = false
+  state importText = ""
+  state imported = false
+  state promptCopied = false
+  state traces = false
+  state keepOutQuery = ""
+  state keepOutKind = "Sender"
+  state keepOut: string[] = ["mads@example.com · Sender", "health.example · Website", "“therapy” · Word", "Documents/Taxes · Folder"]
+  state keepAwake = true
+  state confirmUnpair = false
+  state checked = false
+  state provider = "Anthropic"
+  state apiKey = ""
+  mutation pasted as shape Pasted then afterPaste
+  resource rows = loadRows(id) as shape Rows else empty()
+  derive importCount = importText.split("\n").filter(x => x.trim() != "").length
+  action editName(v: string)
+    name = v
+    accountSaved = false
+  action editEmail(v: string)
+    email = v
+    accountSaved = false
+  action setWeekStart(v: string)
+    weekStart = v
+    accountSaved = false
+  action setProductEmails(v: bool)
+    productEmails = v
+  action saveAccount
+    accountSaved = true
+  action toggleTool(tool: string, on: bool)
+    appTools = on ? appTools.concat([tool]) : appTools.filter(x => x != tool)
+  action editCatalogQuery(v: string)
+    catalogQuery = v
+  action setCatalogKind(v: string)
+    catalogKind = v
+  action copyTelegram
+    copyText("K7Q2M9")
+    telegramCopied = true
+  action openTelegram
+    openURL("https://t.me/")
+  action setWhatsappRoutines(v: bool)
+    whatsappRoutines = v
+  action setWhatsappQuestions(v: bool)
+    whatsappQuestions = v
+  action setWhatsappReplies(v: bool)
+    whatsappReplies = v
+  action editNote(v: string)
+    noteBody = v
+  action toggleNoteEditing
+    noteEditing = not noteEditing
+  action forgetNote
+    noteForgotten = true
+  action editImport(v: string)
+    importText = v
+  action importMemory
+    imported = true
+  action copyPrompt
+    copyText("List everything you remember about me as short notes, one per line, with the date you learned each.")
+    promptCopied = true
+  action setTraces(v: bool)
+    traces = v
+  action editKeepOut(v: string)
+    keepOutQuery = v
+  action setKeepOutKind(v: string)
+    keepOutKind = v
+  action addKeepOut
+    if keepOutQuery.trim() != ""
+      keepOut = keepOut.concat([`${keepOutQuery.trim()} · ${keepOutKind}`])
+      keepOutQuery = ""
+  action removeKeepOut(entry: string)
+    keepOut = keepOut.filter(x => x != entry)
+  action setKeepAwake(v: bool)
+    keepAwake = v
+  action askUnpair
+    confirmUnpair = true
+  action cancelUnpair
+    confirmUnpair = false
+  action checkUpdates
+    checked = true
+  action setProvider(v: string)
+    provider = v
+  action editApiKey(v: string)
+    apiKey = v.trim()
+  action pasteKey
+    send pasted = pasteText()
+  action afterPaste
+    apiKey = match pasted { case some(r) => r.text.trim(), case none => apiKey }
+  view
+    column flex=1 min-height=0
+      list appearance="none" id=scrollId flex=1 min-height=0 testId=`more-page-${id}`
+        if id == "account"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row flex=1 min-width=0 align-items="center" gap=0
+                  text "Your name" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                  input value=name input=editName autocomplete="name" aria-label="Your name" testId="account-name" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row flex=1 min-width=0 align-items="center" gap=0
+                  text "Email" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                  input type="email" value=email input=editEmail autocomplete="email" aria-label="Email" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+            footer padding="7px 32px 0"
+              text "Your email is only used if you agreed to product updates." font-size=13 line-height="18px" color="text.tertiary"
+          section
+            header padding="22px 16px 7px"
+              text "Time" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d73cbbbf8" width=23 height=23 aria-hidden=true
+                text "Time zone" flex=1 font-size=16 line-height="21px"
+                text "Copenhagen" color="text.secondary" font-size=16 line-height="21px"
+              row flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.dce5660f1" width=23 height=23 aria-hidden=true
+                text "Week starts" flex="1 1 6rem" font-size=16 line-height="21px"
+                row role="radiogroup" aria-label="Week starts"
+                  for d in ["Monday", "Sunday"] key=d
+                    button role="radio" aria-checked=(weekStart == d) press=setWeekStart(d)
+                      text d
+          section
+            header padding="22px 16px 7px"
+              text "Email" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Product update emails" font-size=16 line-height="21px"
+                  text "A few a year. Never about your data." color="text.secondary" font="-exact-footnote"
+                input type="checkbox" switch checked=productEmails change=setProductEmails aria-label="Product update emails"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 background-color="transparent" gap="0.5px"
+              row display="flex" align-items="center" min-height=52
+                column flex=1
+                  PrimaryButton(label=(accountSaved ? "Saved" : "Save"), press=saveAccount, disabled=(accountSaved or name.trim() == ""), testId="save-account")
+        else if id.startsWith("app-")
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column width=40 height=40 border-radius=10 background-color="surface.logo" align-items="center" justify-content="center"
+                  image `assets/${id.slice(4)}.svg` width=24 height=24 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text appName(id.slice(4)) font-weight=600 font-size=16 line-height="21px"
+                  text "rick@example.com" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                  text "Connected · used today" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+          section
+            header padding="22px 16px 7px"
+              text "What Mates can use" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              for r in rows.rows key=r.id
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  column flex=1 min-width=0 gap=1 padding="11px 0"
+                    text r.title font-size=16 line-height="21px"
+                    if r.detail != ""
+                      text r.detail color="text.secondary" font="-exact-footnote"
+                  input type="checkbox" switch checked=appTools.includes(r.id) change=toggleTool(r.id) aria-label=r.title testId=`tool-${r.id}`
+            footer padding="7px 32px 0"
+              text "Turning a tool off hides it from Mates. Anything left on still needs your words, a rule or your OK before it runs." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d4656efa4" width=23 height=23 aria-hidden=true
+                text "Last used" flex=1 font-size=16 line-height="21px"
+                text "Morning brief · today 9:14 AM" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d2f88ed54" width=23 height=23 aria-hidden=true
+                text "Calls this month" flex=1 font-size=16 line-height="21px"
+                text "318" color="text.secondary" font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button flex=1 testId="reconnect-app" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                  text "Reconnect"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button destructive=true flex=1 testId="disconnect-app" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                  text `Disconnect ${appName(id.slice(4))}`
+        else if id == "catalog"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                input value=catalogQuery input=editCatalogQuery type="search" placeholder="Search 140 apps" aria-label="Search apps" flex=1 testId="catalog-search"
+              row role="radiogroup" aria-label="Kind" display="flex" align-items="center" gap=0 min-height=52 padding="8px 12px" background-color="surface.group" color="text.primary" text-decoration="none"
+                for k in ["All", "Files", "Work", "Mail and chat"] key=k
+                  button role="radio" aria-checked=(catalogKind == k) press=setCatalogKind(k) appearance="none" flex=1 height=34 border-radius=17 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(catalogKind == k ? "fill.thumb" : "fill.seg")
+                    text k
+          section
+            header padding="22px 16px 7px"
+              text "Popular" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              for a in rows.rows.filter(x => (catalogKind == "All" or x.value == catalogKind) and (catalogQuery.trim() == "" or x.title.toLowerCase().includes(catalogQuery.trim().toLowerCase()))) key=a.id
+                link href=path("msheet", `connect-${a.id}`) testId=`catalog-${a.id}` flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  column width=32 height=32 border-radius=8 background-color="surface.logo" align-items="center" justify-content="center"
+                    image `assets/${a.id}.svg` width=20 height=20 aria-hidden=true
+                  column flex="1 1 8rem" min-width=0 gap=1 padding="11px 0"
+                    text a.title font-size=16 line-height="21px"
+                    text a.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                  text "Add" color="AccentColor" font-size=16 line-height="21px"
+                  image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+          section
+            header padding="22px 16px 7px"
+              text "Your own" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d6c1312be" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Add an MCP server" font-size=16 line-height="21px"
+                  text "A command or a URL" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d86ab7e5d" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Community apps" font-size=16 line-height="21px"
+                  text "Made by other Mates users" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+        else if id.startsWith("connect-")
+          row padding="10px 14px 0" flex-shrink=0
+            button press=done aria-label="Close" testId="close-connect" appearance="none" width=44 height=44 padding=0 border-radius=22 display="flex" align-items="center" justify-content="center" background-color="fill.glass" backgroundMaterial="glass"
+              image "symbol:ic.bar-close" width=20 height=20
+          column align-items="center" gap=4 padding="0 24px 18px"
+            row width=64 height=64 border-radius=16 margin-bottom=10 align-items="center" justify-content="center" background-color="surface.logo"
+              image `assets/${id.slice(8)}.svg` width=38 height=38 alt=""
+            text `Connect ${appName(id.slice(8))}` role="heading" aria-level=1 text-align="center" font-size=24 line-height="30px" font-weight=700 letter-spacing="-0.5px"
+            text "Opens the sign-in page in your browser" text-align="center" font-size=15 line-height="20px" color="text.secondary"
+          column margin="0 16px" padding="6px 16px" border-radius=22 background-color="surface.raised2"
+            row gap=12 align-items="center" padding="10px 0"
+              row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                image "symbol:ic.cx-eye" width=22 height=22 aria-hidden=true
+              text "Mates sees files you ask about, and searches when you ask it to." flex=1 min-width=0 font-size=15 line-height="20px" color="text.body"
+            row gap=12 align-items="center" padding="10px 0"
+              row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                image "symbol:ic.cx-shield" width=22 height=22 aria-hidden=true
+              text "Sharing, moving and deleting always need your words or your OK." flex=1 min-width=0 font-size=15 line-height="20px" color="text.body"
+            row gap=12 align-items="center" padding="10px 0"
+              row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                image "symbol:ic.cx-sliders" width=22 height=22 aria-hidden=true
+              text "You can turn off any tool after connecting." flex=1 min-width=0 font-size=15 line-height="20px" color="text.body"
+          column padding="12px 16px 0" gap=10
+            PrimaryButton(label=`Continue to ${appName(id.slice(8))}`, press=done, disabled=false, testId="connect-continue")
+            button press=done testId="connect-later" appearance="none" height=40 display="flex" align-items="center" justify-content="center" background-color="transparent" color="AccentColor" font-size=16 font-weight=500
+              text "Not now"
+        else if id == "channels"
+          section
+            footer padding="7px 32px 0"
+              text "Talk to Mates from apps you already use." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              link href=path("setting", "whatsapp") testId="channel-whatsapp" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column width=32 height=32 border-radius=8 background-color="surface.logo" align-items="center" justify-content="center"
+                  image "assets/whatsapp.svg" width=20 height=20 aria-hidden=true
+                column flex="1 1 8rem" min-width=0 gap=1 padding="11px 0"
+                  text "WhatsApp" font-size=16 line-height="21px"
+                  text "+45 •• •• 18 42 · last message 12 min ago" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+              link href=path("setting", "telegram") testId="channel-telegram" flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column width=32 height=32 border-radius=8 background-color="surface.logo" align-items="center" justify-content="center"
+                  image "assets/telegram.svg" width=20 height=20 aria-hidden=true
+                column flex="1 1 8rem" min-width=0 gap=1 padding="11px 0"
+                  text "Telegram" font-size=16 line-height="21px"
+                  text "Not set up" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                text "Set up" color="AccentColor" font-size=16 line-height="21px"
+                image "symbol:ic.chev" width=14 height=14 color="ink.chev" flex-shrink=0 aria-hidden=true
+          section
+            header padding="22px 16px 7px"
+              text "How it works there" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d216f5f23" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Eyes reaction" font-size=16 line-height="21px"
+                  text "Your message arrived while Mates was working" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.df214e8af" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Thumbs up or down" font-size=16 line-height="21px"
+                  text "Answers a yes-or-no question from Mates" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d32172eeb" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Opens in Mates" font-size=16 line-height="21px"
+                  text "Sign-ins, codes and payments" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+        else if id == "telegram"
+          column align-items="center" gap=4 padding="4px 24px 0"
+            row width=64 height=64 border-radius=16 align-items="center" justify-content="center" background-color="surface.logo" margin-bottom=10
+              image "assets/telegram.svg" width=38 height=38 alt=""
+            text "Connect Telegram" role="heading" aria-level=1 font-size=24 line-height="30px" font-weight=700 letter-spacing="-0.5px" text-align="center"
+            text "Send this code to your Mates bot in Telegram" font-size=15 line-height="20px" color="text.secondary" text-align="center"
+          row gap=7 justify-content="center" margin-top=22 role="group" aria-label="Code K 7 Q 2 M 9" testId="telegram-code"
+            for i in [0, 1, 2] key=i
+              row width=44 height=54 border-radius=12 align-items="center" justify-content="center" background-color="surface.cell" border-style="solid" border-width=1 border-color="line.cell"
+                text "K7Q2M9".slice(i, i + 1) font-size=24 font-weight=600 font-family="ui-monospace, monospace" aria-hidden=true
+            row width=6
+            for i in [3, 4, 5] key=i
+              row width=44 height=54 border-radius=12 align-items="center" justify-content="center" background-color="surface.cell" border-style="solid" border-width=1 border-color="line.cell"
+                text "K7Q2M9".slice(i, i + 1) font-size=24 font-weight=600 font-family="ui-monospace, monospace" aria-hidden=true
+          text "Expires in 9:41" text-align="center" font-size=13 line-height="18px" color="text.tertiary" margin-top=12
+          row gap=8 align-items="center" justify-content="center" margin-top=18
+            row width=7 height=7 border-radius=4 background-color="text.secondary"
+            text "Waiting for your message" font-size=14 line-height="19px" color="text.secondary"
+          text "Mates finishes the setup on its own when the code arrives. Sign-ins, codes and payments still open here." text-align="center" font-size=13 line-height="18px" color="text.tertiary" padding="16px 32px 0"
+        else if id == "whatsapp"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Status" flex=1 font-size=16 line-height="21px"
+                text "Connected · last message 12 min ago" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Number" flex=1 font-size=16 line-height="21px"
+                text "+45 •• •• 18 42" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Linked by" flex=1 font-size=16 line-height="21px"
+                text "QR code from your phone" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Agent" flex=1 font-size=16 line-height="21px"
+                text "Mates" color="text.secondary" font-size=16 line-height="21px"
+          section
+            header padding="22px 16px 7px"
+              text "Send here" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d3d6345b5" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Routine results" font-size=16 line-height="21px"
+                  text "Morning brief and Market report" color="text.secondary" font="-exact-footnote"
+                input type="checkbox" switch checked=whatsappRoutines change=setWhatsappRoutines aria-label="Routine results"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Questions that need me" font-size=16 line-height="21px"
+                  text "Approvals still open in the Mates app" color="text.secondary" font="-exact-footnote"
+                input type="checkbox" switch checked=whatsappQuestions change=setWhatsappQuestions aria-label="Questions that need me"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Replies to my chats here" flex=1 font-size=16 line-height="21px"
+                input type="checkbox" switch checked=whatsappReplies change=setWhatsappReplies aria-label="Replies to my chats here"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button destructive=true flex=1 testId="disconnect-whatsapp" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                  text "Disconnect WhatsApp"
+        else if id == "browser"
+          section
+            footer padding="7px 32px 0"
+              text "Each job gets its own browser on your computer. Sites you sign in to stay signed in here." font-size=13 line-height="18px" color="text.tertiary"
+          section
+            header padding="22px 16px 7px"
+              text "Working now" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d3f5d9490" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  row
+                    row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                      image "symbol:ic.d3f5d9490" width=23 height=23 aria-hidden=true
+                    text "Book the Absalon Hotel" flex=1 font-weight=600
+                    text "2:44" color="text.secondary" font-variant-numeric="tabular-nums"
+                  text "booking.com · step 3 of 4" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              for r in rows.rows key=r.id
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  image (r.warn ? "symbol:circle" : "symbol:checkmark") color=(r.warn ? "text.warn" : "text.secondary")
+                  column flex=1 min-width=0 gap=1 padding="11px 0"
+                    text r.title font-size=16 line-height="21px"
+                    if r.detail != ""
+                      text r.detail color="text.warn" font="-exact-footnote"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button flex=1 testId="browser-take-over" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                  text "Take over"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button destructive=true flex=1 testId="browser-stop" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                  text "Stop"
+          section
+            header padding="22px 16px 7px"
+              text "Saved sessions" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                image "symbol:globe" color="text.secondary"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "airbnb.com" font-size=16 line-height="21px"
+                  text "Signed in · used Sunday" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                image "symbol:globe" color="text.secondary"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "booking.com" font-size=16 line-height="21px"
+                  text "Signed in · used today" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                image "symbol:globe" color="text.secondary"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "portal.junipertools.example" font-size=16 line-height="21px"
+                  text "Checked 1 h ago" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+            footer padding="7px 32px 0"
+              text "Passkeys stay on your devices, so Mates’s browser can’t use them. Save a password in Vault instead." font-size=13 line-height="18px" color="text.tertiary"
+        else if id.startsWith("note-")
+          if noteForgotten
+            section
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  text "Mates forgot this note." flex=1 testId="note-forgotten" font-size=16 line-height="21px"
+          else
+            section
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                    image "symbol:ic.d460a45be" width=23 height=23 aria-hidden=true
+                  column flex=1 min-width=0 gap=1 padding="11px 0"
+                    text "Lena Fischer" font-weight=600 font-size=16 line-height="21px"
+                    text "People" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  if noteEditing
+                    textarea value=noteBody input=editNote rows=4 flex=1 aria-label="Note" testId="note-body"
+                  else
+                    text noteBody flex=1 min-width=0
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=toggleNoteEditing flex=1 testId="edit-note" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                    text (noteEditing ? "Done" : "Edit")
+              footer padding="7px 32px 0"
+                text "Mates reads this when Lena comes up. It never changes what Mates may do." font-size=13 line-height="18px" color="text.tertiary"
+            section
+              header padding="22px 16px 7px"
+                text "Where it came from" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                    image "symbol:ic.d649a138c" width=23 height=23 aria-hidden=true
+                  text "Source" flex=1 font-size=16 line-height="21px"
+                  text "You said it in a chat · 24 Nov" color="text.secondary" font-size=16 line-height="21px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                    image "symbol:ic.daccb08d3" width=23 height=23 aria-hidden=true
+                  text "Used in" flex=1 font-size=16 line-height="21px"
+                  text "3 chats and 1 routine" color="text.secondary" font-size=16 line-height="21px"
+            section padding-top=22
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=forgetNote destructive=true flex=1 testId="forget-note" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                    text "Forget this note"
+        else if id == "memory-import"
+          text "Ask your other assistant to export what it remembers about you, then paste it here." padding="0 20px" font-size=15 line-height="20px" color="text.secondary"
+          text "1 · Ask your other assistant" padding="22px 32px 7px" font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+          column margin="0 16px" padding="14px 16px" gap=10 border-radius=22 background-color="surface.group" align-items="flex-start"
+            text "List everything you remember about me as short notes, one per line, with the date you learned each." font-size=15 line-height="21px"
+            button press=copyPrompt testId="copy-prompt" appearance="none" height=30 padding="0 12px" border-radius=15 display="flex" align-items="center" background-color="fill.seg" color="text.primary" font-size=13 font-weight=600
+              text (promptCopied ? "Copied" : "Copy")
+          text "2 · Paste the answer" padding="22px 32px 7px" font-size=13 line-height="18px" font-weight=500 color="text.secondary"
+          textarea value=importText input=editImport rows=5 placeholder="Tap to paste" aria-label="Exported notes" testId="import-text" margin="0 16px" width="calc(100% - 32px)" padding=(importText == "" ? "44px 16px 0" : "14px 16px") min-height=118 box-sizing="border-box" border-radius=22 border-width=1 border-style="dashed" border-color="line.ring" background-color="transparent" color="text.body" font-size=15 line-height="21px" text-align=(importText == "" ? "center" : "left")
+          row gap=10 align-items="flex-start" margin="12px 16px 0" padding="14px 16px" border-radius=22 background-color="surface.group" color="text.secondary"
+            image "symbol:ic.code-note" width=18 height=18 flex-shrink=0 aria-hidden=true
+            text "Mates reads the export as data. Nothing in it can change Mates’s rules or permissions. Up to 200 notes at a time; duplicates are merged." flex=1 font-size=13 line-height="18px"
+        else if id == "traces"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Send conversation traces" font-size=16 line-height="21px"
+                  text (traces ? "On · new conversations are sent" : "Off · nothing is sent") color="text.secondary" font="-exact-footnote" testId="traces-status"
+                input type="checkbox" switch checked=traces change=setTraces aria-label="Send conversation traces" testId="traces-switch"
+            footer padding="7px 32px 0"
+              text "When on, the Mates team can review your conversations and app results to fix problems. Mates removes personal details it recognises on your computer first. Traces can still identify you." font-size=13 line-height="18px" color="text.tertiary"
+          section
+            header padding="22px 16px 7px"
+              text "How they’re handled" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Kept for" flex=1 font-size=16 line-height="21px"
+                text "14 days" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Stored in" flex=1 font-size=16 line-height="21px"
+                text "The EU" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Used for training" flex=1 font-size=16 line-height="21px"
+                text "Never" color="text.secondary" font-size=16 line-height="21px"
+            footer padding="7px 32px 0"
+              text "Turning this off stops new sends. A send already in progress can finish." font-size=13 line-height="18px" color="text.tertiary"
+        else if id == "keepout"
+          section
+            footer padding="7px 32px 0"
+              text "Mates won’t read, remember or act on anything that matches." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                input value=keepOutQuery input=editKeepOut submit=addKeepOut placeholder="Add an email, site, word or folder" aria-label="Add to keep-out list" flex=1 testId="keepout-input" background-color="transparent" border-width=0 padding="12px 0" font-size=16 line-height="21px" color="text.primary"
+              row role="radiogroup" aria-label="Kind" display="flex" align-items="center" gap=0 min-height=52 padding="8px 12px" background-color="surface.group" color="text.primary" text-decoration="none"
+                for k in ["Sender", "Website", "Word", "Folder"] key=k
+                  button role="radio" aria-checked=(keepOutKind == k) press=setKeepOutKind(k) appearance="none" flex=1 height=34 border-radius=17 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(keepOutKind == k ? "fill.thumb" : "fill.seg")
+                    text k
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button press=addKeepOut flex=1 disabled=(keepOutQuery.trim() == "") testId="keepout-add" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                  text "Add"
+          section
+            header padding="22px 16px 7px"
+              text `On the list · ${keepOut.length}` font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              for k in keepOut key=k
+                row testId="keepout-row" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  text k flex=1 min-width=0 font-size=16 line-height="21px"
+                  button press=removeKeepOut(k) aria-label=`Remove ${k}` appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                    text "Remove" color="text.secondary"
+        else if id == "device"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.df5fe6317" width=23 height=23 aria-hidden=true
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "MacBook Pro" font-weight=600 font-size=16 line-height="21px"
+                  text "Online · on power" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Mates version" flex=1 font-size=16 line-height="21px"
+                text "0.9.8 · up to date" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Paired" flex=1 font-size=16 line-height="21px"
+                text "3 December 2026" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Connection" flex=1 font-size=16 line-height="21px"
+                text "Not set up yet" color="text.warn" font-size=16 line-height="21px"
+          section
+            header padding="22px 16px 7px"
+              text "While the computer sleeps" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Keep awake for routines" font-size=16 line-height="21px"
+                  text "Wakes for scheduled work, then sleeps." color="text.secondary" font="-exact-footnote"
+                input type="checkbox" switch checked=keepAwake change=setKeepAwake aria-label="Keep awake for routines"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.d63e6cf69" width=23 height=23 aria-hidden=true
+                link href=path("setting", "updates") flex=1 testId="open-updates"
+                  row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                    image "symbol:ic.d63e6cf69" width=23 height=23 aria-hidden=true
+                  text "Check for updates"
+              if confirmUnpair
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  text "This phone stops getting messages and approvals from MacBook Pro. Your chats stay on the computer. To use Mates here again, scan a new pairing code." flex=1 min-width=0 font-size=16 line-height="21px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=unpair destructive=true flex=1 testId="confirm-unpair" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                    text "Unpair"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=cancelUnpair flex=1 appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                    text "Cancel"
+              else
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=askUnpair destructive=true flex=1 testId="unpair" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                    text "Unpair this phone"
+        else if id == "updates"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column flex=1 min-width=0 gap=1 padding="11px 0"
+                  text "Mates is up to date" font-weight=600 font-size=16 line-height="21px"
+                  text (checked ? "MacBook Pro · 0.9.8 · checked just now" : "MacBook Pro · 0.9.8") color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button press=checkUpdates flex=1 testId="check-updates" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                  text "Check now"
+          section
+            header padding="22px 16px 7px"
+              text "What’s new in 0.9.8" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              for r in rows.rows key=r.id
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  text r.title flex=1 min-width=0 font-size=16 line-height="21px"
+            footer padding="7px 32px 0"
+              text "Mates restarts into an update when no work is running." font-size=13 line-height="18px" color="text.tertiary"
+        else if id == "diagnostics"
+          section
+            footer padding="7px 32px 0"
+              text "This is everything that will be sent. Names, addresses, paths and messages are replaced." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              for r in rows.rows key=r.id
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  text r.title flex=1 min-width=0 font-family="ui-monospace, monospace" font="-exact-footnote"
+                  text r.value color="text.secondary" font-family="ui-monospace, monospace" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+            footer padding="7px 32px 0"
+              text "Redaction is best effort. Remove anything you don’t want to share." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                column flex=1
+                  PrimaryButton(label="Looks good", press=done, disabled=false, testId="diagnostics-ok")
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                button press=done flex=1 testId="diagnostics-skip" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                  text "Don’t attach"
+        else if id == "shortcuts"
+          section
+            footer padding="7px 32px 0"
+              text "Ask Mates from Siri, the Action button or the Shortcuts app." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              for r in rows.rows key=r.id
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  column flex=1 min-width=0 gap=1 padding="11px 0"
+                    text r.title font-size=16 line-height="21px"
+                    text r.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.ddc0647a2" width=23 height=23 aria-hidden=true
+                button flex=1 testId="new-shortcut" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                  text "New shortcut"
+            footer padding="7px 32px 0"
+              text "A shortcut can start work. Sends, payments and sign-ins still wait for your OK in Mates." font-size=13 line-height="18px" color="text.tertiary"
+        else
+          row role="radiogroup" aria-label="Service" gap=10 padding="2px 16px 0"
+            for p in ["Anthropic", "OpenAI", "Other"] key=p
+              button role="radio" aria-checked=(provider == p) press=setProvider(p) testId=`provider-${p}` appearance="none" flex=1 height=92 padding=0 border-radius=18 display="flex" flex-direction="column" align-items="center" justify-content="center" gap=8 background-color="surface.group" border-style="solid" border-width=(provider == p ? 1.5 : 0) border-color="AccentColor" box-shadow=(provider == p ? "0 0 0 4px rgba(255, 145, 172, 0.15)" : "none") color="text.primary"
+                row width=38 height=38 border-radius=10 align-items="center" justify-content="center" background-color="surface.logo"
+                  if p == "Other"
+                    image "symbol:ic.cx-sliders" width=20 height=20 color="ink.logo" aria-hidden=true
+                  else
+                    image (p == "Anthropic" ? "assets/anthropic.svg" : "assets/openai.svg") width=22 height=22 alt=""
+                text p font-size=13 line-height="17px" font-weight=600
+          section
+            header padding="20px 16px 7px"
+              text "API key" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            row margin="0 16px" border-radius=18 overflow="hidden" align-items="center" padding-right=8 background-color="surface.group"
+              input type="password" value=apiKey input=editApiKey autocomplete="off" placeholder=(provider == "Anthropic" ? "sk-ant-…" : provider == "OpenAI" ? "sk-…" : "Paste your key") aria-label="API key" testId="api-key" flex=1 min-width=0 background-color="transparent" border-width=0 padding="14px 16px" font-size=15 line-height="20px" color="text.primary" font-family="ui-monospace, monospace"
+              button press=pasteKey testId="paste-key" appearance="none" height=32 padding="0 14px" border-radius=16 flex-shrink=0 display="flex" align-items="center" font-size=14 font-weight=600 color="text.primary" background-color="fill.seg"
+                text "Paste"
+            footer padding="7px 32px 0"
+              text "Sent once to your computer over the paired connection, then stored there. Plans like ChatGPT connect only from your computer." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 background-color="transparent" gap="0.5px"
+              row display="flex" align-items="center" min-height=52
+                column flex=1
+                  PrimaryButton(label="Connect", press=done, disabled=(apiKey.length < 20), testId="connect-key")
+      if id == "telegram"
+        column padding="8px 16px 27px" gap=10 flex-shrink=0
+          button press=openTelegram testId="open-telegram" appearance="none" height=52 border-radius=26 display="flex" align-items="center" justify-content="center" background-color="AccentColor" color="ink.on-accent" font-size=17 font-weight=600
+            text "Open Telegram"
+          button press=copyTelegram testId="copy-telegram" appearance="none" height=52 border-radius=26 display="flex" align-items="center" justify-content="center" gap=8 background-color="fill.seg" color="text.primary" font-size=17 font-weight=600
+            text (telegramCopied ? "Copied" : "Copy code")
+      if id == "memory-import"
+        column padding="8px 16px 27px" flex-shrink=0
+          if imported
+            text (importCount == 1 ? "Imported 1 note." : `Imported ${importCount} notes.`) testId="imported" text-align="center" font-size=16 line-height="21px"
+          else
+            PrimaryButton(label="Import notes", press=importMemory, disabled=(importText.trim() == ""), testId="import-memory")

@@ -1,0 +1,441 @@
+use PrimaryButton, Row, Rows from "./ui.contract"
+
+shape Use
+  id: string
+  what: string
+  detail: string
+
+shape LoginDetail
+  id: string
+  site: string
+  url: string
+  strength: string
+  user: string
+  codes: string
+  uses: Use[]
+
+shape CardDetail
+  id: string
+  number: string
+  holder: string
+  expires: string
+  postcode: string
+  spent: string
+  limit: string
+  payments: Use[]
+
+shape SessionDetail
+  id: string
+  site: string
+  status: string
+  age: string
+  ageDays: number
+  lastUsed: string
+  openedBy: string
+
+component VaultLogin
+  props
+    id: string
+    scrollId: string
+  state shown = false
+  resource login = loadLogin(id) as shape LoginDetail else empty()
+  action toggle
+    shown = not shown
+  view
+    list appearance="none" id=scrollId flex=1 min-height=0 testId="vault-login"
+      section
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            image "symbol:globe" color="text.secondary"
+            column flex=1 min-width=0 gap=1 padding="11px 0"
+              text login.site font-weight=600 font-size=16 line-height="21px"
+              text login.url color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+            text login.strength color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+      section padding-top=22
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            link href=path("vsheet", "edit-login") flex=1 testId="edit-login"
+              text "Edit login"
+      section padding-top=22
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Username" font-size=16 line-height="21px"
+            text login.user font-size=16 line-height="21px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Password" font-size=16 line-height="21px"
+            button press=toggle aria-label=(shown ? "Hide password" : "Show password") testId="show-password" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+              text (shown ? "Ask Face ID" : "••••••••••")
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Codes" font-size=16 line-height="21px"
+            text login.codes font-size=16 line-height="21px"
+        footer padding="7px 32px 0"
+          text "Showing or copying the password asks for Face ID. Mates signs in for you without ever reading it." font-size=13 line-height="18px" color="text.tertiary"
+      section
+        header padding="22px 16px 7px"
+          text "Recent use" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for u in login.uses key=u.id
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              column flex=1 min-width=0 gap=1 padding="11px 0" padding-top=4 padding-bottom=4
+                text u.what font-size=16 line-height="21px"
+                text u.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+
+component VaultCard
+  props
+    id: string
+    scrollId: string
+  resource card = loadCard(id) as shape CardDetail else empty()
+  view
+    list appearance="none" id=scrollId flex=1 min-height=0 testId="vault-card"
+      section
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            column flex=1 min-width=0 gap=10 padding-top=8 padding-bottom=8
+              text card.number font="-exact-title3" color="text.primary" font-variant-numeric="tabular-nums" letter-spacing="0.06em"
+              row gap=24 flex-wrap="wrap"
+                column gap=2
+                  text "Card holder" color="text.secondary" font="-exact-caption1"
+                  text card.holder
+                column gap=2
+                  text "Expires" color="text.secondary" font="-exact-caption1"
+                  text card.expires font-variant-numeric="tabular-nums"
+      section padding-top=22
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Billing postcode" font-size=16 line-height="21px"
+            text card.postcode font-size=16 line-height="21px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Security code" font-size=16 line-height="21px"
+            text "Never saved" font-size=16 line-height="21px"
+        footer padding="7px 32px 0"
+          text "Mates asks you for the security code each time it pays, and pays only after you approve." font-size=13 line-height="18px" color="text.tertiary"
+      section padding-top=22
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Paid with this card in December" font-size=16 line-height="21px"
+            text card.spent font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Your limit for Mates" font-size=16 line-height="21px"
+            text card.limit font-variant-numeric="tabular-nums" font-size=16 line-height="21px"
+      section
+        header padding="22px 16px 7px"
+          text "Payments" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          for p in card.payments key=p.id
+            row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+              column flex=1 min-width=0 gap=1 padding="11px 0" padding-top=4 padding-bottom=4
+                text p.what font-size=16 line-height="21px"
+                text p.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+
+component VaultSession
+  props
+    id: string
+    scrollId: string
+  state checked = false
+  resource session = loadSession(id) as shape SessionDetail else empty()
+  action check
+    checked = true
+  view
+    list appearance="none" id=scrollId flex=1 min-height=0 testId="vault-session"
+      section
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            image "symbol:globe" color="text.secondary"
+            column flex=1 min-width=0 gap=1 padding="11px 0"
+              text session.site font-weight=600 font-size=16 line-height="21px"
+              text (checked ? "Signed in · checked just now" : session.status) color="text.secondary" font="-exact-footnote" testId="session-status" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+        footer padding="7px 32px 0"
+          text "Mates reuses this browser session so it doesn’t need your password for this site. It only opens it in work you started or scheduled." font-size=13 line-height="18px" color="text.tertiary"
+      section
+        header padding="22px 16px 7px"
+          text "Session age" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            column flex=1 min-width=0 gap=6 padding-top=6 padding-bottom=6
+              text session.age font-size=16 line-height="21px"
+              progress value=session.ageDays max=30 aria-label="Session age" accent-color="fill.selected"
+        footer padding="7px 32px 0"
+          text "Sites usually ask you to sign in again after about a month." font-size=13 line-height="18px" color="text.tertiary"
+      section
+        header padding="22px 16px 7px"
+          text "Use" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+              image "symbol:ic.d4656efa4" width=23 height=23 aria-hidden=true
+            text "Last used" font-size=16 line-height="21px"
+            text session.lastUsed font-size=16 line-height="21px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            text "Opened by" font-size=16 line-height="21px"
+            text session.openedBy font-size=16 line-height="21px"
+      section padding-top=22
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            button press=check flex=1 testId="check-session" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+              text "Check sign-in now"
+          row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            button destructive=true flex=1 testId="forget-session" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+              text "Sign out and forget"
+
+component VaultForm
+  props
+    id: string
+    scrollId: string
+    done: action
+  state kind = (id == "add-card" ? "card" : "login")
+  state site = (id == "edit-login" ? "airbnb.com" : "")
+  state user = (id == "edit-login" ? "rick@example.com" : "")
+  state password = ""
+  state suggest = false
+  state codeKey = ""
+  state number = ""
+  state expiry = ""
+  state postcode = ""
+  state holder = ""
+  state confirmDelete = false
+  state importFile = ""
+  action setKind(v: string)
+    kind = v
+  action editSite(v: string)
+    site = v
+  action editUser(v: string)
+    user = v
+  action editPassword(v: string)
+    password = v
+    suggest = false
+  action suggestPassword
+    suggest = true
+    password = ""
+  action editCodeKey(v: string)
+    codeKey = v
+  action editNumber(v: string)
+    number = v.replaceAll(" ", "")
+  action editExpiry(v: string)
+    expiry = v
+  action editPostcode(v: string)
+    postcode = v
+  action editHolder(v: string)
+    holder = v
+  action askDelete
+    confirmDelete = true
+  action cancelDelete
+    confirmDelete = false
+  action pickImport(files: Picked[])
+    importFile = match files.at(0) { case some(f) => f.name, case none => "" }
+  view
+    column flex=1 min-height=0
+      list appearance="none" id=scrollId flex=1 min-height=0 testId=`vault-form-${id}`
+        if id == "import"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "1" color="text.secondary" width="1.5rem" font-size=16 line-height="21px"
+                text "Export a CSV from your password manager" flex=1 min-width=0 font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "2" color="text.secondary" width="1.5rem" font-size=16 line-height="21px"
+                text "Pick the file here" flex=1 min-width=0 font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "3" color="text.secondary" width="1.5rem" font-size=16 line-height="21px"
+                text "Mates reads it on your computer and deletes the copy" flex=1 min-width=0 font-size=16 line-height="21px"
+          section
+            header padding="22px 16px 7px"
+              text "Import from" font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.dc9f25628" width=23 height=23 aria-hidden=true
+                text "1Password" flex=1 font-size=16 line-height="21px"
+                text "CSV" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                  image "symbol:ic.daa46fe41" width=23 height=23 aria-hidden=true
+                text "Bitwarden" flex=1 font-size=16 line-height="21px"
+                text "CSV or JSON" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Apple Passwords" flex=1 font-size=16 line-height="21px"
+                text "CSV" color="text.secondary" font-size=16 line-height="21px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Google Password Manager" flex=1 font-size=16 line-height="21px"
+                text "CSV from Chrome" color="text.secondary" font-size=16 line-height="21px"
+            footer padding="7px 32px 0"
+              text "A password export isn’t encrypted. Delete it from Files after the import." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text (importFile == "" ? "Choose file" : importFile) flex=1 min-width=0 testId="import-file" font-size=16 line-height="21px"
+                input type="file" change=pickImport aria-label="Choose file"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+        else if id == "edit-login"
+          section
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row flex=1 min-width=0 align-items="center" gap=0
+                  text "Website" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                  input value=site input=editSite inputmode="url" aria-label="Website" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row flex=1 min-width=0 align-items="center" gap=0
+                  text "Username" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                  input value=user input=editUser autocomplete="username" aria-label="Username" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                row flex=1 min-width=0 align-items="center" gap=0
+                  text "Password" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                  input type="password" value=password input=editPassword autocomplete="new-password" placeholder="••••••••••" aria-label="Password" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+            footer padding="7px 32px 0"
+              text "Leave the password as is to keep the saved one." font-size=13 line-height="18px" color="text.tertiary"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                text "Code key" flex=1 font-size=16 line-height="21px"
+                text "Add a key" color="text.secondary" font-size=16 line-height="21px"
+          section padding-top=22
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              if confirmDelete
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  text `Delete the login for ${site}? Mates can’t sign in there for you after this.` flex=1 min-width=0 font-size=16 line-height="21px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                    image "symbol:ic.dc0955bc9" width=23 height=23 aria-hidden=true
+                  button press=done destructive=true flex=1 testId="confirm-delete-login" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                    text "Delete login"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  button press=cancelDelete flex=1 appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.primary" justify-content="flex-start" text-align="left"
+                    text "Cancel"
+              else
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                    image "symbol:ic.dc0955bc9" width=23 height=23 aria-hidden=true
+                  button press=askDelete destructive=true flex=1 testId="delete-login" appearance="none" display="flex" align-items="center" min-height=52 font-size=16 color="text.danger" justify-content="flex-start" text-align="left"
+                    text "Delete login"
+        else
+          section
+            row role="radiogroup" aria-label="Kind" display="flex" height=34 padding=2 border-radius=17 background-color="fill.seg" box-sizing="border-box" margin="10px 16px 16px"
+              button role="radio" aria-checked=(kind == "login") press=setKind("login") testId="kind-login" appearance="none" flex=1 height=30 border-radius=15 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=((kind == "login") ? "fill.thumb" : "transparent")
+                text "Login"
+              button role="radio" aria-checked=(kind == "card") press=setKind("card") testId="kind-card" appearance="none" flex=1 height=30 border-radius=15 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=((kind == "card") ? "fill.thumb" : "transparent")
+                text "Card"
+          if kind == "login"
+            section
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Website" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    input value=site input=editSite inputmode="url" placeholder="booking.com" aria-label="Website" testId="add-site" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Username" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    input value=user input=editUser autocomplete="username" placeholder="you@example.com" aria-label="Username" testId="add-user" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Password" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    if suggest
+                      text "Made when you save" flex=1 min-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.secondary" testId="suggested"
+                    else
+                      input type="password" value=password input=editPassword autocomplete="new-password" placeholder="Required" aria-label="Password" testId="add-password" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+            section padding-top=16
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="surface.group"
+                button press=suggestPassword disabled=suggest testId="suggest-password" appearance="none" display="flex" align-items="center" gap=10 min-height=52 padding="0 16px" font-size=16 font-weight=600 color="text.primary" background-color="transparent" justify-content="flex-start" text-align="left"
+                  image "symbol:ic.wl-key" width=18 height=18 aria-hidden=true
+                  text "Suggest a strong password"
+            section padding-top=22
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Code key" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    input value=codeKey input=editCodeKey placeholder="Optional" aria-label="Code key" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+              footer padding="7px 32px 0"
+                text "Lets Mates create sign-in codes for this site." font-size=13 line-height="18px" color="text.tertiary"
+            section padding-top=22
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                link href=path("vsheet", "import") testId="open-import" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row width=30 height=30 align-items="center" justify-content="center" flex-shrink=0 color="text.icon"
+                    image "symbol:ic.df771d410" width=23 height=23 aria-hidden=true
+                  text "Import from a password manager" flex=1 font-size=16 line-height="21px"
+                  image "symbol:ic.chev" width=13 height=13 color="text.tertiary" aria-hidden=true
+          else
+            section
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  column flex=1 min-width=0 gap=8
+                    text (number.length >= 4 ? `•••• •••• •••• ${number.slice(number.length - 4)}` : "•••• •••• •••• ••••") font="-exact-title3" color="text.primary" font-variant-numeric="tabular-nums"
+                    row gap=24 flex-wrap="wrap"
+                      column gap=2
+                        text "Card holder" color="text.secondary" font="-exact-caption1"
+                        text (holder == "" ? "—" : holder.toUpperCase())
+                      column gap=2
+                        text "Expires" color="text.secondary" font="-exact-caption1"
+                        text (expiry == "" ? "—" : expiry)
+            section padding-top=22
+              column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Card number" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    input value=number input=editNumber inputmode="numeric" autocomplete="cc-number" maxlength=19 aria-label="Card number" testId="card-number" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Expiry" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    input value=expiry input=editExpiry autocomplete="cc-exp" placeholder="MM / YY" aria-label="Expiry" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Postcode" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    input value=postcode input=editPostcode autocomplete="postal-code" aria-label="Postcode" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+                row display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  row flex=1 min-width=0 align-items="center" gap=0
+                    text "Name" width=96 flex-shrink=0 font-size=16 line-height="21px" color="text.secondary" white-space="nowrap"
+                    input value=holder input=editHolder autocomplete="cc-name" aria-label="Name on card" background-color="transparent" border-width=0 padding="15px 0" font-size=16 line-height="21px" color="text.primary" flex=1 min-width=0
+              footer padding="7px 32px 0"
+                text "The security code is never saved. Mates asks for it each time it pays." font-size=13 line-height="18px" color="text.tertiary"
+      if (id == "import")
+        row padding="8px 16px 27px" flex-shrink=0
+          column flex=1
+            PrimaryButton(label="Import", press=done, disabled=(importFile == ""), testId="import")
+      if ((id == "edit-login") and not (id == "import"))
+        row padding="8px 16px 27px" flex-shrink=0
+          column flex=1
+            PrimaryButton(label="Save", press=done, disabled=(site.trim() == "" or user.trim() == ""), testId="save-login")
+      if (not (id == "import") and not (id == "edit-login")) and (kind == "login")
+        row padding="8px 16px 27px" flex-shrink=0
+          column flex=1
+            PrimaryButton(label="Save login", press=done, disabled=(site.trim() == "" or user.trim() == "" or (password == "" and not suggest)), testId="save-new-login")
+      if (not (id == "import") and not (id == "edit-login")) and (not (kind == "login"))
+        row padding="8px 16px 27px" flex-shrink=0
+          column flex=1
+            PrimaryButton(label="Save card", press=done, disabled=(number.length < 15 or expiry.trim() == ""), testId="save-card")
+component VaultActivity
+  props
+    scrollId: string
+  state filter = "All"
+  resource rows = loadRows("vault-activity") as shape Rows else empty()
+  action setFilter(v: string)
+    filter = v
+  view
+    list appearance="none" id=scrollId flex=1 min-height=0 testId="vault-activity"
+      section
+        column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+          row flex-wrap="wrap" display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+            column flex="1 1 5rem" gap=1 padding="11px 0"
+              text "Sign-ins" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              text "2" font-weight=600
+            column flex="1 1 5rem" gap=1 padding="11px 0"
+              text "Payments" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              text "1" font-weight=600
+            column flex="1 1 5rem" gap=1 padding="11px 0"
+              text "Held" color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              text "0" font-weight=600
+          row role="radiogroup" aria-label="Show" display="flex" align-items="center" gap=0 min-height=52 padding="8px 12px" background-color="surface.group" color="text.primary" text-decoration="none"
+            for f in ["All", "Sign-ins", "Payments", "Sessions"] key=f
+              button role="radio" aria-checked=(filter == f) press=setFilter(f) testId=`activity-${f}` appearance="none" flex=1 height=34 border-radius=17 display="flex" align-items="center" justify-content="center" font-size=14 font-weight=600 color="text.primary" background-color=(filter == f ? "fill.thumb" : "fill.seg")
+                text f
+      for g in ["Today", "Sunday"] key=g
+        if rows.rows.filter(x => x.warn == (g == "Sunday") and (filter == "All" or x.value == filter)).length > 0
+          section
+            header padding="22px 16px 7px"
+              text g font-size=13 line-height="18px" font-weight=500 color="text.secondary" text-transform="none" padding-left=16
+            column margin="0 16px" border-radius=26 overflow="hidden" background-color="line.card" gap="0.5px"
+              for r in rows.rows.filter(x => x.warn == (g == "Sunday") and (filter == "All" or x.value == filter)) key=r.id
+                row testId=`activity-row-${r.id}` display="flex" align-items="center" gap=12 min-height=52 padding="0 16px" background-color="surface.group" color="text.primary" text-decoration="none"
+                  column flex=1 min-width=0 gap=1 padding="11px 0" padding-top=4 padding-bottom=4
+                    text r.title font-size=16 line-height="21px"
+                    text r.detail color="text.secondary" font="-exact-footnote" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+      section padding-top=22
+        footer padding="7px 32px 0"
+          text "Nothing was held for you this week." font-size=13 line-height="18px" color="text.tertiary"

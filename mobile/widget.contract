@@ -1,0 +1,54 @@
+shape MatesWidgetProps
+  ready: bool
+  needs: string
+  next: string
+  working: number
+  spent: string
+  limit: string
+
+shape WidgetViewport
+  width: number
+  height: number
+
+component MatesWidget
+  inject
+    snapshot_viewport: WidgetViewport
+  props
+    ready: bool
+    needs: string
+    next: string
+    working: number
+    spent: string
+    limit: string
+  view
+    view
+      if not ready
+        column gap=6
+          text "Mates" font-weight=600
+          text next line-clamp=3
+      else if snapshot_viewport.height < 80
+        column gap=2
+          text (needs == "" ? "Nothing needs you" : "Needs you") font-weight=600 line-clamp=1
+          text (needs == "" ? next : needs) line-clamp=1
+      else if snapshot_viewport.width < 200
+        column gap=6
+          text "Mates" font-weight=600
+          if needs != ""
+            text "Needs you" color="light-dark(#a15c00, #ffb340)" font="-exact-caption1"
+            text needs line-clamp=2
+          else
+            text next line-clamp=2
+          text (working == 1 ? "1 task working" : `${working} tasks working`) color="light-dark(#6e6e73, #a1a1a6)" font="-exact-caption1"
+      else
+        row gap=16
+          column flex=1 min-width=0 gap=6
+            text "Mates" font-weight=600
+            if needs != ""
+              text "Needs you" color="light-dark(#a15c00, #ffb340)" font="-exact-caption1"
+              text needs line-clamp=2
+            text next color="light-dark(#6e6e73, #a1a1a6)" font="-exact-caption1" line-clamp=1
+            text (working == 1 ? "1 task working" : `${working} tasks working`) color="light-dark(#6e6e73, #a1a1a6)" font="-exact-caption1"
+          column gap=2 align-items="flex-end"
+            text "This month" color="light-dark(#6e6e73, #a1a1a6)" font="-exact-caption1"
+            text spent font="-exact-title2" font-weight=700 font-variant-numeric="tabular-nums"
+            text limit color="light-dark(#6e6e73, #a1a1a6)" font="-exact-caption1"
