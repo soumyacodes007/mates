@@ -6,7 +6,7 @@
   "private": true,
   "type": "module",
   "main": "main/main.mjs",
-  "description": "Nod, the open source personal agent from n8n",
+  "description": "Mates, the open source personal agent from n8n",
   "scripts": {
     "postinstall": "node scripts/patch-osx-sign.mjs",
     "start": "electron .",

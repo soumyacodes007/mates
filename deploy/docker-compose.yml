@@ -17,8 +17,9 @@ services:
   mates:
     build:
       context: ..
-      dockerfile: Dockerfile
+      dockerfile: deployment/self-host/Dockerfile
     restart: unless-stopped
+    init: true
     depends_on:
       postgres:
         condition: service_healthy
@@ -26,11 +27,12 @@ services:
       NODE_ENV: production
       NOD_ENVIRONMENT: production
       PORT: '3000'
-      HOST: '0.0.0.0'
-      PUBLIC_ORIGIN: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN in .env}
+      NOD_HOST: '0.0.0.0'
+      NOD_PUBLIC_URL: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN in .env}
       DATABASE_URL: postgres://${POSTGRES_USER:-mates}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-mates}
-      NOD_DATA_ROOT: /data/mates
-      AUTH_TOKEN: ${AUTH_TOKEN:?Set AUTH_TOKEN in .env}
+      NOD_DATA_ROOT: /var/lib/nod
+      NOD_AUTH_TOKEN: ${AUTH_TOKEN:?Set AUTH_TOKEN in .env}
+      NOD_VAULT_KEY: ${VAULT_KEY:?Set VAULT_KEY in .env}
       DAYTONA_API_KEY: ${DAYTONA_API_KEY:-}
       DAYTONA_API_URL: ${DAYTONA_API_URL:-https://app.daytona.io/api}
       DAYTONA_TARGET: ${DAYTONA_TARGET:-}
@@ -43,19 +45,19 @@ services:
       INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
       AGENTPHONE_URL: ${AGENTPHONE_URL:-}
       AGENTPHONE_API_KEY: ${AGENTPHONE_API_KEY:-}
-      MATES_AGENTPHONE_JWT_SECRET: ${MATES_AGENTPHONE_JWT_SECRET:-}
       AGENTPHONE_WEBHOOK_SECRET: ${AGENTPHONE_WEBHOOK_SECRET:-}
       MATES_OWNER_PHONES: ${MATES_OWNER_PHONES:-}
       MATES_DEMO_MODE: ${MATES_DEMO_MODE:-false}
     volumes:
-      - mates_data:/data/mates
+      - mates_data:/var/lib/nod
     expose:
       - '3000'
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health || exit 1']
+      test: ['CMD', 'node', '/app/healthcheck.mjs']
       interval: 15s
-      timeout: 5s
-      retries: 5
+      timeout: 6s
+      retries: 10
+      start_period: 60s
 
   caddy:
     image: caddy:2-alpine

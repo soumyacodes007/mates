@@ -31,7 +31,7 @@ Requires:       xdg-utils
 Recommends:     gnome-keyring
 
 %description
-Nod is a personal agent that works across your connected apps, a private
+Mates is a personal agent that works across your connected apps, a private
 workspace and its own browser. It runs on your computer inside its own
 virtual machine and asks before it acts on your behalf when your words
 don't cover an action.

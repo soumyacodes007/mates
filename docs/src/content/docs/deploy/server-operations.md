@@ -7,7 +7,7 @@ sidebar:
 
 Keep your server configuration and data together, and make a backup before updating Mates.
 
-Run the commands below from your bundle directory or `nod/deployment/self-host` source checkout. If you use the HTTPS profile, include `--profile https` in Compose start, stop, and status commands.
+Run the commands below from your bundle directory or `mates/deployment/self-host` source checkout. If you [run Mates without a workspace](/deploy/self-host/#run-mates-without-a-workspace), use the backup steps in that section instead. If you use the HTTPS profile, include `--profile https` in Compose start, stop, and status commands.
 
 ## Check and stop the server
 

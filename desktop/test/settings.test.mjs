@@ -6065,6 +6065,12 @@ app.whenReady().then(async () => {
       launchAtLogin: true,
       notifications: false,
       theme: 'system',
+      keepRunning: true,
+      keepAwake: false,
+      keepAwakeOnBattery: false,
+      restoreWorkspace: false,
+      downloadUpdates: true,
+      installUpdates: false,
       zoomFactor: 1,
       onboardingPreferenceStep: 'complete',
     });
@@ -8948,7 +8954,7 @@ test('Windows downloads stage the verified installer and fetch the runtime pack 
       fetch: request,
       unsigned: async (files) => (checked.push(...files), files),
     }),
-    { message: 'The Nod update is not signed by n8n GmbH.' },
+    { message: 'The Mates update is not signed by n8n GmbH.' },
   );
   assert.deepEqual(checked, [join(directory, '0.2.0', 'nod-Setup-x64.exe')]);
   await assert.rejects(stat(join(directory, candidate.version, candidate.installer.file)), {

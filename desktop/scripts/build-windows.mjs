@@ -93,7 +93,7 @@ const [application] = await packager({
   download: { checksums: electronChecksums },
   platform: 'win32',
   arch: 'x64',
-  win32metadata: { CompanyName: 'n8n GmbH', ProductName: 'Nod', FileDescription: 'Nod' },
+  win32metadata: { CompanyName: 'n8n GmbH', ProductName: 'Nod', FileDescription: 'Mates' },
   icon: join(root, 'desktop/assets/nod.ico'),
   asar: false,
   prune: false,

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.n8n.Nod</id>
-  <name>Nod</name>
+  <name>Mates</name>
   <summary>The open source personal agent from n8n</summary>
   <developer id="io.n8n">
     <name>n8n GmbH</name>
@@ -14,7 +14,7 @@
   <content_rating type="oars-1.1"/>
   <description>
     <p>
-      Nod is a personal agent that works across your connected apps, a private workspace and its own browser.
+      Mates is a personal agent that works across your connected apps, a private workspace and its own browser.
       It runs on your computer inside its own virtual machine and asks before it acts on your behalf when your words don't cover an action.
     </p>
   </description>

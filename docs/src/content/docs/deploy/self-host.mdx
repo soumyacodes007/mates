@@ -74,7 +74,7 @@ To configure a domain before the first start, run `sh setup.sh`, set `NOD_PUBLIC
 
    ```sh title="Terminal"
    git clone https://github.com/soumyacodes007/mates.git
-   cd nod/deployment/self-host
+   cd mates/deployment/self-host
    ```
 
 2. Generate the configuration.
@@ -152,6 +152,60 @@ Keep the backend port private. Never expose PostgreSQL, the browser, the workspa
 
 Mates allows five minutes to receive a request body. This does not limit the duration of assistant responses or event streams. Configure your proxy's request limits to suit your connection and expected uploads.
 
+## Run Mates without a workspace
+
+`deploy/docker-compose.yml` starts only Mates, PostgreSQL and Caddy, with no access to the Docker socket. It has no workspace or browser containers, so Mates can't run commands, edit files in a workspace or use its browser. Connecting Daytona or Boat gives commands and files back only to agents you set to work on a cloud computer. Use [Build from source](#build-from-source) unless you only need chats, schedules and connected apps.
+
+You need a domain that points to the server, with inbound ports 80 and 443 open.
+
+```sh title="Server"
+git clone https://github.com/soumyacodes007/mates.git
+cd mates/deploy
+cp .env.example .env
+chmod 600 .env
+```
+
+Fill in these values in `.env`:
+
+| Variable            | Value                                                                             |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `PUBLIC_DOMAIN`     | Your domain, without `https://`                                                   |
+| `POSTGRES_PASSWORD` | The output of `openssl rand -hex 32`                                              |
+| `AUTH_TOKEN`        | The output of `openssl rand -hex 32`. You enter it to open Mates                  |
+| `VAULT_KEY`         | The output of `openssl rand -base64 32`. Back it up; saved sign-ins need this key |
+
+Then start it:
+
+```sh title="Server"
+docker compose up -d --build --wait
+```
+
+### Back up this stack
+
+`backup.sh` and `restore.sh` are for the full stack and don't work here. From `mates/deploy`, stop Mates, save the database, its files and `.env` together, then start it again:
+
+```sh title="Server"
+umask 077
+mkdir ~/mates-backup
+docker compose stop mates
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > ~/mates-backup/database.dump
+docker compose run --rm --no-deps -T --entrypoint tar mates -C /var/lib/nod -czf - . > ~/mates-backup/data.tgz
+cp .env ~/mates-backup/.env
+docker compose up -d --wait
+```
+
+Copy `~/mates-backup` off the server. It holds your keys and data, so keep it private.
+
+To restore on a fresh server, copy the folder back to `~/mates-backup` and its `.env` to `mates/deploy/.env`, then load the data before Mates starts for the first time:
+
+```sh title="Server"
+docker compose build mates
+docker compose up -d --wait postgres
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < ~/mates-backup/database.dump
+docker compose run --rm --no-deps -T --entrypoint tar mates -C /var/lib/nod -xzf - < ~/mates-backup/data.tgz
+docker compose up -d --wait
+```
+
 ## Connect the desktop app
 
 On first launch, the setup screen is already open. If you've already set up Mates, reopen it from your desktop app's menu.
@@ -222,7 +276,7 @@ The stack uses named volumes for its persistent data. Recreating a container kee
 
 The containers restart when Docker starts. On a Mac, Docker Desktop starts after you sign in when its startup setting is enabled.
 
-Follow [Back up and update a server](/deploy/server-operations/) before your first update. Keep the Vault key with your backup; the database alone cannot recover saved credentials.
+Follow [Back up and update a server](/deploy/server-operations/) before your first update, or [Back up this stack](#back-up-this-stack) if you run Mates without a workspace. Keep the Vault key with your backup; the database alone cannot recover saved credentials.
 
 ## Related resources
 
